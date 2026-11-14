@@ -20,7 +20,7 @@ all values finite; horizontal beamwidth [1,360] degrees, vertical [1,180] degree
 peak gain [-100,100] dBi, maximum attenuation and vertical sidelobe attenuation [0,100] dB.
 Zero attenuation is meaningful; zero beamwidth is invalid. Bounds avoid overflow and meaningless
 unbounded parameters. Defaults above are frozen in each resolved job snapshot.
-No frequency is consumed by this angular pattern. Orientation, polarization fields, arrays,
+No frequency is consumed by this angular pattern. In the standalone element workload, orientation, polarization fields, arrays,
 multiple observations, sweeps, path loss and alternate models are rejected. A model identifier
 and exact revision are mandatory after resolution.
 
@@ -66,3 +66,6 @@ The exact release pins the assessment; no source is vendored or copied. TensorFl
 is disproportionate to this scalar rational check, so it is not a runtime or test dependency.
 This assessment is source inspection, not a claim that Sionna was executed. The independently
 hand-derived fixtures above are the acceptance oracle and run offline.
+
+The separate [endpoint workload](orientation-contract.md) adds mechanical orientation without changing
+this standalone input contract, pole meridians, numerical equation or revision.

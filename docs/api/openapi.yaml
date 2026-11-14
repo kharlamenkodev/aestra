@@ -2,14 +2,13 @@ openapi: 3.1.0
 info:
   title: SLS implemented local server API
   version: 0.1.0
-  description: "Ticket 03 implemented scalar element slice. Boot-local atomic job
-    records, no queue, cancellation, restart persistence or export. Mutations require
-    application/json and Content-Length <=65536. Responses include X-Request-Id and
-    Cache-Control: no-store. Unknown routes and methods return 404 route_not_found."
+  description: "Ticket 04 scalar element and oriented endpoint slices. Boot-local atomic job records,
+    no queue, cancellation, restart persistence or export. Mutations require application/json and Content-Length
+    <=65536. Responses include X-Request-Id and Cache-Control: no-store. Unknown routes and methods return
+    404 route_not_found."
 servers:
   - url: http://127.0.0.1:{port}
-    description: Port discovered from the local server registration, not a fixed application
-      port.
+    description: Port discovered from the local server registration, not a fixed application port.
     variables:
       port:
         default: "3000"
@@ -54,8 +53,7 @@ paths:
         - Server
       responses:
         "200":
-          description: Current boot identity, implementation capabilities, and approved
-            model revisions.
+          description: Current boot identity, implementation capabilities, and approved model revisions.
           content:
             application/json:
               schema:
@@ -70,9 +68,8 @@ paths:
                 const: no-store
         default:
           $ref: "#/components/responses/Problem"
-      description: job_submission is true; cancellation, durable_jobs and exports
-        are false. One antenna.element.evaluate workload and pinned model revision
-        are supported.
+      description: "job_submission is true; cancellation, durable_jobs and exports are false. Supported
+        workloads: antenna.element.evaluate and antenna.endpoints.evaluate with their pinned revisions."
   /v1/openapi.json:
     get:
       operationId: getOpenApi
@@ -148,9 +145,8 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/OpenProjectRequest"
-      description: Canonical existing absolute root; identity is stable within a boot.
-        201 on first registration, 200 when reopening. No project configuration or
-        .sls data is written by this build.
+      description: Canonical existing absolute root; identity is stable within a boot. 201 on first registration,
+        200 when reopening. No project configuration or .sls data is written by this build.
   /v1/projects/{project_id}:
     get:
       operationId: getProject
@@ -186,8 +182,7 @@ paths:
         - Jobs
       responses:
         "200":
-          description: Creation-ordered cursor page; state filters are evaluated at
-            request time.
+          description: Creation-ordered cursor page; state filters are evaluated at request time.
           content:
             application/json:
               schema:
@@ -211,9 +206,9 @@ paths:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/State"
-      description: Creation-ordered boot-local jobs. Limit 1..1000 (default 100),
-        repeated state filters, cursor equal to the previous page next_cursor. Invalid/unissued
-        cursor returns 400 invalid_cursor. Empty projects have no fabricated jobs.
+      description: Creation-ordered boot-local jobs. Limit 1..1000 (default 100), repeated state filters,
+        cursor equal to the previous page next_cursor. Invalid/unissued cursor returns 400 invalid_cursor.
+        Empty projects have no fabricated jobs.
     post:
       operationId: submitJob
       summary: Admit one scalar element evaluation
@@ -227,8 +222,8 @@ paths:
               $ref: "#/components/schemas/SubmitJobRequest"
       responses:
         "202":
-          description: Running job and immutable resolved snapshot published atomically
-            before response delivery.
+          description: Running job and immutable resolved snapshot published atomically before response
+            delivery.
           content:
             application/json:
               schema:
@@ -239,10 +234,10 @@ paths:
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
-      description: Unknown schema, kind, model, revision, fields and malformed configuration
-        return 422 invalid_configuration. Publication failure returns 500 job_storage_error.
-        Scientific finite/range validation runs in the admitted job and can produce
-        a failed job. Client disconnection does not cancel admitted work.
+      description: Unknown schema, kind, model, revision, fields and malformed configuration return 422
+        invalid_configuration. Publication failure returns 500 job_storage_error. Scientific finite/range
+        validation runs in the admitted job and can produce a failed job. Client disconnection does not
+        cancel admitted work.
   /v1/server/shutdown:
     post:
       operationId: shutdownServer
@@ -251,8 +246,7 @@ paths:
         - Server
       responses:
         "202":
-          description: No active work; server entered draining and will exit after
-            flushing records.
+          description: No active work; server entered draining and will exit after flushing records.
           content:
             application/json:
               schema:
@@ -271,9 +265,8 @@ paths:
           $ref: "#/components/responses/Problem"
         "415":
           $ref: "#/components/responses/Problem"
-      description: Accept {}, return 202 and close the listener. Serialized scalar
-        execution completes before the next request, including shutdown. No queue,
-        busy policy or durable flush is implied.
+      description: Accept {}, return 202 and close the listener. Serialized scalar execution completes
+        before the next request, including shutdown. No queue, busy policy or durable flush is implied.
       requestBody:
         required: true
         content:
@@ -307,8 +300,7 @@ paths:
         - $ref: "#/components/parameters/JobId"
       responses:
         "200":
-          description: One scalar gain in dBi and its exact resolved inputs/model
-            provenance.
+          description: One scalar gain in dBi and its exact resolved inputs/model provenance.
           content:
             application/json:
               schema:
@@ -445,7 +437,9 @@ components:
             type: object
             properties:
               kind:
-                const: antenna.element.evaluate
+                enum:
+                  - antenna.element.evaluate
+                  - antenna.endpoints.evaluate
               schema_versions:
                 type: array
                 items:
@@ -461,7 +455,9 @@ components:
               model_id:
                 const: 3gpp-element
               revision:
-                const: tr38901-19.1.0-v1
+                enum:
+                  - tr38901-19.1.0-v1
+                  - tr38901-19.1.0-orientation-v1
             required:
               - model_id
               - revision
@@ -480,8 +476,7 @@ components:
         root:
           type: string
           minLength: 1
-          description: Absolute existing directory on the server host. Canonicalized
-            before lookup.
+          description: Absolute existing directory on the server host. Canonicalized before lookup.
       required:
         - root
       additionalProperties: false
@@ -566,8 +561,8 @@ components:
         - zenith_deg
         - azimuth_deg
       additionalProperties: false
-      description: Finite local degrees; zenith [0,180], azimuth [-180,180]. Values
-        outside the scientific envelope are admitted but fail execution with invalid_element_input.
+      description: Finite local degrees; zenith [0,180], azimuth [-180,180]. Values outside the scientific
+        envelope are admitted but fail execution with invalid_element_input.
     ElementParameters:
       type: object
       properties:
@@ -588,31 +583,9 @@ components:
         - maximum_attenuation_db
         - vertical_sidelobe_attenuation_db
       additionalProperties: false
-      description: "All five values required if provided. Finite engineering envelope:
-        horizontal beamwidth [1,360] deg, vertical [1,180] deg, peak [-100,100] dBi,
-        attenuation caps [0,100] dB. Defaults: 65,65,8,30,30. Invalid finite numbers
-        fail job execution."
-    Configuration:
-      type: object
-      properties:
-        schema_version:
-          const: 1
-        kind:
-          const: antenna.element.evaluate
-        model:
-          $ref: "#/components/schemas/ModelSelection"
-        direction:
-          $ref: "#/components/schemas/Direction"
-        element_parameters:
-          anyOf:
-            - $ref: "#/components/schemas/ElementParameters"
-            - type: "null"
-      required:
-        - schema_version
-        - kind
-        - model
-        - direction
-      additionalProperties: false
+      description: "All five values required if provided. Finite engineering envelope: horizontal beamwidth
+        [1,360] deg, vertical [1,180] deg, peak [-100,100] dBi, attenuation caps [0,100] dB. Defaults:
+        65,65,8,30,30. Invalid finite numbers fail job execution."
     SubmitJobRequest:
       type: object
       properties:
@@ -634,20 +607,6 @@ components:
         - completed_points
         - total_points
       additionalProperties: false
-    Observation:
-      type: object
-      properties:
-        gain_dbi:
-          type: number
-        zenith_deg:
-          type: number
-        azimuth_deg:
-          type: number
-      required:
-        - gain_dbi
-        - zenith_deg
-        - azimuth_deg
-      additionalProperties: false
     JobError:
       type: object
       properties:
@@ -667,7 +626,9 @@ components:
         model_id:
           const: 3gpp-element
         model_revision:
-          const: tr38901-19.1.0-v1
+          enum:
+            - tr38901-19.1.0-v1
+            - tr38901-19.1.0-orientation-v1
         references:
           type: array
           items:
@@ -693,41 +654,22 @@ components:
               - role
             additionalProperties: false
           minItems: 1
+        coordinate_convention:
+          const: right-handed-intrinsic-zyx-v1
       required:
         - engine_version
         - model_id
         - model_revision
         - references
       additionalProperties: false
-    ResolvedConfiguration:
-      type: object
-      properties:
-        schema_version:
-          const: 1
-        kind:
-          const: antenna.element.evaluate
-        model:
-          type: object
-          properties:
-            id:
-              const: 3gpp-element
-            revision:
-              const: tr38901-19.1.0-v1
-          required:
-            - id
-            - revision
-          additionalProperties: false
-        direction:
-          $ref: "#/components/schemas/Direction"
-        element_parameters:
-          $ref: "#/components/schemas/ElementParameters"
-      required:
-        - schema_version
-        - kind
-        - model
-        - direction
-        - element_parameters
-      additionalProperties: false
+      allOf:
+        - if:
+            properties:
+              model_revision:
+                const: tr38901-19.1.0-orientation-v1
+          then:
+            required:
+              - coordinate_convention
     Job:
       type: object
       properties:
@@ -775,10 +717,9 @@ components:
         - configuration
         - provenance
       additionalProperties: true
-      description: Admission returns running, progress 0/1. Completion adds finished_at;
-        succeeded adds result and progress 1/1, failed adds error and retains progress
-        0/1. Configuration and provenance never change. These records last only for
-        the current boot.
+      description: Admission returns running, progress 0/1. Completion adds finished_at; succeeded adds
+        result and progress 1/1, failed adds error and retains progress 0/1. Configuration and provenance
+        never change. These records last only for the current boot.
       allOf:
         - if:
             properties:
@@ -814,10 +755,227 @@ components:
         - provenance
         - observation
       additionalProperties: false
+    ElementConfiguration:
+      type: object
+      properties:
+        schema_version:
+          const: 1
+        kind:
+          const: antenna.element.evaluate
+        model:
+          $ref: "#/components/schemas/ModelSelection"
+        direction:
+          $ref: "#/components/schemas/Direction"
+        element_parameters:
+          anyOf:
+            - $ref: "#/components/schemas/ElementParameters"
+            - type: "null"
+      required:
+        - schema_version
+        - kind
+        - model
+        - direction
+      additionalProperties: false
+    Configuration:
+      oneOf:
+        - $ref: "#/components/schemas/ElementConfiguration"
+        - $ref: "#/components/schemas/EndpointConfiguration"
+    ElementResolvedConfiguration:
+      type: object
+      properties:
+        schema_version:
+          const: 1
+        kind:
+          const: antenna.element.evaluate
+        model:
+          type: object
+          properties:
+            id:
+              const: 3gpp-element
+            revision:
+              const: tr38901-19.1.0-v1
+          required:
+            - id
+            - revision
+          additionalProperties: false
+        direction:
+          $ref: "#/components/schemas/Direction"
+        element_parameters:
+          $ref: "#/components/schemas/ElementParameters"
+      required:
+        - schema_version
+        - kind
+        - model
+        - direction
+        - element_parameters
+      additionalProperties: false
+    ResolvedConfiguration:
+      oneOf:
+        - $ref: "#/components/schemas/ElementResolvedConfiguration"
+        - $ref: "#/components/schemas/EndpointResolvedConfiguration"
+    ElementObservation:
+      type: object
+      properties:
+        gain_dbi:
+          type: number
+        zenith_deg:
+          type: number
+        azimuth_deg:
+          type: number
+      required:
+        - gain_dbi
+        - zenith_deg
+        - azimuth_deg
+      additionalProperties: false
+    Observation:
+      oneOf:
+        - $ref: "#/components/schemas/ElementObservation"
+        - $ref: "#/components/schemas/EndpointObservation"
+    Orientation:
+      type: object
+      properties:
+        bearing_deg:
+          type: number
+        downtilt_deg:
+          type: number
+        slant_deg:
+          type: number
+      required:
+        - bearing_deg
+        - downtilt_deg
+        - slant_deg
+      additionalProperties: false
+      description: "Finite degrees in [-180,180], checked during execution. Right-hand-positive intrinsic
+        z-y-x: bearing, downtilt, slant. Identity default. See orientation-contract.md for pole/seam policy."
+    Endpoint:
+      type: object
+      properties:
+        orientation:
+          anyOf:
+            - $ref: "#/components/schemas/Orientation"
+            - type: "null"
+        element_parameters:
+          anyOf:
+            - $ref: "#/components/schemas/ElementParameters"
+            - type: "null"
+      additionalProperties: false
+    ResolvedEndpoint:
+      type: object
+      properties:
+        orientation:
+          $ref: "#/components/schemas/Orientation"
+        element_parameters:
+          $ref: "#/components/schemas/ElementParameters"
+      required:
+        - orientation
+        - element_parameters
+      additionalProperties: false
+    EndpointModelSelection:
+      type: object
+      properties:
+        id:
+          const: 3gpp-element
+        revision:
+          anyOf:
+            - const: tr38901-19.1.0-orientation-v1
+            - type: "null"
+      required:
+        - id
+      additionalProperties: false
+    EndpointConfiguration:
+      type: object
+      properties:
+        schema_version:
+          const: 1
+        kind:
+          const: antenna.endpoints.evaluate
+        model:
+          $ref: "#/components/schemas/EndpointModelSelection"
+        direction:
+          $ref: "#/components/schemas/Direction"
+        gnb:
+          $ref: "#/components/schemas/Endpoint"
+        ue:
+          $ref: "#/components/schemas/Endpoint"
+        polarization:
+          anyOf:
+            - const: matched-single
+            - type: "null"
+      required:
+        - schema_version
+        - kind
+        - model
+        - direction
+        - gnb
+        - ue
+      additionalProperties: false
+      description: Global gNodeB-to-UE direction. UE looks along opposite ray; no automatic steering.
+        Per-endpoint optional orientation/pattern defaults resolved before admission. Finite range errors
+        fail execution; malformed shapes fail admission. Angles deg, gains dBi, no path attenuation.
+    EndpointResolvedConfiguration:
+      type: object
+      properties:
+        schema_version:
+          const: 1
+        kind:
+          const: antenna.endpoints.evaluate
+        model:
+          type: object
+          properties:
+            id:
+              const: 3gpp-element
+            revision:
+              const: tr38901-19.1.0-orientation-v1
+          required:
+            - id
+            - revision
+          additionalProperties: false
+        direction:
+          $ref: "#/components/schemas/Direction"
+        gnb:
+          $ref: "#/components/schemas/ResolvedEndpoint"
+        ue:
+          $ref: "#/components/schemas/ResolvedEndpoint"
+        polarization:
+          const: matched-single
+      required:
+        - schema_version
+        - kind
+        - model
+        - direction
+        - gnb
+        - ue
+        - polarization
+      additionalProperties: false
+      description: Global gNodeB-to-UE direction. UE looks along opposite ray; no automatic steering.
+        Per-endpoint optional orientation/pattern defaults resolved before admission. Finite range errors
+        fail execution; malformed shapes fail admission. Angles deg, gains dBi, no path attenuation.
+    EndpointObservation:
+      type: object
+      properties:
+        gnb:
+          $ref: "#/components/schemas/ElementObservation"
+        ue:
+          $ref: "#/components/schemas/ElementObservation"
+        global_direction:
+          $ref: "#/components/schemas/Direction"
+        gnb_global_look_direction:
+          $ref: "#/components/schemas/Direction"
+        ue_global_look_direction:
+          $ref: "#/components/schemas/Direction"
+      required:
+        - gnb
+        - ue
+        - global_direction
+        - gnb_global_look_direction
+        - ue_global_look_direction
+      additionalProperties: false
+      description: Endpoint observations use local canonical azimuth [-180,180), zenith [0,180], degrees;
+        gain dBi. Global look directions use input-inclusive seam. At local poles azimuth is canonical
+        zero; see science/orientation-contract.md. UE look points toward gNodeB.
   responses:
     Problem:
-      description: Request or operation failed; inspect the stable code, not human-readable
-        wording.
+      description: Request or operation failed; inspect the stable code, not human-readable wording.
       content:
         application/problem+json:
           schema:

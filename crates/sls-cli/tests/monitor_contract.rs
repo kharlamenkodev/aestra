@@ -132,3 +132,26 @@ fn renders_received_cancelled_state() {
 fn rejects_unrecognized_job_states() {
     assert!(RemotePage::new(json!({"items":[{"id":"8cf9b310-c71b-46bb-815a-7031dd33837e","state":"pretend","progress":{"completed_points":0,"total_points":3}}],"next_cursor":null})).text().is_err(), "an undefined state must fail validation instead of becoming a plausible monitor row");
 }
+
+#[test]
+fn renders_oriented_endpoint_geometry_with_units() {
+    assert_eq!(sls_cli::ResultTable::new(&json!({"configuration":{"kind":"antenna.endpoints.evaluate"},"observation":{"global_direction":{"zenith_deg":90,"azimuth_deg":0},"gnb":{"zenith_deg":90,"azimuth_deg":-32.5,"gain_dbi":5},"ue":{"zenith_deg":90,"azimuth_deg":0,"gain_dbi":8}}})).text().expect("render oriented result"),
+        "global gNodeB -> UE zenith 90 deg, azimuth 0 deg; matched single polarization\ngNodeB: gain 5 dBi at local zenith 90 deg, azimuth -32.5 deg\nUE (looks toward gNodeB): gain 8 dBi at local zenith 90 deg, azimuth 0 deg\n",
+        "monitor must distinguish global propagation and local endpoint angles");
+}
+#[test]
+fn rejects_an_endpoint_result_without_receiver_gain() {
+    assert!(sls_cli::ResultTable::new(&json!({"configuration":{"kind":"antenna.endpoints.evaluate"},"observation":{"global_direction":{"zenith_deg":90,"azimuth_deg":0},"gnb":{"zenith_deg":90,"azimuth_deg":0,"gain_dbi":8},"ue":{"zenith_deg":90,"azimuth_deg":0}}})).text().is_err(),
+        "missing receiver gain must fail instead of displaying a plausible result");
+}
+#[test]
+fn rejects_an_endpoint_result_without_global_geometry() {
+    assert!(
+        sls_cli::ResultTable::new(
+            &json!({"configuration":{"kind":"antenna.endpoints.evaluate"},"observation":{}})
+        )
+        .text()
+        .is_err(),
+        "missing global geometry must prevent endpoint interpretation"
+    );
+}

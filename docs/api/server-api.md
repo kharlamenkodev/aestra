@@ -1,6 +1,6 @@
 # SLS local server API v1
 
-Status: ticket 03 implementation, independently reviewed and accepted. The [OpenAPI contract](openapi.yaml) and the identical
+Status: ticket 04 implemented and accepted by independent Kimi re-review in a separate worktree; parent integration pending. Ticket 03 is the accepted baseline. The [OpenAPI contract](openapi.yaml) and the identical
 [runtime JSON artifact](implemented-openapi.json) describe this build. The
 [future API proposal](future-server-api.md) and [future schemas](future-openapi.yaml) retain deferred
 sweep, cancellation, persistence and export design; they are not implemented routes or scientific approval.
@@ -27,7 +27,7 @@ persistence belong to ticket 11. This build writes no project configuration and 
 Project read/list through an unknown identity returns 404 `project_not_found`.
 
 `job_submission` is true. Cancellation, durable jobs and exports remain false.
-Supported workload: `antenna.element.evaluate`, schema 1; model: `3gpp-element`, revision
+Standalone workload: `antenna.element.evaluate`, schema 1; model: `3gpp-element`, revision
 `tr38901-19.1.0-v1`. [The scientific contract](../science/element-contract.md) pins the baseline,
 local conventions, defaults, configurable envelope, independent constants and numerical tolerance.
 
@@ -57,6 +57,71 @@ Listing accepts limit 1–1000 (default 100), repeated valid state filters and a
 next_cursor. It returns creation-ordered project jobs, next_cursor null on the final page;
 unknown cursors return 400 invalid_cursor. Invalid parameters return 400 invalid_query.
 Only the first page is shown in the monitor, with the existing explicit continuation notice.
+
+### Oriented endpoint evaluation
+
+`antenna.endpoints.evaluate`, schema 1, uses model `3gpp-element`, revision
+`tr38901-19.1.0-orientation-v1`. Read the [orientation contract](../science/orientation-contract.md)
+for the exact Release 19 sources, right-handed axes, intrinsic z-y-x rotation order,
+angle ranges, numerical tolerances, and canonical seam/pole policy. This workload is
+separate from the unchanged standalone local element workload.
+
+`direction` is the global unit ray from gNodeB toward UE, in degrees: zenith
+from +z, azimuth from +x toward +y. Each endpoint evaluates the same scalar element
+in its own mechanically rotated frame. UE looks back toward gNodeB along the opposite
+ray. Both orientations default to identity; UE never steers automatically.
+Each required endpoint object (`gnb`, `ue`) accepts optional/null `orientation`
+and `element_parameters`. A supplied orientation requires `bearing_deg`,
+`downtilt_deg`, `slant_deg`, all finite in [-180,180]. Positive downtilt points
+boresight toward -z. Pattern blocks use the same complete five-field contract
+as standalone elements. Each endpoint resolves its own defaults. Optional/null
+`polarization` resolves to `matched-single`; other selections fail admission.
+Slant rotates geometry without polarized-field or mismatch calculations.
+
+The result `observation` has `gnb` and `ue` objects, each with local `zenith_deg`,
+`azimuth_deg`, `gain_dbi`, plus `global_direction`, `gnb_global_look_direction`,
+`ue_global_look_direction` angle pairs. Global directions preserve the input-inclusive
+seam convention; local directions use [-180,180) and canonical zero azimuth at poles.
+At a global pole the displayed input azimuth remains an input label, not a unique
+physical meridian. Local pole pattern evaluation uses the canonical meridian.
+The result envelope retains the fully resolved configuration and provenance,
+including `coordinate_convention: right-handed-intrinsic-zyx-v1` and exact clauses.
+The monitor displays the global ray, both local directions and gains with units.
+
+Admission, execution failures, result retrieval and boot-local lifetime follow the
+scalar lifecycle above. Invalid finite geometry is admitted then becomes a failed
+job with `invalid_element_input`, a named field/value/range and no result. Nonfinite
+JSON/TOML cannot become a successful gain: invalid JSON numbers fail decoding;
+TOML NaN/Infinity serialized as null fails configuration admission (422).
+No positions, range, path attenuation, array beamforming or gain-to-power calculation
+is implied. No sweeps, queue, cancellation, durable results, exports or PHY are added.
+
+```toml
+schema_version = 1
+kind = "antenna.endpoints.evaluate"
+polarization = "matched-single"
+
+[model]
+id = "3gpp-element"
+
+[direction]
+zenith_deg = 90
+azimuth_deg = 0
+
+[gnb.orientation]
+bearing_deg = 32.5
+downtilt_deg = 0
+slant_deg = 0
+
+[ue.orientation]
+bearing_deg = 180
+downtilt_deg = 0
+slant_deg = 0
+```
+
+Run this with the same wait/detach commands below. gNodeB sees local (90,-32.5)
+and 5 dBi; UE sees local (90,0) and 8 dBi, within the documented numerical tolerance.
+Leaving UE at its identity default instead produces the rear response, -22 dBi.
 
 ### TOML submission
 

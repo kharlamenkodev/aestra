@@ -1,3 +1,5 @@
+mod endpoints;
+use endpoints::EndpointWorkflow;
 use sls_server::{Exchange, Failure, HttpClient, ServiceRecord};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::process::CommandExt;
@@ -93,6 +95,10 @@ impl Observation for Workflow<'_> {
             ServiceCleanup::new(&record, handle)
         };
 
+        if self.scenario.starts_with("endpoints-") {
+            return EndpointWorkflow::new(&runtime, &project, &client, &first, self.scenario)
+                .observe();
+        }
         if self.scenario.starts_with("element-") {
             return ElementWorkflow::new(&runtime, &project, &client, &first, self.scenario)
                 .observe();

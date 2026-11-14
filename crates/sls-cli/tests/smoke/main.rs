@@ -109,3 +109,17 @@ fn completes_a_real_element_job_and_inspects_its_result_in_the_monitor() {
         "CLI and monitor must expose the real completed element observation"
     );
 }
+
+macro_rules! assert_oriented_gain {
+    ($workflow:expr, $expected:expr) => {{
+        let observed = $workflow.observe().expect("complete oriented job through compiled client/server");
+        let gain = observed.as_f64().expect("completed gNodeB gain must be a number");
+        let expected: f64 = $expected;
+        assert!((gain-expected).abs() <= 1e-9,
+            "expected completed gNodeB gain {expected} dBi, observed {gain} dBi; absolute tolerance 1e-9 dB");
+    }};
+}
+#[test]
+fn completes_an_oriented_endpoint_job_with_an_off_boresight_gain() {
+    assert_oriented_gain!(Workflow::new("endpoints-wait"), 5.0);
+}

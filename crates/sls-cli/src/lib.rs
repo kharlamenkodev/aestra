@@ -4,7 +4,7 @@
 
 mod monitor;
 mod submission;
-pub use monitor::{Application, Execution, JobTable, Table};
+pub use monitor::{Application, Execution, JobTable, ResultTable, Table};
 
 use std::ffi::OsString;
 

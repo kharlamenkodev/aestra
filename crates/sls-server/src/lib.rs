@@ -5,6 +5,7 @@ mod jobs;
 mod project;
 mod record;
 mod service;
+mod workload;
 
 pub use discovery::{
     Discovery, LocalService, RecordError, Registration, RuntimeLocation, ServiceLocation,

@@ -1,5 +1,8 @@
 //! Independent scalar antenna element model, pinned to TR 38.901 V19.1.0 Table 7.3-1.
 
+mod orientation;
+pub use orientation::{Antenna, Direction, EndpointResponse, Orientation, OrientedLink};
+
 /// Scalar power response contract. Angles are local degrees; output is dBi.
 pub trait Response {
     /// Evaluate a validated observation, preserving the invalid field on failure.
@@ -24,6 +27,7 @@ impl Element {
 }
 
 /// Immutable analytical pattern parameters, in degrees, dBi and dB respectively.
+#[derive(Clone)]
 pub struct Parameters {
     horizontal: f64,
     vertical: f64,

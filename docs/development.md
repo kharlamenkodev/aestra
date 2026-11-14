@@ -92,9 +92,9 @@ See [the smoke-test contract](smoke-tests.md) for current checks and future serv
 
 ## Testing boundaries
 
-Tickets 02–03 exercise these boundaries:
+Tickets 02–04 exercise these boundaries:
 
-- Core public reference fixtures: scalar element gain, boundaries and invalid numerical inputs.
+- Core public reference fixtures: scalar element gain, endpoint compound rotations, opposite look directions, seams/poles and invalid numerical inputs.
 - Unit: CLI selection, canonical directory resolution, discovery parsing/staleness and runtime paths.
 - Integration: public HTTP health/project/empty-job/OpenAPI/error contracts using owned local servers;
   application failures through controlled HTTP responses; real element admission, snapshots, execution errors, results and pagination.

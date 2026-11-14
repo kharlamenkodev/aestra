@@ -584,3 +584,259 @@ fn reports_job_listing_storage_failures() {
         "verify list-storage job record contract"
     );
 }
+
+use support::endpoints::{ConfigurationInput, EndpointCase, EndpointObservation, OrientedInput};
+
+macro_rules! assert_endpoint {
+    ($input:expr, $endpoint:expr, $expected:expr) => {{
+        let result = EndpointCase::new($input.configuration()).result().expect("retrieve oriented HTTP result");
+        let actual = &result["observation"][$endpoint];
+        let expected: [f64;3] = $expected;
+        assert!(["zenith_deg","azimuth_deg","gain_dbi"].iter().zip(expected).zip([1e-10,1e-10,1e-9]).all(|((key,value),tolerance)| actual[key].as_f64().is_some_and(|observed| (observed-value).abs() <= tolerance)),
+            "expected endpoint {} [zenith deg, azimuth deg, gain dBi] {expected:?}, observed {result}", $endpoint);
+    }};
+}
+#[test]
+fn evaluates_compound_endpoint_geometry_over_http() {
+    assert_endpoint!(
+        OrientedInput::new([90.0, 0.0], [[30.0; 3], [0.0; 3]]),
+        "gnb",
+        [51.31781254651056, -16.102113751986015, 3.0137097463608246]
+    );
+}
+#[test]
+fn evaluates_receiver_with_the_same_compound_behavior_over_http() {
+    assert_endpoint!(
+        OrientedInput::new([90.0, 180.0], [[0.0; 3], [30.0; 3]]),
+        "ue",
+        [51.31781254651056, -16.102113751986015, 3.0137097463608246]
+    );
+}
+#[test]
+fn preserves_default_receiver_rear_response_over_http() {
+    assert_endpoint!(
+        OrientedInput::new([90.0, 0.0], [[0.0; 3]; 2]),
+        "ue",
+        [90.0, -180.0, -22.0]
+    );
+}
+#[test]
+fn canonicalizes_global_pole_over_http() {
+    assert_endpoint!(
+        OrientedInput::new([0.0, 123.0], [[0.0; 3]; 2]),
+        "gnb",
+        [0.0, 0.0, -15.005917159763314]
+    );
+}
+#[test]
+fn canonicalizes_rotated_local_pole_over_http() {
+    assert_endpoint!(
+        OrientedInput::new([90.0, 0.0], [[0.0, 90.0, 0.0], [0.0; 3]]),
+        "gnb",
+        [0.0, 0.0, -15.005917159763314]
+    );
+}
+#[test]
+fn preserves_negative_seam_over_http() {
+    assert_endpoint!(
+        OrientedInput::new([90.0, -180.0], [[0.0; 3]; 2]),
+        "gnb",
+        [90.0, -180.0, -22.0]
+    );
+}
+#[test]
+fn preserves_positive_seam_equivalence_over_http() {
+    assert_endpoint!(
+        OrientedInput::new([90.0, 180.0], [[0.0; 3]; 2]),
+        "gnb",
+        [90.0, -180.0, -22.0]
+    );
+}
+#[test]
+fn preserves_near_pole_meridian_over_http() {
+    assert_endpoint!(
+        OrientedInput::new([0.000001, 65.0], [[0.0; 3]; 2]),
+        "gnb",
+        [0.000001, 65.0, -22.0]
+    );
+}
+#[test]
+fn freezes_endpoint_snapshots_and_reproduces_the_observation() {
+    assert_eq!(
+        EndpointCase::new(
+            OrientedInput::new([90.0, 0.0], [[30.0; 3], [180.0, 0.0, 0.0]]).configuration()
+        )
+        .replay()
+        .expect("repeat resolved endpoint configuration"),
+        json!({"snapshot":true,"provenance":true,"replayed_configuration":true,"replayed_provenance":true,"replayed_result":true}),
+        "admission snapshot, provenance and replayed geometry must remain immutable"
+    );
+}
+macro_rules! assert_geometry_failure {
+    ($input:expr, $field:expr) => {{
+        let job = EndpointCase::new($input.configuration())
+            .terminal()
+            .expect("inspect failed geometry job");
+        assert!(
+            job["state"] == "failed"
+                && job["error"]["code"] == "invalid_element_input"
+                && job["error"]["message"]
+                    .as_str()
+                    .is_some_and(|message| message.starts_with($field))
+                && job.get("result").is_none(),
+            "expected failed job naming {} with no invented result; observed {job}",
+            $field
+        );
+    }};
+}
+macro_rules! rejects_endpoint_geometry {
+    ($name:ident, $direction:expr, $rotations:expr, $field:expr) => {
+        #[test]
+        fn $name() {
+            assert_geometry_failure!(OrientedInput::new($direction, $rotations), $field);
+        }
+    };
+}
+rejects_endpoint_geometry!(
+    rejects_endpoint_global_zenith_below_range,
+    [-1.0, 0.0],
+    [[0.0; 3]; 2],
+    "zenith_deg"
+);
+rejects_endpoint_geometry!(
+    rejects_endpoint_global_zenith_above_range,
+    [181.0, 0.0],
+    [[0.0; 3]; 2],
+    "zenith_deg"
+);
+rejects_endpoint_geometry!(
+    rejects_endpoint_global_azimuth_below_range,
+    [90.0, -181.0],
+    [[0.0; 3]; 2],
+    "azimuth_deg"
+);
+rejects_endpoint_geometry!(
+    rejects_endpoint_global_azimuth_above_range,
+    [90.0, 181.0],
+    [[0.0; 3]; 2],
+    "azimuth_deg"
+);
+rejects_endpoint_geometry!(
+    rejects_endpoint_bearing_below_range,
+    [90.0, 0.0],
+    [[-181.0, 0.0, 0.0], [0.0; 3]],
+    "bearing_deg"
+);
+rejects_endpoint_geometry!(
+    rejects_endpoint_bearing_above_range,
+    [90.0, 0.0],
+    [[181.0, 0.0, 0.0], [0.0; 3]],
+    "bearing_deg"
+);
+rejects_endpoint_geometry!(
+    rejects_endpoint_downtilt_below_range,
+    [90.0, 0.0],
+    [[0.0, -181.0, 0.0], [0.0; 3]],
+    "downtilt_deg"
+);
+rejects_endpoint_geometry!(
+    rejects_endpoint_downtilt_above_range,
+    [90.0, 0.0],
+    [[0.0, 181.0, 0.0], [0.0; 3]],
+    "downtilt_deg"
+);
+rejects_endpoint_geometry!(
+    rejects_endpoint_receiver_slant_below_range,
+    [90.0, 0.0],
+    [[0.0; 3], [0.0, 0.0, -181.0]],
+    "slant_deg"
+);
+rejects_endpoint_geometry!(
+    rejects_endpoint_receiver_slant_above_range,
+    [90.0, 0.0],
+    [[0.0; 3], [0.0, 0.0, 181.0]],
+    "slant_deg"
+);
+
+macro_rules! assert_rejected_endpoint {
+    ($configuration:expr) => {{
+        let (status, problem) = EndpointCase::new($configuration)
+            .admission()
+            .expect("observe configuration rejection");
+        assert_eq!(
+            (status, problem["code"].clone()),
+            (422, json!("invalid_configuration")),
+            "invalid endpoint shape/model must fail admission: {problem}"
+        );
+    }};
+}
+#[test]
+fn rejects_nonfinite_endpoint_wire_numbers() {
+    assert_rejected_endpoint!(
+        json!({"schema_version":1,"kind":"antenna.endpoints.evaluate","model":{"id":"3gpp-element"},"direction":{"zenith_deg":null,"azimuth_deg":0},"gnb":{},"ue":{}})
+    );
+}
+#[test]
+fn rejects_incomplete_endpoint_orientation() {
+    assert_rejected_endpoint!(
+        json!({"schema_version":1,"kind":"antenna.endpoints.evaluate","model":{"id":"3gpp-element"},"direction":{"zenith_deg":90,"azimuth_deg":0},"gnb":{"orientation":{"bearing_deg":30}},"ue":{}})
+    );
+}
+#[test]
+fn rejects_cross_polarization_selection() {
+    assert_rejected_endpoint!(
+        json!({"schema_version":1,"kind":"antenna.endpoints.evaluate","model":{"id":"3gpp-element"},"direction":{"zenith_deg":90,"azimuth_deg":0},"gnb":{},"ue":{},"polarization":"cross"})
+    );
+}
+#[test]
+fn rejects_old_revision_for_endpoint_workload() {
+    assert_rejected_endpoint!(
+        json!({"schema_version":1,"kind":"antenna.endpoints.evaluate","model":{"id":"3gpp-element","revision":"tr38901-19.1.0-v1"},"direction":{"zenith_deg":90,"azimuth_deg":0},"gnb":{},"ue":{}})
+    );
+}
+#[test]
+fn rejects_unknown_endpoint_fields() {
+    assert_rejected_endpoint!(
+        json!({"schema_version":1,"kind":"antenna.endpoints.evaluate","model":{"id":"3gpp-element"},"direction":{"zenith_deg":90,"azimuth_deg":0},"gnb":{"steering":true},"ue":{}})
+    );
+}
+#[test]
+fn resolves_identity_orientation_and_matched_polarization_defaults() {
+    assert_eq!(EndpointCase::new(json!({"schema_version":1,"kind":"antenna.endpoints.evaluate","model":{"id":"3gpp-element"},"direction":{"zenith_deg":90,"azimuth_deg":0},"gnb":{},"ue":{"orientation":null}})).result().expect("resolve omitted endpoint defaults")["configuration"],
+        json!({"schema_version":1,"kind":"antenna.endpoints.evaluate","model":{"id":"3gpp-element","revision":"tr38901-19.1.0-orientation-v1"},"polarization":"matched-single","direction":{"zenith_deg":90.0,"azimuth_deg":0.0},
+        "gnb":{"orientation":{"bearing_deg":0.0,"downtilt_deg":0.0,"slant_deg":0.0},"element_parameters":{"horizontal_3db_beamwidth_deg":65.0,"vertical_3db_beamwidth_deg":65.0,"peak_gain_dbi":8.0,"maximum_attenuation_db":30.0,"vertical_sidelobe_attenuation_db":30.0}},
+        "ue":{"orientation":{"bearing_deg":0.0,"downtilt_deg":0.0,"slant_deg":0.0},"element_parameters":{"horizontal_3db_beamwidth_deg":65.0,"vertical_3db_beamwidth_deg":65.0,"peak_gain_dbi":8.0,"maximum_attenuation_db":30.0,"vertical_sidelobe_attenuation_db":30.0}}}),
+        "each endpoint must freeze complete independent defaults and the new revision");
+}
+#[test]
+fn records_opposite_endpoint_global_look_directions() {
+    assert_eq!(
+        EndpointCase::new(OrientedInput::new([122.5, 32.5], [[0.0; 3]; 2]).configuration())
+            .result()
+            .expect("retrieve global geometry")["observation"]["ue_global_look_direction"],
+        json!({"zenith_deg":57.5,"azimuth_deg":-147.5}),
+        "UE look direction must point toward gNodeB, opposite propagation"
+    );
+}
+#[test]
+fn records_the_endpoint_coordinate_convention_in_provenance() {
+    assert_eq!(
+        EndpointCase::new(OrientedInput::new([90.0, 0.0], [[0.0; 3]; 2]).configuration())
+            .result()
+            .expect("retrieve coordinate provenance")["provenance"]["coordinate_convention"],
+        "right-handed-intrinsic-zyx-v1",
+        "results must carry the versioned coordinate convention"
+    );
+}
+#[test]
+fn applies_independently_configured_receiver_pattern() {
+    assert_eq!(EndpointCase::new(json!({"schema_version":1,"kind":"antenna.endpoints.evaluate","model":{"id":"3gpp-element"},"direction":{"zenith_deg":90,"azimuth_deg":0},"gnb":{},"ue":{"element_parameters":{"horizontal_3db_beamwidth_deg":65,"vertical_3db_beamwidth_deg":65,"peak_gain_dbi":3,"maximum_attenuation_db":0,"vertical_sidelobe_attenuation_db":0}}})).result().expect("evaluate receiver pattern")["observation"]["ue"]["gain_dbi"],
+        3.0,"zero receiver attenuation must yield its own configured peak even at rear");
+}
+
+#[test]
+fn rejects_nonfinite_receiver_orientation_wire_values() {
+    assert_rejected_endpoint!(
+        json!({"schema_version":1,"kind":"antenna.endpoints.evaluate","model":{"id":"3gpp-element"},"direction":{"zenith_deg":90,"azimuth_deg":0},"gnb":{},"ue":{"orientation":{"bearing_deg":0,"downtilt_deg":0,"slant_deg":null}}})
+    );
+}

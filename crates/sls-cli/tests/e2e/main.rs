@@ -335,3 +335,98 @@ fn reports_missing_configuration_files() {
         "verify missing CLI submission contract"
     );
 }
+
+#[test]
+fn detaches_an_oriented_endpoint_job_and_retains_its_completed_result() {
+    assert_eq!(
+        support::Workflow::new("endpoints-detach")
+            .observe()
+            .expect("detach supported endpoint job"),
+        serde_json::json!({"exit":0,"identifier":true,"state":"succeeded"}),
+        "detach must print the admitted UUID and leave endpoint execution alive"
+    );
+}
+
+macro_rules! assert_endpoint_agreement {
+    ($workflow:expr, $contract:expr) => {{
+        let comparison = $workflow
+            .observe()
+            .expect("observe oriented endpoint contract");
+        assert_eq!(
+            comparison
+                .get("observed")
+                .expect("observed response required"),
+            comparison
+                .get("expected")
+                .expect("reference response required"),
+            "{}",
+            $contract
+        );
+    }};
+}
+#[test]
+fn returns_the_same_oriented_result_through_cli_and_http() {
+    assert_endpoint_agreement!(
+        Workflow::new("endpoints-http"),
+        "CLI JSON must equal the external HTTP result envelope"
+    );
+}
+#[test]
+fn preserves_the_complete_oriented_input_after_the_toml_file_changes() {
+    assert_endpoint_agreement!(
+        Workflow::new("endpoints-snapshot"),
+        "editing TOML must preserve the complete admitted configuration"
+    );
+}
+#[test]
+fn exits_successfully_after_waiting_for_an_oriented_job() {
+    assert_eq!(
+        Workflow::new("endpoints-exit")
+            .observe()
+            .expect("wait for oriented CLI process"),
+        serde_json::json!(0),
+        "a supported oriented submission must exit successfully"
+    );
+}
+#[test]
+fn renders_the_oriented_global_direction_in_the_running_monitor() {
+    assert_eq!(
+        Workflow::new("endpoints-global-view")
+            .observe()
+            .expect("refresh oriented monitor"),
+        serde_json::json!(
+            "global gNodeB -> UE zenith 90 deg, azimuth 0 deg; matched single polarization"
+        ),
+        "monitor must render the submitted global link direction and polarization"
+    );
+}
+macro_rules! assert_rendered_direction {
+    ($workflow:expr, $expected:expr) => {{
+        let observed = $workflow.observe().expect("observe monitor local direction");
+        let values: [f64;2] = serde_json::from_value(observed).expect("local angles must be numbers");
+        let expected: [f64;2] = $expected;
+        assert!(values.iter().zip(expected).all(|(actual,reference)| (actual-reference).abs() <= 1e-10),
+            "expected monitor [zenith,azimuth] {expected:?} deg, observed {values:?} deg; absolute tolerance 1e-10 deg");
+    }};
+}
+#[test]
+fn renders_the_gnodeb_local_direction_in_the_running_monitor() {
+    assert_rendered_direction!(Workflow::new("endpoints-gnb-view"), [90.0, -32.5]);
+}
+#[test]
+fn renders_the_ue_local_direction_in_the_running_monitor() {
+    assert_rendered_direction!(Workflow::new("endpoints-ue-view"), [90.0, 0.0]);
+}
+macro_rules! assert_rendered_gain {
+    ($workflow:expr, $expected:expr) => {{
+        let observed = $workflow.observe().expect("observe monitor UE gain");
+        let gain = observed.as_f64().expect("rendered UE gain must be a number");
+        let expected: f64 = $expected;
+        assert!((gain-expected).abs() <= 1e-9,
+            "expected monitor UE gain {expected} dBi, observed {gain} dBi; absolute tolerance 1e-9 dB");
+    }};
+}
+#[test]
+fn renders_the_ue_gain_in_the_running_monitor() {
+    assert_rendered_gain!(Workflow::new("endpoints-ue-gain"), 8.0);
+}

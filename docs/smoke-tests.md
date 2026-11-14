@@ -21,7 +21,7 @@ larger contract. Passing smoke does not prove numerical correctness or complete 
 mise run test:smoke
 ```
 
-Nine tests launch the actual Cargo-built executable with independently owned runtime and project
+Ten tests launch the actual Cargo-built executable with independently owned runtime and project
 folders:
 
 1. Plain invocation starts/discovers a ready server and renders the selected project's empty table.
@@ -33,12 +33,13 @@ folders:
 7. Unsupported options retain the argument-error exit status.
 8. Explicit help leaves an uninitialized project directory untouched.
 9. One actual scalar element job completes through TOML/CLI/HTTP and renders a 2 dBi result in the monitor.
+10. One actual oriented endpoint job completes through TOML/CLI/server and returns the independently known off-boresight gNodeB gain, 5 dBi within 1e-9 dB.
 
 The monitor path is controlled through stdin and bounded output/HTTP readiness events. PTY readiness
 uses an owned OS pseudoterminal. Process groups own monitor processes. On Linux, validated process handles own detached service
 cleanup, with bounded process-exit polling and handle-based termination as a fallback. HTTP cleanup
 is also guarded across readiness failures. Cleanup runs on fixture drop, including unwinding. Every test supplies a private `SLS_RUNTIME_DIR`; none consults
-the user's discovery location. The numerical smoke job uses the independently interpretable two half-beamwidth observation in the scientific contract.
+the user's discovery location. The scalar numerical smoke job uses the independently interpretable two half-beamwidth observation in the scientific contract. The oriented smoke checks only the completed job gain; focused E2E tests retain CLI/HTTP equality, full input immutability, process exit and global/local monitor geometry. Rendering integration tests separately verify complete gain/angle text from received results.
 
 Each test has one final assertion with diagnostics, uses a fixture object whose constructor only binds
 arguments, and stays below twelve nonblank body lines after formatting. The version assertion checks

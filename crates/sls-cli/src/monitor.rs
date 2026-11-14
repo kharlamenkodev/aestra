@@ -120,16 +120,7 @@ impl Execution for Monitor<'_> {
                     if status != 200 {
                         return Err(format!("result inspection failed ({status}): {result}").into());
                     }
-                    let gain = result["observation"]["gain_dbi"]
-                        .as_f64()
-                        .ok_or("result gain_dbi missing")?;
-                    let zenith = result["observation"]["zenith_deg"]
-                        .as_f64()
-                        .ok_or("result zenith_deg missing")?;
-                    let azimuth = result["observation"]["azimuth_deg"]
-                        .as_f64()
-                        .ok_or("result azimuth_deg missing")?;
-                    table.push_str(&format!("{job_id}: gain {gain} dBi at local zenith {zenith} deg, azimuth {azimuth} deg\n"));
+                    table.push_str(&format!("{job_id}: {}", ResultTable::new(&result).text()?));
                 }
                 if job["state"] == "failed" {
                     let code = job["error"]["code"]
@@ -237,5 +228,50 @@ impl Table for JobTable<'_> {
             table.push_str("More jobs are available; showing the first page.\n");
         }
         Ok(table)
+    }
+}
+
+/// A completed public result rendered with endpoint geometry and units.
+pub struct ResultTable<'a> {
+    result: &'a serde_json::Value,
+}
+impl<'a> ResultTable<'a> {
+    /// Bind a received result envelope without rendering it.
+    pub fn new(result: &'a serde_json::Value) -> Self {
+        Self { result }
+    }
+    fn local(&self, observation: &serde_json::Value) -> Result<String, Failure> {
+        let gain = observation["gain_dbi"]
+            .as_f64()
+            .ok_or("result gain_dbi missing")?;
+        let zenith = observation["zenith_deg"]
+            .as_f64()
+            .ok_or("result zenith_deg missing")?;
+        let azimuth = observation["azimuth_deg"]
+            .as_f64()
+            .ok_or("result azimuth_deg missing")?;
+        Ok(format!(
+            "gain {gain} dBi at local zenith {zenith} deg, azimuth {azimuth} deg\n"
+        ))
+    }
+}
+impl Table for ResultTable<'_> {
+    fn text(&self) -> Result<String, Failure> {
+        let observation = &self.result["observation"];
+        if self.result["configuration"]["kind"] == "antenna.endpoints.evaluate" {
+            let zenith = observation["global_direction"]["zenith_deg"]
+                .as_f64()
+                .ok_or("global zenith_deg missing")?;
+            let azimuth = observation["global_direction"]["azimuth_deg"]
+                .as_f64()
+                .ok_or("global azimuth_deg missing")?;
+            Ok(format!(
+                "global gNodeB -> UE zenith {zenith} deg, azimuth {azimuth} deg; matched single polarization\ngNodeB: {}UE (looks toward gNodeB): {}",
+                self.local(&observation["gnb"])?,
+                self.local(&observation["ue"])?
+            ))
+        } else {
+            self.local(observation)
+        }
     }
 }
