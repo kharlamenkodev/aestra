@@ -1,0 +1,9 @@
+/target/
+.sls/
+mise.local.toml
+mise.local.lock
+.env
+.env.*
+!.env.example
+.DS_Store
+# Specs in .scratch are project documents and are intentionally not ignored.

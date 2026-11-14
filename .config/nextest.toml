@@ -1,0 +1,16 @@
+[profile.default]
+# These are correctness gates, not benchmark measurements.
+retries = 0
+global-timeout = "5m"
+slow-timeout = { period = "30s", terminate-after = 2, grace-period = "0s", on-timeout = "fail" }
+
+[[profile.default.overrides]]
+filter = 'kind(lib) | kind(bin) | (kind(test) & !binary(e2e))'
+slow-timeout = { period = "100ms", terminate-after = 1, grace-period = "0s", on-timeout = "fail" }
+
+[profile.ci]
+fail-fast = false
+status-level = "all"
+
+[profile.ci.junit]
+path = "junit.xml"

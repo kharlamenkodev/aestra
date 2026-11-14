@@ -1,0 +1,141 @@
+min_version = "2026.11.8"
+
+[settings]
+# rust-toolchain.toml is the single source of truth for Rust itself.
+idiomatic_version_file_enable_tools = ["rust"]
+
+[tools]
+"github:nextest-rs/nextest" = { version = "0.9.152", version_prefix = "cargo-nextest-" }
+"aqua:taiki-e/cargo-llvm-cov" = "0.9.1"
+"aqua:EmbarkStudios/cargo-deny" = "0.20.2"
+"github:bnjbvr/cargo-machete" = "0.9.2"
+"aqua:tamasfe/taplo" = "0.10.0"
+"aqua:dprint/dprint" = "0.64.3"
+"aqua:rhysd/actionlint" = "1.7.12"
+"aqua:crate-ci/typos" = "1.52.2"
+"github:cocogitto/cocogitto" = "7.0.0"
+"aqua:koalaman/shellcheck" = "0.11.0"
+"aqua:mvdan/sh" = "3.14.1"
+
+[tasks.fmt]
+description = "Format Rust, TOML, Markdown, JSON, YAML, and shell"
+run = [
+  "cargo fmt --all",
+  "taplo fmt",
+  "dprint fmt",
+  "shfmt -w -i 2 -ln posix .githooks/commit-msg .config/ci/*.sh",
+]
+
+[tasks."fmt:check"]
+description = "Check formatting without modifying files"
+run = [
+  "cargo fmt --all -- --check",
+  "taplo fmt --check",
+  "dprint check",
+  "shfmt -d -i 2 -ln posix .githooks/commit-msg .config/ci/*.sh",
+]
+
+[tasks.check]
+description = "Type-check every crate and target"
+run = "cargo check --workspace --all-targets --all-features --locked"
+
+[tasks.clippy]
+description = "Lint every crate and target; warnings are errors"
+run = "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings"
+
+[tasks."test:unit"]
+description = "Run library and binary unit tests"
+run = "cargo nextest run --workspace --all-features --locked --no-tests=fail --retries 0 --flaky-result fail -E 'kind(lib) | kind(bin)'"
+
+[tasks."test:integration"]
+description = "Run public-interface integration tests"
+run = "cargo nextest run --workspace --all-features --locked --no-tests=fail --retries 0 --flaky-result fail -E 'kind(test) & !binary(e2e)'"
+
+[tasks."test:e2e"]
+description = "Run executable-boundary tests in temporary project directories"
+run = "cargo nextest run --workspace --all-features --locked --no-tests=fail --retries 0 --flaky-result fail -E 'binary(e2e)'"
+
+[tasks."test:doc"]
+description = "Run doctests separately; nextest does not run them"
+run = "cargo test --workspace --all-features --doc --locked"
+
+[tasks.test]
+description = "Run all unit, integration, process, and documentation tests"
+run = [
+  "cargo nextest run --workspace --all-features --locked --no-tests=fail --retries 0 --flaky-result fail",
+  "cargo test --workspace --all-features --doc --locked",
+]
+
+[tasks.coverage]
+description = "Generate HTML, LCOV, and Cobertura coverage reports"
+run = [
+  "cargo llvm-cov clean --workspace",
+  "cargo llvm-cov nextest --workspace --all-features --locked --no-report --no-tests=fail --retries 0 --flaky-result fail",
+  "cargo llvm-cov report --html --output-dir target/coverage",
+  "cargo llvm-cov report --lcov --output-path target/coverage/lcov.info",
+  "cargo llvm-cov report --cobertura --output-path target/coverage/cobertura.xml",
+  "cargo llvm-cov report --json --summary-only --output-path target/coverage/summary.json",
+  "cargo llvm-cov report --fail-under-lines 95 --fail-under-functions 95 --fail-under-regions 90 --fail-under-file-lines 90",
+]
+
+[tasks.deny]
+description = "Check dependency advisories, licenses, bans, and sources"
+run = "cargo deny --all-features --locked check --deny warnings"
+
+[tasks.machete]
+description = "Find unused direct dependencies"
+run = "cargo machete"
+
+[tasks."lint:workflows"]
+description = "Lint GitHub Actions workflows"
+run = "actionlint .github/workflows/ci.yml"
+
+[tasks."lint:spelling"]
+description = "Check spelling in source, configuration, and documentation"
+run = "typos --hidden"
+
+[tasks.docs]
+description = "Build public Rust documentation with warnings as errors"
+env = { RUSTDOCFLAGS = "-D warnings" }
+run = "cargo doc --workspace --all-features --no-deps --locked"
+
+[tasks.quality]
+description = "Formatting, static analysis, documentation, and dependency checks"
+run = [
+  "mise run fmt:check",
+  "mise run clippy",
+  "mise run docs",
+  "mise run lint:workflows",
+  "mise run lint:shell",
+  "mise run lint:spelling",
+  "mise run machete",
+  "mise run deny",
+]
+
+[tasks.ci]
+description = "Mandatory complete local pipeline; see ci:help for pass/fail criteria"
+run = ".config/ci/pipeline.sh"
+
+[tasks."hooks:install"]
+description = "Enable the versioned commit-message hook for this clone"
+run = "git config --local core.hooksPath .githooks"
+
+[tasks."lint:shell"]
+description = "Lint Git hook and local pipeline scripts"
+run = "shellcheck --shell=sh .githooks/commit-msg .config/ci/*.sh"
+
+[tasks."ci:help"]
+description = "Show local pipeline stages, acceptance criteria, and agent requirements"
+run = "cat docs/local-pipeline.md"
+
+[tasks."ci:preflight"]
+description = "Validate tasks, required lockfiles, selected tools, and the installed Git hook"
+run = ".config/ci/preflight.sh"
+
+[tasks."lint:commits"]
+description = "Validate all commit messages reachable from HEAD with the repository hook"
+run = ".config/ci/commits.sh"
+
+[tasks."ci:artifacts"]
+description = "Require nonempty JUnit and coverage report artifacts"
+run = ".config/ci/artifacts.sh"

@@ -1,0 +1,5 @@
+ignore_merge_commits = false
+ignore_fixup_commits = false
+
+[commit_types]
+calibration = { changelog_title = "Calibration" }

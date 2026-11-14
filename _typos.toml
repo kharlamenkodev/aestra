@@ -1,0 +1,10 @@
+[files]
+extend-exclude = [".git/", "Cargo.lock", "mise.lock", "target/", ".sls/"]
+
+[default.extend-words]
+# Radio terminology and project tools.
+UE = "UE"
+UMa = "UMa"
+PDSCH = "PDSCH"
+gNodeB = "gNodeB"
+Sionna = "Sionna"
