@@ -1,3 +1,5 @@
+mod arrays;
+use arrays::ArrayWorkflow;
 mod endpoints;
 use endpoints::EndpointWorkflow;
 use sls_server::{Exchange, Failure, HttpClient, ServiceRecord};
@@ -95,6 +97,10 @@ impl Observation for Workflow<'_> {
             ServiceCleanup::new(&record, handle)
         };
 
+        if self.scenario.starts_with("array-") {
+            return ArrayWorkflow::new(&runtime, &project, &client, &first, self.scenario)
+                .observe();
+        }
         if self.scenario.starts_with("endpoints-") {
             return EndpointWorkflow::new(&runtime, &project, &client, &first, self.scenario)
                 .observe();

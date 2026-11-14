@@ -123,3 +123,16 @@ macro_rules! assert_oriented_gain {
 fn completes_an_oriented_endpoint_job_with_an_off_boresight_gain() {
     assert_oriented_gain!(Workflow::new("endpoints-wait"), 5.0);
 }
+
+#[test]
+fn completes_a_tiny_real_array_response_with_direct_path_phase() {
+    assert_array_coefficient!(Workflow::new("array-coefficient"));
+}
+macro_rules! assert_array_coefficient {
+    ($workflow:expr) => {{
+        let observed=$workflow.observe().expect("complete tiny real array response").as_f64().expect("array coefficient must be numerical");
+        let expected = -12.619146889603866;
+        assert!((observed-expected).abs() <= 2e-7,"expected array coefficient imaginary component {expected}, observed {observed}; absolute tolerance 2e-7");
+    }};
+}
+use assert_array_coefficient;

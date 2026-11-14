@@ -11,7 +11,7 @@ impl Direction {
         Self { zenith, azimuth }
     }
 
-    fn vector(&self) -> Result<[f64; 3], InvalidInput> {
+    pub(crate) fn vector(&self) -> Result<[f64; 3], InvalidInput> {
         for (field, value, minimum, maximum) in [
             ("zenith_deg", self.zenith, 0.0, 180.0),
             ("azimuth_deg", self.azimuth, -180.0, 180.0),
@@ -47,7 +47,7 @@ impl Orientation {
         }
     }
 
-    fn local(&self, [x, y, z]: [f64; 3]) -> Result<[f64; 2], InvalidInput> {
+    pub(crate) fn components(&self, [x, y, z]: [f64; 3]) -> Result<[f64; 3], InvalidInput> {
         for (field, value) in [
             ("bearing_deg", self.bearing),
             ("downtilt_deg", self.downtilt),
@@ -71,6 +71,11 @@ impl Orientation {
         let cz = sb * bx + cb * z;
         let ly = cg * by + sg * cz;
         let lz = -sg * by + cg * cz;
+        Ok([cx, ly, lz])
+    }
+
+    fn local(&self, vector: [f64; 3]) -> Result<[f64; 2], InvalidInput> {
+        let [cx, ly, lz] = self.components(vector)?;
         let radius = cx.hypot(ly);
         if radius <= 32.0 * f64::EPSILON {
             return Ok([if lz >= 0.0 { 0.0 } else { 180.0 }, 0.0]);
@@ -97,7 +102,11 @@ impl Antenna {
         }
     }
 
-    fn observation(&self, vector: [f64; 3]) -> Result<[f64; 3], InvalidInput> {
+    pub(crate) fn components(&self, vector: [f64; 3]) -> Result<[f64; 3], InvalidInput> {
+        self.orientation.components(vector)
+    }
+
+    pub(crate) fn observation(&self, vector: [f64; 3]) -> Result<[f64; 3], InvalidInput> {
         let [zenith, azimuth] = self.orientation.local(vector)?;
         let gain = Element::new(zenith, azimuth, self.parameters.clone()).gain_dbi()?;
         Ok([zenith, azimuth, gain])

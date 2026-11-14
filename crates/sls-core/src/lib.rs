@@ -93,3 +93,6 @@ impl Response for Element {
         Ok(p.peak - (vertical + horizontal).min(p.maximum))
     }
 }
+
+mod array;
+pub use array::{ArrayLink, ArrayResponse, Panel, PositionedArray, Steering};

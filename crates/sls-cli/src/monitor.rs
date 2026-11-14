@@ -258,6 +258,9 @@ impl<'a> ResultTable<'a> {
 impl Table for ResultTable<'_> {
     fn text(&self) -> Result<String, Failure> {
         let observation = &self.result["observation"];
+        if self.result["configuration"]["kind"] == "antenna.array.evaluate" {
+            return ArrayTable::new(self.result).text();
+        }
         if self.result["configuration"]["kind"] == "antenna.endpoints.evaluate" {
             let zenith = observation["global_direction"]["zenith_deg"]
                 .as_f64()
@@ -273,5 +276,52 @@ impl Table for ResultTable<'_> {
         } else {
             self.local(observation)
         }
+    }
+}
+
+struct ArrayTable<'a> {
+    result: &'a serde_json::Value,
+}
+impl<'a> ArrayTable<'a> {
+    fn new(result: &'a serde_json::Value) -> Self {
+        Self { result }
+    }
+    fn endpoint(&self, name: &str) -> Result<String, Failure> {
+        let observation = &self.result["observation"][name];
+        let configuration = &self.result["configuration"][name];
+        let rows = configuration["panel"]["rows"]
+            .as_u64()
+            .ok_or("array rows missing")?;
+        let columns = configuration["panel"]["columns"]
+            .as_u64()
+            .ok_or("array columns missing")?;
+        let mode = configuration["steering"]["mode"]
+            .as_str()
+            .ok_or("steering mode missing")?;
+        let power = observation["array_power_gain"]
+            .as_f64()
+            .ok_or("array power gain missing")?;
+        let local = ResultTable::new(self.result).local(&observation["element"])?;
+        Ok(format!(
+            "{name}: {rows}x{columns}; steering {mode}; array power gain {power} linear; element {local}"
+        ))
+    }
+}
+impl Table for ArrayTable<'_> {
+    fn text(&self) -> Result<String, Failure> {
+        let observation = &self.result["observation"];
+        let re = observation["coefficient"]["real"]
+            .as_f64()
+            .ok_or("coefficient real missing")?;
+        let im = observation["coefficient"]["imaginary"]
+            .as_f64()
+            .ok_or("coefficient imaginary missing")?;
+        let phases: Vec<Vec<f64>> =
+            serde_json::from_value(observation["direct_path_phases_rad"].clone())?;
+        Ok(format!(
+            "antenna-only array response; matched single polarization; fixed total conducted power\n{}{}coefficient real {re}, imaginary {im} (amplitude); direct path phases [UE][gNodeB] rad: {phases:?}\n",
+            self.endpoint("gnb")?,
+            self.endpoint("ue")?
+        ))
     }
 }

@@ -1,12 +1,11 @@
 # Initial SLS tickets
 
-Status: tickets 01–03 are integrated and accepted on main. The coordinator confirmed main
-`061ccb201525764afedc572dbd7f231aa7a7bf03` passed full CI before ticket 04 started.
-Ticket 04 is completed and accepted by independent Kimi re-review in its separate Codex worktree,
-with all 18 local CI stages passed. The prior mandatory smoke-test finding is resolved;
-no mandatory Standards or Spec finding remains. The parent authorized the feature commit. See its
-[implementation report](04-implementation-report.md). Tickets 05–16 are not started here.
-The parent coordinator owns review coordination, integration and the next ticket.
+Status: tickets 01–04 are integrated and accepted on main. The coordinator supplied baseline
+`eeaa54b78b797ae26d624e0a0956a243475348bc` and confirmed its full CI passed before launch.
+Ticket 05 is completed and accepted by independent Kimi review in its separate Codex worktree.
+The parent authorized its feature commit and owns integration and verification on main.
+See the [implementation report](05-implementation-report.md) and
+[accepted review](05-kimi-accepted.txt). Tickets 06–16 are not started here.
 
 The user approved this breakdown and selected local Markdown tracking. Each ticket is published as
 an individual issue with acceptance criteria and blocking edges. Implementation tickets explicitly

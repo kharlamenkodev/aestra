@@ -1,6 +1,6 @@
 # SLS local server API v1
 
-Status: ticket 04 implemented and accepted by independent Kimi re-review in a separate worktree; parent integration pending. Ticket 03 is the accepted baseline. The [OpenAPI contract](openapi.yaml) and the identical
+Status: ticket 05 completed and accepted by independent Kimi review; parent integration pending. Tickets 01–04 are the accepted main baseline. The [OpenAPI contract](openapi.yaml) and the identical
 [runtime JSON artifact](implemented-openapi.json) describe this build. The
 [future API proposal](future-server-api.md) and [future schemas](future-openapi.yaml) retain deferred
 sweep, cancellation, persistence and export design; they are not implemented routes or scientific approval.
@@ -232,3 +232,58 @@ HTTP events, and owned monitor process groups, Linux service process handles or 
 runs during unwinding too.
 No test consults or shuts down a real user service. The numerical engine has no HTTP or terminal
 dependencies.
+
+### Normalized rectangular arrays
+
+`antenna.array.evaluate`, schema 1, model `3gpp-array`, revision
+`tr38901-19.1.0-array-v1`, implements the [array contract](../science/array-contract.md).
+Required inputs are `carrier_hz` and `gnb`/`ue` objects with `position_m: [x,y,z]`
+in global metres. Each endpoint additionally accepts the existing optional complete
+`orientation` and `element_parameters`, optional complete `panel` (rows, columns,
+`horizontal_spacing_wavelengths`, `vertical_spacing_wavelengths`), and optional
+`steering`. Omitted/null blocks resolve to documented defaults. Supported steering
+objects are `{mode: "geometric"}`, `{mode: "local-boresight"}`, or
+`{mode: "global-direction", zenith_deg: ..., azimuth_deg: ...}`. Extra fields fail
+admission. Default gNodeB is 4x4 and geometric; default UE is 1x1 and local-boresight.
+Neither electrical steering nor gNodeB ideal steering rotates the UE scalar pattern.
+Only `polarization: "matched-single"` is supported, defaulted if absent/null.
+
+The complete selected modes, dimensions, wavelength spacing ratios, positions,
+orientations and scalar parameters are frozen with model revision and provenance.
+Finite invalid numerical inputs fail execution with `invalid_array_input`, including
+the field/value/range; no gain or phase is supplied. Shapes/models/unsupported
+polarization fail admission with 422 `invalid_configuration`. Carrier, geometry,
+far-field, spacing and dimension support bounds are documented in the array contract.
+The job lifecycle remains the existing serial boot-local admission/completion model.
+
+Each endpoint result distinguishes `element` (local angles degrees, gain dBi),
+`array_factor` (real/imaginary amplitude), and `array_power_gain` (linear power).
+`wavelength_m`, `gnb_spacing_m` and `ue_spacing_m` expose physical units.
+`direct_path_phases_rad` is the centered direct-path matrix [UE][gNodeB], row-major
+within each panel, columns fastest. `coefficient` is complex antenna-only amplitude,
+including the negative-distance center phase. It contains no path attenuation,
+received-power, noise or SNR. Fixed total conducted power and unit-norm endpoint
+weights yield coherent N power gain per endpoint. At cancellation zeros phase
+argument is undefined; real/imaginary components remain usable without an invented
+combined phase angle. The monitor labels dimensions, steering, array power, element
+angles/gain, complex coefficient and direct-path phase matrix separately.
+
+```toml
+schema_version = 1
+kind = "antenna.array.evaluate"
+carrier_hz = 3.5e9
+[model]
+id = "3gpp-array"
+[gnb]
+position_m = [0, 0, 25]
+[ue]
+position_m = [100, 0, 1.5]
+[ue.orientation]
+bearing_deg = 180
+downtilt_deg = 0
+slant_deg = 0
+```
+
+Use the same `sls run --config array.toml` wait behavior, or `--detach` for the
+admitted UUID. The monitor and external HTTP clients inspect the same result.
+Later sweeps, propagation, queue/cancel, durability and exports remain deferred.

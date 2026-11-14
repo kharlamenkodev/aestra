@@ -92,7 +92,7 @@ See [the smoke-test contract](smoke-tests.md) for current checks and future serv
 
 ## Testing boundaries
 
-Tickets 02–04 exercise these boundaries:
+Tickets 02–05 exercise these boundaries:
 
 - Core public reference fixtures: scalar element gain, endpoint compound rotations, opposite look directions, seams/poles and invalid numerical inputs.
 - Unit: CLI selection, canonical directory resolution, discovery parsing/staleness and runtime paths.
@@ -106,6 +106,10 @@ Tickets 02–04 exercise these boundaries:
 Nextest runs normal Rust tests. Documentation tests run separately with Cargo because nextest does not
 run doctests. Nextest retries are disabled so flaky behavior remains visible; the CI profile writes
 JUnit output. Tests must use temporary project directories rather than touching real user projects.
+
+Ticket 05 adds independent public-core array scaling/null/phase fixtures, HTTP/core
+array consistency and admission/execution failures, real TOML wait/detach and array
+monitor inspection, plus one tiny actual array coefficient smoke observation.
 
 The project tests behavior through public core evaluation contracts, the public HTTP server API,
 and a small suite of actual process/TUI workflows. See the [implemented API](api/server-api.md) for current contracts and separately linked future designs.

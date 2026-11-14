@@ -21,7 +21,7 @@ larger contract. Passing smoke does not prove numerical correctness or complete 
 mise run test:smoke
 ```
 
-Ten tests launch the actual Cargo-built executable with independently owned runtime and project
+Eleven tests launch the actual Cargo-built executable with independently owned runtime and project
 folders:
 
 1. Plain invocation starts/discovers a ready server and renders the selected project's empty table.
@@ -34,6 +34,7 @@ folders:
 8. Explicit help leaves an uninitialized project directory untouched.
 9. One actual scalar element job completes through TOML/CLI/HTTP and renders a 2 dBi result in the monitor.
 10. One actual oriented endpoint job completes through TOML/CLI/server and returns the independently known off-boresight gNodeB gain, 5 dBi within 1e-9 dB.
+11. One tiny array job returns the independently known imaginary antenna coefficient at quarter-wave center phase.
 
 The monitor path is controlled through stdin and bounded output/HTTP readiness events. PTY readiness
 uses an owned OS pseudoterminal. Process groups own monitor processes. On Linux, validated process handles own detached service
@@ -84,3 +85,8 @@ reference service. Offline reference generation does not belong in smoke executi
 The current suite checks a Cargo-built development executable. When installable/release artifacts
 exist, add a smoke invocation against the actual packaged artifact; development-binary success alone
 must not be presented as release-package verification. Deployment is not implemented by this suite.
+
+Ticket 05 adds one tiny 2x2 gNodeB / 1-element UE antenna-only response through
+the real TOML client/server workflow. It checks the imaginary coefficient at a
+quarter-wavelength center phase against an independent analytic amplitude;
+HTTP equivalence, detach, immutable input and monitor labels are focused E2E tests.

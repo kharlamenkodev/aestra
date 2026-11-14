@@ -1,4 +1,6 @@
+mod array;
 use crate::jobs::AdmissionError;
+use array::{ArrayInput, ArrayWorkload};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sls_core::{
@@ -13,6 +15,8 @@ pub(crate) enum Configuration {
     Element(ElementInput),
     #[serde(rename = "antenna.endpoints.evaluate")]
     Endpoints(EndpointInput),
+    #[serde(rename = "antenna.array.evaluate")]
+    Array(ArrayInput),
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -50,14 +54,14 @@ struct Endpoint {
     orientation: Option<Orientation>,
     element_parameters: Option<ElementParameters>,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Orientation {
     bearing_deg: f64,
     downtilt_deg: f64,
     slant_deg: f64,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ElementParameters {
     horizontal_3db_beamwidth_deg: f64,
@@ -80,14 +84,24 @@ impl Workload {
         Self { input }
     }
 
-    fn selection(&self) -> (&Model, u32, &'static str) {
+    fn selection(&self) -> (&Model, u32, &'static str, &'static str) {
         match &self.input {
-            Configuration::Element(input) => {
-                (&input.model, input.schema_version, "tr38901-19.1.0-v1")
-            }
+            Configuration::Array(input) => (
+                &input.model,
+                input.schema_version,
+                "3gpp-array",
+                "tr38901-19.1.0-array-v1",
+            ),
+            Configuration::Element(input) => (
+                &input.model,
+                input.schema_version,
+                "3gpp-element",
+                "tr38901-19.1.0-v1",
+            ),
             Configuration::Endpoints(input) => (
                 &input.model,
                 input.schema_version,
+                "3gpp-element",
                 "tr38901-19.1.0-orientation-v1",
             ),
         }
@@ -95,11 +109,11 @@ impl Workload {
 }
 impl Evaluation for Workload {
     fn resolved(&self) -> Result<Value, AdmissionError> {
-        let (model, schema, revision) = self.selection();
+        let (model, schema, id, revision) = self.selection();
         if schema != 1 {
             return Err(AdmissionError::Unsupported("supported schema_version: 1"));
         }
-        if model.id != "3gpp-element"
+        if model.id != id
             || model
                 .revision
                 .as_deref()
@@ -110,6 +124,7 @@ impl Evaluation for Workload {
             ));
         }
         let mut resolved = match &self.input {
+            Configuration::Array(input) => return ArrayWorkload::new(input).resolved(),
             Configuration::Element(input) => json!({"kind":"antenna.element.evaluate",
                 "direction":{"zenith_deg":input.direction.zenith_deg,"azimuth_deg":input.direction.azimuth_deg},
                 "element_parameters":Pattern::new(input.element_parameters.as_ref()).resolved()}),
@@ -135,6 +150,7 @@ impl Evaluation for Workload {
 
     fn observation(&self) -> Result<Value, InvalidInput> {
         match &self.input {
+            Configuration::Array(input) => ArrayWorkload::new(input).observation(),
             Configuration::Element(input) => Ok(json!({
                 "gain_dbi":Element::new(input.direction.zenith_deg,input.direction.azimuth_deg,Pattern::new(input.element_parameters.as_ref()).core()).gain_dbi()?,
                 "zenith_deg":input.direction.zenith_deg,"azimuth_deg":input.direction.azimuth_deg})),
@@ -158,8 +174,11 @@ impl Evaluation for Workload {
     }
 
     fn provenance(&self) -> Value {
+        if let Configuration::Array(input) = &self.input {
+            return ArrayWorkload::new(input).provenance();
+        }
         let mut provenance = json!({"engine_version":env!("CARGO_PKG_VERSION"),
-            "model_id":"3gpp-element","model_revision":self.selection().2,
+            "model_id":"3gpp-element","model_revision":self.selection().3,
             "references":[{"document":"3GPP TR 38.901","version":"19.1.0","release":19,
             "clauses":["7.1","7.3.0 Table 7.3-1"],"role":"baseline"}]});
         if matches!(self.input, Configuration::Endpoints(_)) {

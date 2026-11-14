@@ -840,3 +840,6 @@ fn rejects_nonfinite_receiver_orientation_wire_values() {
         json!({"schema_version":1,"kind":"antenna.endpoints.evaluate","model":{"id":"3gpp-element"},"direction":{"zenith_deg":90,"azimuth_deg":0},"gnb":{},"ue":{"orientation":{"bearing_deg":0,"downtilt_deg":0,"slant_deg":null}}})
     );
 }
+
+#[path = "http/arrays.rs"]
+mod arrays;

@@ -97,7 +97,12 @@ impl JobRecords for Jobs<'_> {
             }
             Err(error) => {
                 job["state"] = json!("failed");
-                job["error"] = json!({"code":"invalid_element_input","message":error.to_string()});
+                let code = if job["configuration"]["kind"] == "antenna.array.evaluate" {
+                    "invalid_array_input"
+                } else {
+                    "invalid_element_input"
+                };
+                job["error"] = json!({"code":code,"message":error.to_string()});
             }
         }
         job["finished_at"] = json!(OffsetDateTime::now_utc().format(&Rfc3339)?);

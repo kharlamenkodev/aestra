@@ -2,10 +2,10 @@ openapi: 3.1.0
 info:
   title: SLS implemented local server API
   version: 0.1.0
-  description: "Ticket 04 scalar element and oriented endpoint slices. Boot-local atomic job records,
-    no queue, cancellation, restart persistence or export. Mutations require application/json and Content-Length
-    <=65536. Responses include X-Request-Id and Cache-Control: no-store. Unknown routes and methods return
-    404 route_not_found."
+  description: "Ticket 05 scalar element, oriented endpoint and bounded array response slices. Boot-local
+    atomic job records, no queue, cancellation, restart persistence or export. Mutations require application/json
+    and Content-Length <=65536. Responses include X-Request-Id and Cache-Control: no-store. Unknown routes
+    and methods return 404 route_not_found."
 servers:
   - url: http://127.0.0.1:{port}
     description: Port discovered from the local server registration, not a fixed application port.
@@ -440,6 +440,7 @@ components:
                 enum:
                   - antenna.element.evaluate
                   - antenna.endpoints.evaluate
+                  - antenna.array.evaluate
               schema_versions:
                 type: array
                 items:
@@ -453,11 +454,14 @@ components:
             type: object
             properties:
               model_id:
-                const: 3gpp-element
+                enum:
+                  - 3gpp-element
+                  - 3gpp-array
               revision:
                 enum:
                   - tr38901-19.1.0-v1
                   - tr38901-19.1.0-orientation-v1
+                  - tr38901-19.1.0-array-v1
             required:
               - model_id
               - revision
@@ -611,7 +615,9 @@ components:
       type: object
       properties:
         code:
-          const: invalid_element_input
+          enum:
+            - invalid_element_input
+            - invalid_array_input
         message:
           type: string
       required:
@@ -624,11 +630,14 @@ components:
         engine_version:
           type: string
         model_id:
-          const: 3gpp-element
+          enum:
+            - 3gpp-element
+            - 3gpp-array
         model_revision:
           enum:
             - tr38901-19.1.0-v1
             - tr38901-19.1.0-orientation-v1
+            - tr38901-19.1.0-array-v1
         references:
           type: array
           items:
@@ -656,6 +665,12 @@ components:
           minItems: 1
         coordinate_convention:
           const: right-handed-intrinsic-zyx-v1
+        array_convention:
+          const: centered-yz-row-major-unit-norm-v1
+        phase_convention:
+          const: positive-time-negative-distance-v1
+        speed_of_light_m_per_s:
+          const: 299792458
       required:
         - engine_version
         - model_id
@@ -670,6 +685,16 @@ components:
           then:
             required:
               - coordinate_convention
+        - if:
+            properties:
+              model_revision:
+                const: tr38901-19.1.0-array-v1
+          then:
+            required:
+              - coordinate_convention
+              - array_convention
+              - phase_convention
+              - speed_of_light_m_per_s
     Job:
       type: object
       properties:
@@ -780,6 +805,7 @@ components:
       oneOf:
         - $ref: "#/components/schemas/ElementConfiguration"
         - $ref: "#/components/schemas/EndpointConfiguration"
+        - $ref: "#/components/schemas/ArrayConfiguration"
     ElementResolvedConfiguration:
       type: object
       properties:
@@ -813,6 +839,7 @@ components:
       oneOf:
         - $ref: "#/components/schemas/ElementResolvedConfiguration"
         - $ref: "#/components/schemas/EndpointResolvedConfiguration"
+        - $ref: "#/components/schemas/ArrayResolvedConfiguration"
     ElementObservation:
       type: object
       properties:
@@ -831,6 +858,7 @@ components:
       oneOf:
         - $ref: "#/components/schemas/ElementObservation"
         - $ref: "#/components/schemas/EndpointObservation"
+        - $ref: "#/components/schemas/ArrayObservation"
     Orientation:
       type: object
       properties:
@@ -973,6 +1001,262 @@ components:
       description: Endpoint observations use local canonical azimuth [-180,180), zenith [0,180], degrees;
         gain dBi. Global look directions use input-inclusive seam. At local poles azimuth is canonical
         zero; see science/orientation-contract.md. UE look points toward gNodeB.
+    PositionMeters:
+      type: array
+      items: &id001
+        type: number
+      minItems: 3
+      maxItems: 3
+      description: Global panel center [x,y,z] metres, each finite in [-10000,10000]. Checked during execution.
+    ArrayPanel:
+      type: object
+      properties:
+        rows:
+          type: integer
+          minimum: 0
+          maximum: 4294967295
+        columns:
+          type: integer
+          minimum: 0
+          maximum: 4294967295
+        horizontal_spacing_wavelengths: *id001
+        vertical_spacing_wavelengths: *id001
+      required:
+        - rows
+        - columns
+        - horizontal_spacing_wavelengths
+        - vertical_spacing_wavelengths
+      additionalProperties: false
+      description: "Execution supports rows/columns 1–8 and spacing ratios [0.1,1]. Defaults: gNodeB 4x4,
+        UE 1x1, both 0.5 wavelengths. Finite range errors are admitted and fail execution."
+    ArraySteering:
+      oneOf:
+        - type: object
+          properties:
+            mode:
+              const: geometric
+          required:
+            - mode
+          additionalProperties: false
+        - type: object
+          properties:
+            mode:
+              const: local-boresight
+          required:
+            - mode
+          additionalProperties: false
+        - type: object
+          properties:
+            mode:
+              const: global-direction
+            zenith_deg: *id001
+            azimuth_deg: *id001
+          required:
+            - mode
+            - zenith_deg
+            - azimuth_deg
+          additionalProperties: false
+      description: Electrical steering only. Default gNodeB geometric, UE local-boresight. Explicit global
+        angles obey the orientation direction ranges during execution.
+    ArrayEndpoint:
+      type: object
+      properties:
+        position_m:
+          $ref: "#/components/schemas/PositionMeters"
+        orientation:
+          anyOf:
+            - &id002
+              $ref: "#/components/schemas/Orientation"
+            - type: "null"
+        element_parameters:
+          anyOf:
+            - &id003
+              $ref: "#/components/schemas/ElementParameters"
+            - type: "null"
+        panel:
+          anyOf:
+            - &id004
+              $ref: "#/components/schemas/ArrayPanel"
+            - type: "null"
+        steering:
+          anyOf:
+            - &id005
+              $ref: "#/components/schemas/ArraySteering"
+            - type: "null"
+      required:
+        - position_m
+      additionalProperties: false
+    ResolvedArrayEndpoint:
+      type: object
+      properties:
+        position_m:
+          $ref: "#/components/schemas/PositionMeters"
+        orientation: *id002
+        element_parameters: *id003
+        panel: *id004
+        steering: *id005
+      required:
+        - position_m
+        - orientation
+        - element_parameters
+        - panel
+        - steering
+      additionalProperties: false
+    ArrayModelSelection:
+      type: object
+      properties:
+        id:
+          const: 3gpp-array
+        revision:
+          anyOf:
+            - const: tr38901-19.1.0-array-v1
+            - type: "null"
+      required:
+        - id
+      additionalProperties: false
+    ArrayConfiguration:
+      type: object
+      properties:
+        schema_version:
+          const: 1
+        kind:
+          const: antenna.array.evaluate
+        model:
+          $ref: "#/components/schemas/ArrayModelSelection"
+        carrier_hz: *id001
+        gnb:
+          $ref: "#/components/schemas/ArrayEndpoint"
+        ue:
+          $ref: "#/components/schemas/ArrayEndpoint"
+        polarization:
+          anyOf:
+            - const: matched-single
+            - type: "null"
+      required:
+        - schema_version
+        - kind
+        - model
+        - carrier_hz
+        - gnb
+        - ue
+      additionalProperties: false
+      description: Antenna-only plane-wave response. Carrier [0.5e9,100e9] Hz; separation [1,20000] m
+        and conservative far-field bound 2*(sum of aperture diagonals)^2/wavelength. See array-contract.md.
+        Numerical invalidity fails execution with invalid_array_input; unsupported polarization fails
+        admission.
+    ArrayResolvedConfiguration:
+      type: object
+      properties:
+        schema_version:
+          const: 1
+        kind:
+          const: antenna.array.evaluate
+        model:
+          type: object
+          properties:
+            id:
+              const: 3gpp-array
+            revision:
+              const: tr38901-19.1.0-array-v1
+          required:
+            - id
+            - revision
+          additionalProperties: false
+        carrier_hz:
+          type: number
+        gnb:
+          $ref: "#/components/schemas/ResolvedArrayEndpoint"
+        ue:
+          $ref: "#/components/schemas/ResolvedArrayEndpoint"
+        polarization:
+          const: matched-single
+      required:
+        - schema_version
+        - kind
+        - model
+        - carrier_hz
+        - gnb
+        - ue
+        - polarization
+      additionalProperties: false
+      description: Antenna-only plane-wave response. Carrier [0.5e9,100e9] Hz; separation [1,20000] m
+        and conservative far-field bound 2*(sum of aperture diagonals)^2/wavelength. See array-contract.md.
+        Numerical invalidity fails execution with invalid_array_input; unsupported polarization fails
+        admission.
+    ComplexAmplitude:
+      type: object
+      properties:
+        real: *id001
+        imaginary: *id001
+      required:
+        - real
+        - imaginary
+      additionalProperties: false
+      description: Amplitude components, not power. Argument is undefined at zero; no fabricated angle
+        is supplied.
+    ArrayEndpointObservation:
+      type: object
+      properties:
+        element:
+          $ref: "#/components/schemas/ElementObservation"
+        array_factor:
+          $ref: "#/components/schemas/ComplexAmplitude"
+        array_power_gain:
+          type: number
+          minimum: 0
+      required:
+        - element
+        - array_factor
+        - array_power_gain
+      additionalProperties: false
+      description: Scalar element gain in dBi, local angles degrees. Array factor uses unit-norm weights;
+        array_power_gain is its squared magnitude, dimensionless (coherent N, not N squared).
+    PhysicalSpacing:
+      type: object
+      properties:
+        horizontal: *id001
+        vertical: *id001
+      required:
+        - horizontal
+        - vertical
+      additionalProperties: false
+      description: Physical element spacing in metres at the configured carrier.
+    ArrayObservation:
+      type: object
+      properties:
+        gnb:
+          $ref: "#/components/schemas/ArrayEndpointObservation"
+        ue:
+          $ref: "#/components/schemas/ArrayEndpointObservation"
+        wavelength_m: *id001
+        gnb_spacing_m:
+          $ref: "#/components/schemas/PhysicalSpacing"
+        ue_spacing_m:
+          $ref: "#/components/schemas/PhysicalSpacing"
+        direct_path_phases_rad:
+          type: array
+          minItems: 1
+          maxItems: 64
+          items:
+            type: array
+            minItems: 1
+            maxItems: 64
+            items: *id001
+        coefficient:
+          $ref: "#/components/schemas/ComplexAmplitude"
+      required:
+        - gnb
+        - ue
+        - wavelength_m
+        - gnb_spacing_m
+        - ue_spacing_m
+        - direct_path_phases_rad
+        - coefficient
+      additionalProperties: false
+      description: Phase matrix [UE element][gNodeB element] in principal radians [-pi,pi), row-major
+        centered y–z panels, columns fastest. Positive time, negative distance phase. Coefficient includes
+        element amplitudes, normalized array factors and center phase; no attenuation, conducted-power
+        value, noise or SNR. c=299792458 m/s.
   responses:
     Problem:
       description: Request or operation failed; inspect the stable code, not human-readable wording.

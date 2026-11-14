@@ -430,3 +430,5 @@ macro_rules! assert_rendered_gain {
 fn renders_the_ue_gain_in_the_running_monitor() {
     assert_rendered_gain!(Workflow::new("endpoints-ue-gain"), 8.0);
 }
+
+mod arrays;
