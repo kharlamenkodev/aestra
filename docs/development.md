@@ -166,3 +166,9 @@ scaffold, and hosted workflow execution must be checked once the project is push
 These tools are deliberately not installed as mandatory dependencies before their test targets exist.
 The initial workspace forbids unsafe Rust; evaluate Miri and sanitizers if future code introduces a
 concrete need for them.
+
+Ticket 06 adds standalone public grid/sweep contracts with independent analytic
+and executed pinned Sionna fixtures (offline Rust tests), real HTTP ordered
+multirow retrieval/snapshot/failure checks, actual TOML wait/detach and monitor
+next/previous/final-page navigation. Optional Sionna fixture generation is isolated
+from Rust runtime and normal tests; see [provenance](science/reference/sweep/README.md).

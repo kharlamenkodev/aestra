@@ -1,6 +1,7 @@
 use crate::{Element, InvalidInput, Parameters, Response};
 
 /// A global spherical direction in degrees, zenith from +z and azimuth from +x toward +y.
+#[derive(Clone)]
 pub struct Direction {
     zenith: f64,
     azimuth: f64,
@@ -32,6 +33,7 @@ impl Direction {
 }
 
 /// Intrinsic right-hand-positive z-y-x mechanical orientation, in degrees.
+#[derive(Clone)]
 pub struct Orientation {
     bearing: f64,
     downtilt: f64,
@@ -89,6 +91,7 @@ impl Orientation {
 }
 
 /// One endpoint using the shared element pattern and mechanical orientation behavior.
+#[derive(Clone)]
 pub struct Antenna {
     orientation: Orientation,
     parameters: Parameters,

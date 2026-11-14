@@ -1,0 +1,34 @@
+schema_version = 1
+kind = "antenna.array.sweep"
+carrier_hz = 599584916
+origin_m = [0, 0, 0]
+distance_m = 100
+
+[model]
+id = "3gpp-array"
+
+[grid.zenith]
+start_deg = 90
+end_deg = 90
+samples = 1
+end = "included"
+
+[grid.azimuth]
+start_deg = -30
+end_deg = 30
+samples = 3
+end = "included"
+
+[gnb.steering]
+mode = "local-boresight"
+
+[gnb.panel]
+rows = 1
+columns = 2
+horizontal_spacing_wavelengths = 0.5
+vertical_spacing_wavelengths = 0.5
+
+[ue.orientation]
+bearing_deg = 180
+downtilt_deg = 0
+slant_deg = 0

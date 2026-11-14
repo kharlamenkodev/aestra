@@ -5,7 +5,7 @@ use super::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sls_core::{
-    ArrayLink, ArrayResponse, Direction, InvalidInput, Panel, PositionedArray, Steering,
+    ArrayLink, ArrayResponse, Direction, Panel, PositionedArray, Steering, SweepEndpoint,
 };
 
 #[derive(Deserialize)]
@@ -27,7 +27,30 @@ struct ArrayEndpoint {
     panel: Option<PanelInput>,
     steering: Option<SteeringInput>,
 }
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ArrayAntenna {
+    orientation: Option<Orientation>,
+    element_parameters: Option<ElementParameters>,
+    panel: Option<PanelInput>,
+    steering: Option<SteeringInput>,
+}
+impl ArrayEndpoint {
+    fn antenna(&self) -> ArrayAntenna {
+        ArrayAntenna {
+            orientation: self.orientation.clone(),
+            element_parameters: self.element_parameters.clone(),
+            panel: self.panel.clone(),
+            steering: self.steering.clone(),
+        }
+    }
+    fn resolved(&self, dimension: u32, steering: &SteeringInput) -> Value {
+        let mut endpoint = ArrayPattern::new(self.antenna(), dimension, steering).resolved();
+        endpoint["position_m"] = json!(self.position_m);
+        endpoint
+    }
+}
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct PanelInput {
     rows: u32,
@@ -35,7 +58,7 @@ struct PanelInput {
     horizontal_spacing_wavelengths: f64,
     vertical_spacing_wavelengths: f64,
 }
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(tag = "mode", rename_all = "kebab-case", deny_unknown_fields)]
 enum SteeringInput {
     Geometric {},
@@ -66,13 +89,21 @@ impl Evaluation for ArrayWorkload<'_> {
         Ok(json!({"schema_version":1,"kind":"antenna.array.evaluate",
             "model":{"id":"3gpp-array","revision":"tr38901-19.1.0-array-v1"},
             "carrier_hz":self.input.carrier_hz,"polarization":"matched-single",
-            "gnb":ArrayPattern::new(&self.input.gnb,4,&SteeringInput::Geometric {}).resolved(),
-            "ue":ArrayPattern::new(&self.input.ue,1,&SteeringInput::LocalBoresight {}).resolved()}))
+            "gnb":self.input.gnb.resolved(4,&SteeringInput::Geometric {}),
+            "ue":self.input.ue.resolved(1,&SteeringInput::LocalBoresight {})}))
     }
-    fn observation(&self) -> Result<Value, InvalidInput> {
-        let gnb = ArrayPattern::new(&self.input.gnb, 4, &SteeringInput::Geometric {});
-        let ue = ArrayPattern::new(&self.input.ue, 1, &SteeringInput::LocalBoresight {});
-        let link = ArrayLink::new(self.input.carrier_hz, gnb.core(), ue.core());
+    fn observation(&self) -> Result<Value, crate::Failure> {
+        let gnb = ArrayPattern::new(self.input.gnb.antenna(), 4, &SteeringInput::Geometric {});
+        let ue = ArrayPattern::new(
+            self.input.ue.antenna(),
+            1,
+            &SteeringInput::LocalBoresight {},
+        );
+        let link = ArrayLink::new(
+            self.input.carrier_hz,
+            gnb.core(self.input.gnb.position_m),
+            ue.core(self.input.ue.position_m),
+        );
         let [gt, gr] = link.element_observations()?;
         let [at, ar] = link.array_factors()?;
         let [re, im] = link.coefficient()?;
@@ -86,8 +117,19 @@ impl Evaluation for ArrayWorkload<'_> {
         )
     }
     fn provenance(&self) -> Value {
+        ArrayReference::new("tr38901-19.1.0-array-v1").provenance()
+    }
+}
+struct ArrayReference {
+    revision: &'static str,
+}
+impl ArrayReference {
+    fn new(revision: &'static str) -> Self {
+        Self { revision }
+    }
+    fn provenance(&self) -> Value {
         json!({"engine_version":env!("CARGO_PKG_VERSION"),"model_id":"3gpp-array",
-            "model_revision":"tr38901-19.1.0-array-v1",
+            "model_revision":self.revision,
             "coordinate_convention":"right-handed-intrinsic-zyx-v1",
             "array_convention":"centered-yz-row-major-unit-norm-v1",
             "phase_convention":"positive-time-negative-distance-v1",
@@ -98,12 +140,12 @@ impl Evaluation for ArrayWorkload<'_> {
 }
 
 struct ArrayPattern<'a> {
-    input: &'a ArrayEndpoint,
+    input: ArrayAntenna,
     dimension: u32,
     default_steering: &'a SteeringInput,
 }
 impl<'a> ArrayPattern<'a> {
-    fn new(input: &'a ArrayEndpoint, dimension: u32, default_steering: &'a SteeringInput) -> Self {
+    fn new(input: ArrayAntenna, dimension: u32, default_steering: &'a SteeringInput) -> Self {
         Self {
             input,
             dimension,
@@ -138,7 +180,7 @@ impl<'a> ArrayPattern<'a> {
             .as_ref()
             .unwrap_or(self.default_steering)
     }
-    fn core(&self) -> PositionedArray {
+    fn components(&self) -> (sls_core::Antenna, Panel, Steering) {
         let p = self.dimensions();
         let steering = match self.steering() {
             SteeringInput::Geometric {} => Steering::Geometric,
@@ -148,8 +190,7 @@ impl<'a> ArrayPattern<'a> {
                 azimuth_deg,
             } => Steering::GlobalDirection(Direction::new(*zenith_deg, *azimuth_deg)),
         };
-        PositionedArray::new(
-            self.input.position_m,
+        (
             EndpointPattern::new(&self.endpoint()).antenna(),
             Panel::new(
                 p.rows,
@@ -160,9 +201,16 @@ impl<'a> ArrayPattern<'a> {
             steering,
         )
     }
+    fn core(&self, position: [f64; 3]) -> PositionedArray {
+        let (antenna, panel, steering) = self.components();
+        PositionedArray::new(position, antenna, panel, steering)
+    }
+    fn sweep_endpoint(&self) -> SweepEndpoint {
+        let (antenna, panel, steering) = self.components();
+        SweepEndpoint::new(antenna, panel, steering)
+    }
     fn resolved(&self) -> Value {
         let mut endpoint = EndpointPattern::new(&self.endpoint()).resolved();
-        endpoint["position_m"] = json!(self.input.position_m);
         endpoint["panel"] = json!(self.dimensions());
         endpoint["steering"] = json!(self.steering());
         endpoint
@@ -188,3 +236,6 @@ impl ArrayObservation {
             "array_factor":{"real":re,"imaginary":im},"array_power_gain":re*re+im*im})
     }
 }
+
+mod sweep;
+pub(super) use sweep::{SweepInput, SweepWorkload};

@@ -90,3 +90,9 @@ Ticket 05 adds one tiny 2x2 gNodeB / 1-element UE antenna-only response through
 the real TOML client/server workflow. It checks the imaginary coefficient at a
 quarter-wavelength center phase against an independent analytic amplitude;
 HTTP equivalence, detach, immutable input and monitor labels are focused E2E tests.
+
+Ticket 06 adds one tiny three-point angular sweep through the actual TOML client,
+server and monitor. Its bounded readiness observation checks coherent two-element
+power 2 linear at the center row and a readable complete three-row monitor page.
+The larger angular reference dataset and multi-page navigation stay in focused
+core/integration/E2E suites.

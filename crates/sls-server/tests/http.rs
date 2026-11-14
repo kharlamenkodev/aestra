@@ -843,3 +843,6 @@ fn rejects_nonfinite_receiver_orientation_wire_values() {
 
 #[path = "http/arrays.rs"]
 mod arrays;
+
+#[path = "http/sweeps.rs"]
+mod sweeps;

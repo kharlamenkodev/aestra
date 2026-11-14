@@ -1,9 +1,13 @@
 # SLS local server API v1
 
-Status: ticket 05 completed and accepted by independent Kimi review; parent integration pending. Tickets 01–04 are the accepted main baseline. The [OpenAPI contract](openapi.yaml) and the identical
-[runtime JSON artifact](implemented-openapi.json) describe this build. The
-[future API proposal](future-server-api.md) and [future schemas](future-openapi.yaml) retain deferred
-sweep, cancellation, persistence and export design; they are not implemented routes or scientific approval.
+Status: tickets 01–05 are integrated and accepted on main at baseline
+`0a762ec3e18d86cc74ccd2aa01c8795a31991e53`. Ticket 06 is implemented in its
+separate worktree and accepted by independent Kimi review; parent integration
+and main verification remain pending. The [OpenAPI contract](openapi.yaml)
+and identical [runtime JSON artifact](implemented-openapi.json) describe this build.
+The [future API proposal](future-server-api.md) and [future schemas](future-openapi.yaml)
+retain deferred job, cancellation, persistence and export designs; they do not
+supersede the implemented bounded angular sweep contract below.
 
 ## Implemented operations
 
@@ -44,7 +48,7 @@ failure returns 500 job_storage_error. Missing jobs return 404 job_not_found; an
 job's result returns 409 result_not_available. Cancel/manifest/export remain 501 feature_not_available.
 These are implemented routes; the separately linked future proposal is not adopted wholesale.
 
-One scalar evaluates serially in the service after publishing/delivering admission, before the next
+One admitted workload evaluates serially in the service after publishing/delivering admission, before the next
 request. It completes even when delivery finds a disconnected client. POST observes running;
 subsequent requests observe completion. No artificial workload delays or general scheduler exist.
 Input/model provenance remains unchanged when terminal state/result is atomically published.
@@ -56,7 +60,7 @@ there is no fabricated successful terminal record or claim of durable recovery.
 Listing accepts limit 1–1000 (default 100), repeated valid state filters and a previous page's
 next_cursor. It returns creation-ordered project jobs, next_cursor null on the final page;
 unknown cursors return 400 invalid_cursor. Invalid parameters return 400 invalid_query.
-Only the first page is shown in the monitor, with the existing explicit continuation notice.
+The monitor traverses all job-list pages before rendering. Sweep result pages are a separate client display window; they do not truncate stored/retrieved rows.
 
 ### Oriented endpoint evaluation
 
@@ -286,4 +290,43 @@ slant_deg = 0
 
 Use the same `sls run --config array.toml` wait behavior, or `--detach` for the
 admitted UUID. The monitor and external HTTP clients inspect the same result.
-Later sweeps, propagation, queue/cancel, durability and exports remain deferred.
+Distance sweeps, propagation, queue/cancel, durability and exports remain deferred.
+
+## Implemented angular sweeps (ticket 06)
+
+`antenna.array.sweep` uses the array model/revision above. Supply `origin_m`,
+`distance_m`, `carrier_hz`, `grid`, `gnb` and `ue`. Endpoint antenna blocks
+have the scalar array orientation/pattern/panel/steering fields, without positions:
+the gNodeB center is the origin; each UE center is generated from the fixed radius
+and global gNodeB-to-UE ray. Mechanical orientations and explicit steering angles
+remain fixed. Geometric steering follows each point. The UE default stays
+local-boresight, including for multi-element receivers.
+
+Each grid axis requires `start_deg`, `end_deg`, `samples` and `end`
+(`included`/`excluded`). The [complete numerical contract](../science/sweep-contract.md)
+defines indexed binary64 construction, endpoint rules, unique seam/pole policy,
+zenith/azimuth ranges, maximum 256 points and maximum 65536 phase entries.
+Grid/sizing/shape invalidity returns 422 `invalid_configuration`; a physical point
+failure completes the admitted job as failed with `invalid_sweep_input` and its
+zero-based row index plus numerical cause. Progress is 0/N until the whole table
+is atomically published, then N/N. Failed jobs have no result; `/result` returns
+409 `result_not_available`. No partial rows or future cancellation guarantees.
+
+The immutable configuration resolves the exact `grid.resolved_directions_deg`,
+all fixed inputs and the `angular-count-grid-v1` convention. The existing array
+provenance also carries `grid_convention`. Each ordered `observation.rows` entry
+contains `index`, `global_direction` (degrees), `gnb_position_m`, `ue_position_m`,
+`gnb`/`ue` scalar element and array observations, complex antenna `coefficient`
+and `direct_path_phases_rad`. Wavelength and endpoint spacing in metres apply
+to the entire table. Model versions are retained in the enclosing provenance.
+
+Result retrieval always returns **all rows**; no result-row limit/cursor or silent
+truncation. Job-list pagination remains independent. CLI wait prints this entire
+JSON envelope and detach prints the admitted UUID. The monitor traverses job-list
+pages and offers `n`/`p` + Enter for eight-row result pages, with explicit row/page
+counts and stable first/last boundaries. It displays angles (deg), element gain
+(dBi), array power (linear) and complex coefficient components. It does not plot,
+edit parameters or submit work.
+
+A runnable [three-point TOML example](../science/reference/sweep/tiny.toml)
+is suitable for `sls run --config <path>` or `sls run --config <path> --detach`.

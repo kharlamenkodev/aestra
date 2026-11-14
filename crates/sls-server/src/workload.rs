@@ -1,11 +1,11 @@
 mod array;
 use crate::jobs::AdmissionError;
-use array::{ArrayInput, ArrayWorkload};
+use array::{ArrayInput, ArrayWorkload, SweepInput, SweepWorkload};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sls_core::{
-    Antenna, Direction as Ray, Element, EndpointResponse, InvalidInput, Orientation as Rotation,
-    OrientedLink, Parameters, Response,
+    Antenna, Direction as Ray, Element, EndpointResponse, Orientation as Rotation, OrientedLink,
+    Parameters, Response,
 };
 
 #[derive(Deserialize)]
@@ -17,6 +17,8 @@ pub(crate) enum Configuration {
     Endpoints(EndpointInput),
     #[serde(rename = "antenna.array.evaluate")]
     Array(ArrayInput),
+    #[serde(rename = "antenna.array.sweep")]
+    Sweep(SweepInput),
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -73,7 +75,7 @@ struct ElementParameters {
 
 pub(crate) trait Evaluation {
     fn resolved(&self) -> Result<Value, AdmissionError>;
-    fn observation(&self) -> Result<Value, InvalidInput>;
+    fn observation(&self) -> Result<Value, crate::Failure>;
     fn provenance(&self) -> Value;
 }
 pub(crate) struct Workload {
@@ -86,6 +88,12 @@ impl Workload {
 
     fn selection(&self) -> (&Model, u32, &'static str, &'static str) {
         match &self.input {
+            Configuration::Sweep(input) => (
+                &input.model,
+                input.schema_version,
+                "3gpp-array",
+                "tr38901-19.1.0-array-v1",
+            ),
             Configuration::Array(input) => (
                 &input.model,
                 input.schema_version,
@@ -124,6 +132,7 @@ impl Evaluation for Workload {
             ));
         }
         let mut resolved = match &self.input {
+            Configuration::Sweep(input) => return SweepWorkload::new(input).resolved(),
             Configuration::Array(input) => return ArrayWorkload::new(input).resolved(),
             Configuration::Element(input) => json!({"kind":"antenna.element.evaluate",
                 "direction":{"zenith_deg":input.direction.zenith_deg,"azimuth_deg":input.direction.azimuth_deg},
@@ -148,8 +157,9 @@ impl Evaluation for Workload {
         Ok(resolved)
     }
 
-    fn observation(&self) -> Result<Value, InvalidInput> {
+    fn observation(&self) -> Result<Value, crate::Failure> {
         match &self.input {
+            Configuration::Sweep(input) => SweepWorkload::new(input).observation(),
             Configuration::Array(input) => ArrayWorkload::new(input).observation(),
             Configuration::Element(input) => Ok(json!({
                 "gain_dbi":Element::new(input.direction.zenith_deg,input.direction.azimuth_deg,Pattern::new(input.element_parameters.as_ref()).core()).gain_dbi()?,
@@ -174,6 +184,9 @@ impl Evaluation for Workload {
     }
 
     fn provenance(&self) -> Value {
+        if let Configuration::Sweep(input) = &self.input {
+            return SweepWorkload::new(input).provenance();
+        }
         if let Configuration::Array(input) = &self.input {
             return ArrayWorkload::new(input).provenance();
         }

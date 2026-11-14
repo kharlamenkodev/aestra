@@ -1,3 +1,5 @@
+mod sweeps;
+use sweeps::SweepWorkflow;
 mod arrays;
 use arrays::ArrayWorkflow;
 mod endpoints;
@@ -97,6 +99,10 @@ impl Observation for Workflow<'_> {
             ServiceCleanup::new(&record, handle)
         };
 
+        if self.scenario.starts_with("sweep-") {
+            return SweepWorkflow::new(&runtime, &project, &client, &first, self.scenario)
+                .observe();
+        }
         if self.scenario.starts_with("array-") {
             return ArrayWorkflow::new(&runtime, &project, &client, &first, self.scenario)
                 .observe();

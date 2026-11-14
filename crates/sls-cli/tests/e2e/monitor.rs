@@ -4,10 +4,14 @@ use sls_server::{Failure, ServiceRecord};
 
 pub struct RemoteMonitor {
     page: Value,
+    next_page: Option<(u16, Value)>,
 }
 impl RemoteMonitor {
     pub fn new(page: Value) -> Self {
-        Self { page }
+        Self::with_next(page, None)
+    }
+    pub fn with_next(page: Value, next_page: Option<(u16, Value)>) -> Self {
+        Self { page, next_page }
     }
 }
 pub trait MonitorObservation {
@@ -31,20 +35,32 @@ impl RemoteMonitor {
         let server = std::sync::Arc::new(server);
         let serving = server.clone();
         let page = self.page.clone();
+        let next_page = self.next_page.clone();
         let root = directory.path().to_owned();
         let thread = std::thread::spawn(move || -> Result<(), Failure> {
             for request in serving.incoming_requests() {
+                let mut status = 200;
                 let body = match request.url() {
                     "/v1/health" => json!({"status":"ready","server_id":record.server_id}),
                     "/v1/projects" => {
                         json!({"id":"df577ef8-51ba-4775-8db2-eb7f18810245","root":root,"created_at":"2026-01-01T00:00:00Z"})
                     }
                     "/v1/projects/df577ef8-51ba-4775-8db2-eb7f18810245/jobs" => page.clone(),
+                    url if url.starts_with(
+                        "/v1/projects/df577ef8-51ba-4775-8db2-eb7f18810245/jobs?cursor=",
+                    ) =>
+                    {
+                        let (code, body) =
+                            next_page.as_ref().ok_or("unexpected follow-up job page")?;
+                        status = *code;
+                        body.clone()
+                    }
                     _ => return Err("monitor used an undocumented endpoint".into()),
                 };
-                request.respond(tiny_http::Response::from_string(serde_json::to_string(
-                    &body,
-                )?))?;
+                request.respond(
+                    tiny_http::Response::from_string(serde_json::to_string(&body)?)
+                        .with_status_code(status),
+                )?;
             }
             Ok(())
         });

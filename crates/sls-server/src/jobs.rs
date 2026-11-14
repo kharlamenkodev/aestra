@@ -36,7 +36,7 @@ impl JobRecords for Jobs<'_> {
             .map_err(|error| AdmissionError::Storage(error.into()))?;
         let id = Uuid::new_v4();
         let job = json!({"id":id,"project_id":project,"submitted_server_id":boot,
-            "state":"running","progress":{"completed_points":0,"total_points":1},
+            "state":"running","progress":{"completed_points":0,"total_points":resolved["grid"]["resolved_directions_deg"].as_array().map_or(1, Vec::len)},
             "created_at":now,"started_at":now,"configuration":resolved,
             "provenance":workload.provenance()});
         std::fs::create_dir_all(self.directory)
@@ -92,12 +92,14 @@ impl JobRecords for Jobs<'_> {
         match Workload::new(config).observation() {
             Ok(observation) => {
                 job["state"] = json!("succeeded");
-                job["progress"]["completed_points"] = json!(1);
+                job["progress"]["completed_points"] = job["progress"]["total_points"].clone();
                 job["result"] = observation;
             }
             Err(error) => {
                 job["state"] = json!("failed");
-                let code = if job["configuration"]["kind"] == "antenna.array.evaluate" {
+                let code = if job["configuration"]["kind"] == "antenna.array.sweep" {
+                    "invalid_sweep_input"
+                } else if job["configuration"]["kind"] == "antenna.array.evaluate" {
                     "invalid_array_input"
                 } else {
                     "invalid_element_input"
@@ -115,6 +117,7 @@ impl JobRecords for Jobs<'_> {
 pub(crate) enum AdmissionError {
     Configuration(serde_json::Error),
     Unsupported(&'static str),
+    Grid(sls_core::GridError),
     Storage(Failure),
 }
 impl std::fmt::Display for AdmissionError {
@@ -122,6 +125,7 @@ impl std::fmt::Display for AdmissionError {
         match self {
             Self::Configuration(error) => write!(output, "invalid configuration: {error}"),
             Self::Unsupported(message) => output.write_str(message),
+            Self::Grid(message) => write!(output, "invalid grid: {message}"),
             Self::Storage(error) => write!(output, "job publication failed: {error}"),
         }
     }

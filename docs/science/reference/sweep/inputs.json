@@ -1,0 +1,46 @@
+[
+  {
+    "name": "horizontal",
+    "rotations": [[0, 0, 0], [180, 0, 0]],
+    "dimensions": [[1, 2], [1, 1]],
+    "steering": ["local-boresight", "local-boresight"],
+    "directions_deg": [
+      [90, -180],
+      [90, -90],
+      [90, -32.5],
+      [90, 0],
+      [90, 30],
+      [90, 65],
+      [90, 90],
+      [90, 179]
+    ]
+  },
+  {
+    "name": "vertical",
+    "rotations": [[0, 0, 0], [0, 0, 0]],
+    "dimensions": [[2, 1], [1, 1]],
+    "steering": ["local-boresight", "local-boresight"],
+    "directions_deg": [[0, 0], [25, 0], [57.5, 0], [90, 0], [122.5, 0], [180, 0]]
+  },
+  {
+    "name": "compound",
+    "rotations": [[30, 30, 30], [150, 10, -20]],
+    "dimensions": [[2, 3], [3, 2]],
+    "steering": ["local-boresight", "local-boresight"],
+    "directions_deg": [[50, -65], [75, -15], [90, 0], [115, 45], [140, 120]]
+  },
+  {
+    "name": "geometric",
+    "rotations": [[30, 30, 30], [150, 10, -20]],
+    "dimensions": [[4, 4], [2, 3]],
+    "steering": ["geometric", "geometric"],
+    "directions_deg": [[50, -65], [75, -15], [90, 0], [115, 45], [140, 120]]
+  },
+  {
+    "name": "global",
+    "rotations": [[30, 30, 30], [150, 10, -20]],
+    "dimensions": [[2, 3], [3, 2]],
+    "steering": [[90, 30], [90, -150]],
+    "directions_deg": [[50, -65], [75, -15], [90, 30], [115, 45], [140, 120]]
+  }
+]

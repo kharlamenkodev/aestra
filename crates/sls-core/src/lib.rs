@@ -96,3 +96,8 @@ impl Response for Element {
 
 mod array;
 pub use array::{ArrayLink, ArrayResponse, Panel, PositionedArray, Steering};
+
+pub use array::{
+    AngularAxis, AngularGrid, AngularSweep, AxisEnd, GridError, GridResolution, PointResponse,
+    SweepEndpoint, SweepError, SweepPoint, SweepResponse,
+};

@@ -101,14 +101,42 @@ impl Execution for Monitor<'_> {
                 }
             }
         });
+        let mut result_page = 0_usize;
         loop {
-            let (status, jobs) =
+            let (status, mut jobs) =
                 self.client
                     .exchange("GET", &format!("/v1/projects/{id}/jobs"), None)?;
             if status != 200 {
                 return Err(format!("job refresh failed ({status}): {jobs}").into());
             }
+            let mut cursors = std::collections::HashSet::new();
+            while let Some(cursor) = jobs["next_cursor"].as_str().map(str::to_owned) {
+                if !cursors.insert(cursor.clone()) {
+                    return Err("repeated job cursor".into());
+                }
+                let (status, page) = self.client.exchange(
+                    "GET",
+                    &format!("/v1/projects/{id}/jobs?cursor={cursor}"),
+                    None,
+                )?;
+                if status != 200 {
+                    return Err(format!("job page failed ({status}): {page}").into());
+                }
+                JobTable::new(&page).text()?;
+                jobs["items"]
+                    .as_array_mut()
+                    .ok_or("job items missing")?
+                    .extend(
+                        page["items"]
+                            .as_array()
+                            .ok_or("job page items missing")?
+                            .iter()
+                            .cloned(),
+                    );
+                jobs["next_cursor"] = page["next_cursor"].clone();
+            }
             let mut table = JobTable::new(&jobs).text()?;
+            let mut maximum_page = 0;
             for job in jobs["items"].as_array().ok_or("job items missing")? {
                 if job["state"] == "succeeded" {
                     let job_id = job["id"].as_str().ok_or("job ID missing")?;
@@ -120,7 +148,17 @@ impl Execution for Monitor<'_> {
                     if status != 200 {
                         return Err(format!("result inspection failed ({status}): {result}").into());
                     }
-                    table.push_str(&format!("{job_id}: {}", ResultTable::new(&result).text()?));
+                    let rendered = if result["configuration"]["kind"] == "antenna.array.sweep" {
+                        let count = result["observation"]["rows"]
+                            .as_array()
+                            .ok_or("sweep rows missing")?
+                            .len();
+                        maximum_page = maximum_page.max(count.saturating_sub(1) / 8);
+                        crate::sweep::SweepTable::new(&result, result_page).text()?
+                    } else {
+                        ResultTable::new(&result).text()?
+                    };
+                    table.push_str(&format!("{job_id}: {rendered}"));
                 }
                 if job["state"] == "failed" {
                     let code = job["error"]["code"]
@@ -138,11 +176,15 @@ impl Execution for Monitor<'_> {
             }
             writeln!(
                 output,
-                "SLS project monitor\nProject: {root}\nProject ID: {id}\n\n{table}\nq + Enter: close monitor | r + Enter: refresh\nServer remains running; sls server shutdown stops it."
+                "SLS project monitor\nProject: {root}\nProject ID: {id}\n\n{table}\nq + Enter: close monitor | r + Enter: refresh | n/p + Enter: next/previous result page\nServer remains running; sls server shutdown stops it."
             )?;
             output.flush()?;
             match receiver.recv_timeout(Duration::from_secs(1)) {
                 Ok(Ok(line)) if line.trim() == "q" => return Ok(()),
+                Ok(Ok(line)) if line.trim() == "n" => {
+                    result_page = result_page.saturating_add(1).min(maximum_page)
+                }
+                Ok(Ok(line)) if line.trim() == "p" => result_page = result_page.saturating_sub(1),
                 Ok(Err(error)) => return Err(error.into()),
                 Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
                 _ => {}
@@ -258,6 +300,9 @@ impl<'a> ResultTable<'a> {
 impl Table for ResultTable<'_> {
     fn text(&self) -> Result<String, Failure> {
         let observation = &self.result["observation"];
+        if self.result["configuration"]["kind"] == "antenna.array.sweep" {
+            return crate::sweep::SweepTable::new(self.result, 0).text();
+        }
         if self.result["configuration"]["kind"] == "antenna.array.evaluate" {
             return ArrayTable::new(self.result).text();
         }

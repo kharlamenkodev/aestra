@@ -432,3 +432,6 @@ fn renders_the_ue_gain_in_the_running_monitor() {
 }
 
 mod arrays;
+
+mod pages;
+mod sweeps;

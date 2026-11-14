@@ -2,6 +2,7 @@ use crate::{Antenna, Direction, InvalidInput};
 use std::f64::consts::{PI, TAU};
 
 /// Electrical steering independent of mechanical pattern orientation.
+#[derive(Clone)]
 pub enum Steering {
     /// Look toward the opposite endpoint center.
     Geometric,
@@ -12,6 +13,7 @@ pub enum Steering {
 }
 
 /// Centered uniform rectangular panel in the local y–z plane.
+#[derive(Clone)]
 pub struct Panel {
     rows: u32,
     columns: u32,
@@ -217,3 +219,9 @@ impl ArrayResponse for ArrayLink {
         ])
     }
 }
+
+mod sweep;
+pub use sweep::{
+    AngularAxis, AngularGrid, AngularSweep, AxisEnd, GridError, GridResolution, PointResponse,
+    SweepEndpoint, SweepError, SweepPoint, SweepResponse,
+};

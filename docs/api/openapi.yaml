@@ -2,10 +2,10 @@ openapi: 3.1.0
 info:
   title: SLS implemented local server API
   version: 0.1.0
-  description: "Ticket 05 scalar element, oriented endpoint and bounded array response slices. Boot-local
-    atomic job records, no queue, cancellation, restart persistence or export. Mutations require application/json
-    and Content-Length <=65536. Responses include X-Request-Id and Cache-Control: no-store. Unknown routes
-    and methods return 404 route_not_found."
+  description: "Ticket 06 scalar element, oriented endpoint, bounded array response and angular sweep
+    slices. Boot-local atomic job records, no queue, cancellation, restart persistence or export. Mutations
+    require application/json and Content-Length <=65536. Responses include X-Request-Id and Cache-Control:
+    no-store. Unknown routes and methods return 404 route_not_found."
 servers:
   - url: http://127.0.0.1:{port}
     description: Port discovered from the local server registration, not a fixed application port.
@@ -69,7 +69,8 @@ paths:
         default:
           $ref: "#/components/responses/Problem"
       description: "job_submission is true; cancellation, durable_jobs and exports are false. Supported
-        workloads: antenna.element.evaluate and antenna.endpoints.evaluate with their pinned revisions."
+        workloads: antenna.element.evaluate, antenna.endpoints.evaluate, antenna.array.evaluate and antenna.array.sweep
+        with their pinned revisions."
   /v1/openapi.json:
     get:
       operationId: getOpenApi
@@ -311,6 +312,9 @@ paths:
           $ref: "#/components/responses/Problem"
         "409":
           $ref: "#/components/responses/Problem"
+      description: Return the entire successful observation with configuration and provenance. Sweep rows
+        are complete and ordered, without row pagination; job-list pagination does not limit result rows.
+        Failed or unfinished jobs return 409 result_not_available.
 components:
   schemas:
     Problem:
@@ -441,6 +445,7 @@ components:
                   - antenna.element.evaluate
                   - antenna.endpoints.evaluate
                   - antenna.array.evaluate
+                  - antenna.array.sweep
               schema_versions:
                 type: array
                 items:
@@ -604,9 +609,11 @@ components:
         completed_points:
           type: integer
           minimum: 0
-          maximum: 1
+          maximum: 256
         total_points:
-          const: 1
+          type: integer
+          minimum: 1
+          maximum: 256
       required:
         - completed_points
         - total_points
@@ -618,6 +625,7 @@ components:
           enum:
             - invalid_element_input
             - invalid_array_input
+            - invalid_sweep_input
         message:
           type: string
       required:
@@ -671,6 +679,8 @@ components:
           const: positive-time-negative-distance-v1
         speed_of_light_m_per_s:
           const: 299792458
+        grid_convention:
+          const: angular-count-grid-v1
       required:
         - engine_version
         - model_id
@@ -742,9 +752,10 @@ components:
         - configuration
         - provenance
       additionalProperties: true
-      description: Admission returns running, progress 0/1. Completion adds finished_at; succeeded adds
-        result and progress 1/1, failed adds error and retains progress 0/1. Configuration and provenance
-        never change. These records last only for the current boot.
+      description: Admission returns running, progress 0/N (N=1 for scalar workloads, 1..256 for sweeps).
+        Completion adds finished_at; succeeded adds the complete result and progress N/N. Failed adds
+        error, keeps progress 0/N and exposes no result. Configuration and provenance never change. Boot-local
+        atomic records; no restart durability promise.
       allOf:
         - if:
             properties:
@@ -806,6 +817,7 @@ components:
         - $ref: "#/components/schemas/ElementConfiguration"
         - $ref: "#/components/schemas/EndpointConfiguration"
         - $ref: "#/components/schemas/ArrayConfiguration"
+        - $ref: "#/components/schemas/SweepConfiguration"
     ElementResolvedConfiguration:
       type: object
       properties:
@@ -840,6 +852,7 @@ components:
         - $ref: "#/components/schemas/ElementResolvedConfiguration"
         - $ref: "#/components/schemas/EndpointResolvedConfiguration"
         - $ref: "#/components/schemas/ArrayResolvedConfiguration"
+        - $ref: "#/components/schemas/SweepResolvedConfiguration"
     ElementObservation:
       type: object
       properties:
@@ -859,6 +872,7 @@ components:
         - $ref: "#/components/schemas/ElementObservation"
         - $ref: "#/components/schemas/EndpointObservation"
         - $ref: "#/components/schemas/ArrayObservation"
+        - $ref: "#/components/schemas/SweepObservation"
     Orientation:
       type: object
       properties:
@@ -1257,6 +1271,276 @@ components:
         centered y–z panels, columns fastest. Positive time, negative distance phase. Coefficient includes
         element amplitudes, normalized array factors and center phase; no attenuation, conducted-power
         value, noise or SNR. c=299792458 m/s.
+    SweepEndpoint:
+      type: object
+      properties:
+        orientation:
+          anyOf:
+            - $ref: "#/components/schemas/Orientation"
+            - type: "null"
+        element_parameters:
+          anyOf:
+            - $ref: "#/components/schemas/ElementParameters"
+            - type: "null"
+        panel:
+          anyOf:
+            - $ref: "#/components/schemas/ArrayPanel"
+            - type: "null"
+        steering:
+          anyOf:
+            - $ref: "#/components/schemas/ArraySteering"
+            - type: "null"
+      additionalProperties: false
+    ResolvedSweepEndpoint:
+      type: object
+      properties:
+        orientation:
+          $ref: "#/components/schemas/Orientation"
+        element_parameters:
+          $ref: "#/components/schemas/ElementParameters"
+        panel:
+          $ref: "#/components/schemas/ArrayPanel"
+        steering:
+          $ref: "#/components/schemas/ArraySteering"
+      required:
+        - orientation
+        - element_parameters
+        - panel
+        - steering
+      additionalProperties: false
+    AngularAxis:
+      type: object
+      properties:
+        start_deg:
+          type: number
+        end_deg:
+          type: number
+        samples:
+          type: integer
+          minimum: 1
+          maximum: 256
+        end:
+          enum:
+            - included
+            - excluded
+      required:
+        - start_deg
+        - end_deg
+        - samples
+        - end
+      additionalProperties: false
+      description: "All finite. Zenith bounds [0,180], azimuth [-180,180]. Increasing unless included
+        singleton (equal bounds). Included: start+(end-start)*(i/(n-1)), exact endpoints; excluded: start+(end-start)*(i/n).
+        Reject collapsed samples. Generated azimuth below +180. Poles require singleton azimuth 0. See
+        sweep-contract.md."
+    AngularDirections:
+      type: array
+      minItems: 1
+      maxItems: 256
+      items:
+        type: array
+        items:
+          type: number
+        minItems: 2
+        maxItems: 2
+      description: Exact ordered [zenith_deg,azimuth_deg] pairs, zenith outermost and azimuth fastest.
+        All rays unique.
+    AngularGrid:
+      type: object
+      properties:
+        zenith:
+          $ref: "#/components/schemas/AngularAxis"
+        azimuth:
+          $ref: "#/components/schemas/AngularAxis"
+        convention:
+          anyOf:
+            - const: angular-count-grid-v1
+            - type: "null"
+        resolved_directions_deg:
+          anyOf:
+            - $ref: "#/components/schemas/AngularDirections"
+            - type: "null"
+      required:
+        - zenith
+        - azimuth
+      additionalProperties: false
+      description: At most 256 points and 65536 point*TX-elements*RX-elements phase entries. Supplied
+        resolved directions must exactly match the indexed grid; unsupported conventions/grids fail admission.
+    ResolvedAngularGrid:
+      type: object
+      properties:
+        zenith:
+          $ref: "#/components/schemas/AngularAxis"
+        azimuth:
+          $ref: "#/components/schemas/AngularAxis"
+        convention:
+          const: angular-count-grid-v1
+        resolved_directions_deg:
+          $ref: "#/components/schemas/AngularDirections"
+      required:
+        - zenith
+        - azimuth
+        - convention
+        - resolved_directions_deg
+      additionalProperties: false
+      description: At most 256 points and 65536 point*TX-elements*RX-elements phase entries. Supplied
+        resolved directions must exactly match the indexed grid; unsupported conventions/grids fail admission.
+    SweepConfiguration:
+      type: object
+      properties:
+        schema_version:
+          const: 1
+        kind:
+          const: antenna.array.sweep
+        model:
+          $ref: "#/components/schemas/ArrayModelSelection"
+        carrier_hz:
+          type: number
+        gnb:
+          $ref: "#/components/schemas/SweepEndpoint"
+        ue:
+          $ref: "#/components/schemas/SweepEndpoint"
+        polarization:
+          anyOf:
+            - const: matched-single
+            - type: "null"
+        origin_m:
+          $ref: "#/components/schemas/PositionMeters"
+        distance_m:
+          type: number
+        grid:
+          $ref: "#/components/schemas/AngularGrid"
+      required:
+        - schema_version
+        - kind
+        - model
+        - carrier_hz
+        - gnb
+        - ue
+        - origin_m
+        - distance_m
+        - grid
+      additionalProperties: false
+      description: Fixed carrier, origin and radius; UE center = origin + radius*unit ray, retained in
+        every row. Fixed orientations, patterns, panels and explicit steering angles; geometric steering
+        follows each point. Default UE local-boresight remains independent of geometry. All scalar array
+        physical bounds apply per point. Point failure fails the whole job with invalid_sweep_input and
+        indexed numerical cause; no partial table. Invalid grid/phase sizing fails admission.
+    SweepResolvedConfiguration:
+      type: object
+      properties:
+        schema_version:
+          const: 1
+        kind:
+          const: antenna.array.sweep
+        model:
+          type: object
+          properties:
+            id:
+              const: 3gpp-array
+            revision:
+              const: tr38901-19.1.0-array-v1
+          required:
+            - id
+            - revision
+          additionalProperties: false
+        carrier_hz:
+          type: number
+        gnb:
+          $ref: "#/components/schemas/ResolvedSweepEndpoint"
+        ue:
+          $ref: "#/components/schemas/ResolvedSweepEndpoint"
+        polarization:
+          const: matched-single
+        origin_m:
+          $ref: "#/components/schemas/PositionMeters"
+        distance_m:
+          type: number
+        grid:
+          $ref: "#/components/schemas/ResolvedAngularGrid"
+      required:
+        - schema_version
+        - kind
+        - model
+        - carrier_hz
+        - gnb
+        - ue
+        - polarization
+        - origin_m
+        - distance_m
+        - grid
+      additionalProperties: false
+      description: Fixed carrier, origin and radius; UE center = origin + radius*unit ray, retained in
+        every row. Fixed orientations, patterns, panels and explicit steering angles; geometric steering
+        follows each point. Default UE local-boresight remains independent of geometry. All scalar array
+        physical bounds apply per point. Point failure fails the whole job with invalid_sweep_input and
+        indexed numerical cause; no partial table. Invalid grid/phase sizing fails admission.
+    SweepRow:
+      type: object
+      properties:
+        gnb:
+          $ref: "#/components/schemas/ArrayEndpointObservation"
+        ue:
+          $ref: "#/components/schemas/ArrayEndpointObservation"
+        direct_path_phases_rad:
+          type: array
+          minItems: 1
+          maxItems: 64
+          items:
+            type: array
+            minItems: 1
+            maxItems: 64
+            items:
+              type: number
+        coefficient:
+          $ref: "#/components/schemas/ComplexAmplitude"
+        index:
+          type: integer
+          minimum: 0
+          maximum: 255
+        global_direction:
+          $ref: "#/components/schemas/Direction"
+        gnb_position_m:
+          $ref: "#/components/schemas/PositionMeters"
+        ue_position_m:
+          $ref: "#/components/schemas/PositionMeters"
+      required:
+        - gnb
+        - ue
+        - direct_path_phases_rad
+        - coefficient
+        - index
+        - global_direction
+        - gnb_position_m
+        - ue_position_m
+      additionalProperties: false
+      description: Zero-based ordered point. Global sampled angles degrees, actual centers metres; endpoint
+        element local angles deg/gain dBi, normalized array factors/amplitude coefficient, array power
+        linear and phase matrix rad. Model versions apply through the enclosing provenance and immutable
+        configuration.
+    SweepObservation:
+      type: object
+      properties:
+        rows:
+          type: array
+          minItems: 1
+          maxItems: 256
+          items:
+            $ref: "#/components/schemas/SweepRow"
+        wavelength_m:
+          type: number
+        gnb_spacing_m:
+          $ref: "#/components/schemas/PhysicalSpacing"
+        ue_spacing_m:
+          $ref: "#/components/schemas/PhysicalSpacing"
+      required:
+        - rows
+        - wavelength_m
+        - gnb_spacing_m
+        - ue_spacing_m
+      additionalProperties: false
+      description: Complete bounded table returned on every result request, without row pagination/truncation.
+        Rows retain deterministic order; failures expose no result. Job-list cursors are separate.
   responses:
     Problem:
       description: Request or operation failed; inspect the stable code, not human-readable wording.

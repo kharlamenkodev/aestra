@@ -136,3 +136,22 @@ macro_rules! assert_array_coefficient {
     }};
 }
 use assert_array_coefficient;
+
+#[test]
+fn completes_and_displays_a_tiny_three_point_angular_sweep() {
+    assert_array_coefficient_sweep!(Workflow::new("sweep-smoke"));
+}
+macro_rules! assert_array_coefficient_sweep {
+    ($workflow:expr) => {{
+        let observed = $workflow
+            .observe()
+            .expect("complete tiny angular sweep")
+            .as_f64()
+            .expect("array power");
+        assert!(
+            (observed - 2.0).abs() <= 1e-9,
+            "expected coherent two-element power 2 linear, observed {observed}"
+        );
+    }};
+}
+use assert_array_coefficient_sweep;

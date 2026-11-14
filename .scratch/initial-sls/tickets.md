@@ -1,11 +1,16 @@
 # Initial SLS tickets
 
-Status: tickets 01–04 are integrated and accepted on main. The coordinator supplied baseline
-`eeaa54b78b797ae26d624e0a0956a243475348bc` and confirmed its full CI passed before launch.
-Ticket 05 is completed and accepted by independent Kimi review in its separate Codex worktree.
-The parent authorized its feature commit and owns integration and verification on main.
-See the [implementation report](05-implementation-report.md) and
-[accepted review](05-kimi-accepted.txt). Tickets 06–16 are not started here.
+Status: tickets 01–05 are integrated and accepted on main. The coordinator supplied
+baseline `0a762ec3e18d86cc74ccd2aa01c8795a31991e53` and confirmed full main CI
+passed before ticket 06 launched. Ticket 06 is completed and accepted by independent
+Kimi review in its separate Codex worktree; the parent authorized its feature commit
+and owns integration and verification on main. The initial antenna milestone is
+complete for the bounded implemented antenna/orientation/array/angular-sweep scope,
+without a full-channel calibration or conformance claim. See the
+[ticket-06 implementation report](06-implementation-report.md) and
+[accepted review](06-kimi-accepted.txt). The review comprised two sequential direct
+passes by one reviewer, with no confirmed Standards or Spec findings. Tickets
+07–16 are not started here.
 
 The user approved this breakdown and selected local Markdown tracking. Each ticket is published as
 an individual issue with acceptance criteria and blocking edges. Implementation tickets explicitly
