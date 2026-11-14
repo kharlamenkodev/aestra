@@ -39,6 +39,7 @@ jobs:
           name: linux-pipeline-reports
           path: |
             target/nextest/ci/junit.xml
+            target/nextest/smoke/junit.xml
             target/coverage/
             target/ci/stages.tsv
           if-no-files-found: warn

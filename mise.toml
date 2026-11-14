@@ -49,7 +49,7 @@ run = "cargo nextest run --workspace --all-features --locked --no-tests=fail --r
 
 [tasks."test:integration"]
 description = "Run public-interface integration tests"
-run = "cargo nextest run --workspace --all-features --locked --no-tests=fail --retries 0 --flaky-result fail -E 'kind(test) & !binary(e2e)'"
+run = "cargo nextest run --workspace --all-features --locked --no-tests=fail --retries 0 --flaky-result fail -E 'kind(test) & !binary(e2e) & !binary(smoke)'"
 
 [tasks."test:e2e"]
 description = "Run executable-boundary tests in temporary project directories"
@@ -139,3 +139,7 @@ run = ".config/ci/commits.sh"
 [tasks."ci:artifacts"]
 description = "Require nonempty JUnit and coverage report artifacts"
 run = ".config/ci/artifacts.sh"
+
+[tasks."test:smoke"]
+description = "Launch the real executable through the bounded black-box readiness suite"
+run = "cargo nextest run -p sls-cli --test smoke --profile smoke --all-features --locked --no-tests=fail --retries 0 --flaky-result fail"

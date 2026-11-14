@@ -8,7 +8,7 @@ mise run ci
 
 Show these criteria with `mise run ci:help`. Install tools with `mise install --locked` and enable
 hooks with `mise run hooks:install` before the first run. The command uses the pinned tools and
-CI nextest profile; unit, integration, and E2E tests have separate required stages. It generates
+CI nextest profile; smoke, unit, integration, and E2E tests have separate required stages. It generates
 build/test/coverage artifacts locally. Release publication and deployment are not configured.
 
 ## Required use by agents
@@ -27,7 +27,7 @@ separately: a green automated pipeline does not certify object design or test in
 
 Each stage must exit zero to pass. A nonzero exit, crash, or interruption fails the run; the pipeline
 stops and later stages are not run. It prints RUN/PASS for each completed stage, FAIL with the failing
-stage's status, and a final success message only after all seventeen stages pass. It never fixes
+stage's status, and a final success message only after all eighteen stages pass. It never fixes
 source formatting, changes hook configuration, changes project history, or weakens checks automatically.
 Real-Git regression tests create commits only in isolated temporary repositories.
 
@@ -36,6 +36,7 @@ Real-Git regression tests create commits only in isolated temporary repositories
 | `ci:preflight`     | Task definitions validate; required lockfiles/toolchain file exist and are nonempty; selected tools are installed; Git repository exists; executable hook is enabled through `.githooks`. | Invalid/missing configuration or tools, unavailable Git metadata, or missing/disabled hook. |
 | `fmt:check`        | rustfmt, Taplo, dprint, and shfmt report no changes needed.                                                                                                                               | Any formatting difference, syntax/configuration error, or formatter failure.                |
 | `check`            | All workspace crates, targets, and features type-check with the existing Cargo lockfile.                                                                                                  | Compilation failure or a lockfile change is required.                                       |
+| `test:smoke`       | At least one real-executable readiness test runs; all pass, each before 2 s and the dedicated execution before 30 s; JUnit is generated.                                                  | No matching tests, startup/response failure, timeout, crash, retry, or missing report.      |
 | `clippy`           | All workspace crates/targets/features pass Clippy with warnings treated as errors.                                                                                                        | Any unsuppressed warning or error.                                                          |
 | `docs`             | Public Rust documentation builds with warnings treated as errors.                                                                                                                         | Documentation build failure or unsuppressed warning, including broken intra-doc links.      |
 | `lint:workflows`   | actionlint accepts the GitHub Actions workflow, including its shell analysis.                                                                                                             | Workflow syntax, expression, or shell diagnostic causes failure.                            |
@@ -49,12 +50,12 @@ Real-Git regression tests create commits only in isolated temporary repositories
 | `test:e2e`         | At least one enabled E2E test runs; executable and real-Git hook checks all pass without retries.                                                                                         | No matching tests or any test/build/runtime failure.                                        |
 | `test:doc`         | Cargo executes every available doctest successfully. Zero doctests is allowed until examples exist.                                                                                       | Any doctest compilation or assertion failure.                                               |
 | `coverage`         | All instrumented tests pass; lines >=95%, functions >=95%, regions >=90%, and each measured file has >=90% line coverage; all reports are generated.                                      | Any test/report failure, no enabled tests, or any metric below its threshold.               |
-| `ci:artifacts`     | JUnit, HTML, LCOV, Cobertura, JSON coverage summary, and stage-duration TSV files exist and are nonempty.                                                                                 | Any required artifact is missing or empty.                                                  |
+| `ci:artifacts`     | Smoke/full-run JUnit, HTML, LCOV, Cobertura, JSON coverage summary, and stage-duration TSV files exist and are nonempty.                                                                  | Any required artifact is missing or empty.                                                  |
 
 Warnings from Clippy, rustdoc, and cargo-deny are fatal as specified above; other tools follow their
 nonzero diagnostic exits. Existing narrowly scoped, documented suppressions remain subject to review.
 Fast unit/integration tests have a 100 ms timeout; E2E tests have a 60 s timeout.
-Each nextest execution has a 5-minute global timeout. Timeouts fail, with zero termination grace period. Explicitly
+The dedicated smoke run has a 30-second execution limit; other nextest runs have a 5-minute limit. Timeouts fail, with zero termination grace period. Explicitly
 ignored tests are not treated as executed acceptance evidence; any disabled regression still needs
 the defect/reason required by the testing policy. The pipeline does not silently add filters or retry
 failures, and an empty required suite fails.
@@ -69,15 +70,18 @@ failures, and an empty required suite fails.
 | Static analysis and docs | Unsuppressed Clippy/rustdoc/ShellCheck/actionlint/typos findings                          | 0                                                                |
 | Dependencies             | Unused dependencies, denied dependencies/sources/licenses/advisories, cargo-deny warnings | 0                                                                |
 | Commit messages          | Invalid messages reachable from HEAD                                                      | 0; an unborn repository is explicitly reported                   |
-| Required test suites     | Enabled tests selected in each unit/integration/E2E suite                                 | At least 1 per suite                                             |
+| Required test suites     | Enabled tests selected in each smoke/unit/integration/E2E suite                           | At least 1 per required suite, including smoke                   |
 | Test correctness         | Failures, crashes, timeouts, retries                                                      | 0; 100% of executed tests pass                                   |
 | Fast tests               | Wall-clock execution time per unit/integration test                                       | Must complete before 100 ms                                      |
 | Deep tests               | Wall-clock execution time per E2E test                                                    | Must complete before 60 s                                        |
 | Test execution           | Wall-clock time for each nextest run                                                      | Must complete before 5 minutes                                   |
 | Total coverage           | Executed lines / functions / regions                                                      | At least 95% / 95% / 90%                                         |
 | Coverage per file        | Executed lines in every measured file                                                     | At least 90%                                                     |
-| Artifacts                | Missing or empty required reports                                                         | 0 across the 6 required files                                    |
+| Artifacts                | Missing or empty required reports                                                         | 0 across the 7 required files                                    |
 | Every pipeline stage     | Exit status and elapsed wall-clock seconds                                                | Exit 0 required; duration recorded without a performance cap yet |
+
+Smoke tests additionally have a 2-second per-test limit and a 30-second dedicated execution limit.
+See [the smoke-test contract](smoke-tests.md) for current coverage and its growth with the tickets.
 
 Coverage limits are enforced by cargo-llvm-cov in the coverage task; timeout limits are configured in
 `.config/nextest.toml` and inherited by the CI profile and instrumented runs. A slow-test notice alone
@@ -95,7 +99,8 @@ semantic rules remain review gates; this pipeline does not claim to measure them
 
 Successful completion produces these files under the ignored target directory:
 
-- `target/nextest/ci/junit.xml`: the final full instrumented test run, including all three suites.
+- `target/nextest/smoke/junit.xml`: the dedicated readiness suite.
+- `target/nextest/ci/junit.xml`: the final full instrumented test run, including all four suites.
 - `target/coverage/html/index.html`: browsable source coverage.
 - `target/coverage/lcov.info`: machine-readable coverage.
 - `target/coverage/cobertura.xml`: machine-readable XML coverage.

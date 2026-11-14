@@ -11,6 +11,11 @@ the antenna model, server, job system, and TUI have not been implemented.
 Read [the contributing rules](CONTRIBUTING.md) before changing this project. Elegant Objects has
 priority over Angry Tests and conventional Rust style.
 
+## Server API design
+
+Review the [proposed HTTP API](docs/api/server-api.md) and its
+[OpenAPI contract](docs/api/openapi.yaml). The server handlers are not implemented yet.
+
 ## Getting started
 
 Install [mise](https://mise.jdx.dev/installing-mise.html), then run from this directory:
@@ -26,6 +31,9 @@ mise exec -- cargo run -p sls-cli -- --help
 Mise selects pinned development tools and runs named tasks. Rust itself is managed by rustup, with
 its exact version and components declared in `rust-toolchain.toml`. Shell activation is optional:
 `mise run` and `mise exec` work without changing your shell configuration.
+
+Run `mise run test:smoke` for the quick real-executable readiness checks.
+See [smoke testing](docs/smoke-tests.md) for its scope and limits.
 
 Run `mise run ci:help` for all pipeline stages and their pass/fail criteria. Agents must run
 `mise run ci` after every code change, including bug fixes and refactoring.

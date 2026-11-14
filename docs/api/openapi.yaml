@@ -1,0 +1,1179 @@
+openapi: 3.1.0
+info:
+  title: SLS local server API
+  version: 0.1.0-design
+  description: Proposed target contract, not an implemented server. Transport, job,
+    and result schemas are concrete; the first workload is antenna-element evaluation/sweeps.
+    Further physical workload schemas require their scientific design tickets. New
+    operational policies require review before implementation.
+servers:
+  - url: http://127.0.0.1:{port}
+    description: Port discovered from the local server registration, not a fixed application
+      port.
+    variables:
+      port:
+        default: "3000"
+        description: Example only; discovery supplies the actual listener port.
+tags:
+  - name: Server
+  - name: Projects
+  - name: Jobs
+  - name: Results
+paths:
+  /v1/health:
+    get:
+      operationId: getHealth
+      summary: Check server readiness
+      tags:
+        - Server
+      responses:
+        "200":
+          description: Ready to serve supported requests.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                format: uuid
+        "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/server:
+    get:
+      operationId: getServer
+      summary: Read server identity and supported capabilities
+      tags:
+        - Server
+      responses:
+        "200":
+          description: Current boot identity, implementation capabilities, and approved
+            model revisions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Server"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                format: uuid
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/openapi.json:
+    get:
+      operationId: getOpenApi
+      summary: Read this version of the API contract
+      tags:
+        - Server
+      responses:
+        "200":
+          description: OpenAPI 3.1 document for the running build.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                format: uuid
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/server/shutdown:
+    post:
+      operationId: shutdownServer
+      summary: Stop the shared server when no jobs are active
+      tags:
+        - Server
+      responses:
+        "202":
+          description: No active work; server entered draining and will exit after
+            flushing records.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShutdownAccepted"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                format: uuid
+        "409":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "415":
+          $ref: "#/components/responses/Problem"
+      description: Any queued/running job causes 409 server_busy. New submissions
+        are rejected once draining begins.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyAction"
+  /v1/projects:
+    post:
+      operationId: openProject
+      summary: Register or reopen an existing project directory
+      tags:
+        - Projects
+      responses:
+        "201":
+          description: Project registered.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                format: uuid
+        "200":
+          description: Existing canonical project reopened.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                format: uuid
+        "400":
+          $ref: "#/components/responses/Problem"
+        "415":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OpenProjectRequest"
+      description: Same canonical directory resolves to the same project identity.
+        No configuration file is modified.
+  /v1/projects/{project_id}:
+    get:
+      operationId: getProject
+      summary: Read a registered project
+      tags:
+        - Projects
+      responses:
+        "200":
+          description: Project metadata.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                format: uuid
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+  /v1/projects/{project_id}/jobs:
+    get:
+      operationId: listJobs
+      summary: List project jobs
+      tags:
+        - Jobs
+      responses:
+        "200":
+          description: Creation-ordered cursor page; state filters are evaluated at
+            request time.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobPage"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                format: uuid
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/State"
+    post:
+      operationId: submitJob
+      summary: Validate a configuration and submit an asynchronous job
+      tags:
+        - Jobs
+      responses:
+        "202":
+          description: New job accepted; follow Location or poll its id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+          headers: &id001
+            Location:
+              description: Relative canonical job URL.
+              schema: &id003
+                type: string
+                format: uri-reference
+            X-Request-Id:
+              schema:
+                type: string
+                format: uuid
+        "200":
+          description: Idempotency replay; same original job, with its current state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+          headers: *id001
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "413":
+          $ref: "#/components/responses/Problem"
+        "415":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "501":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmitJobRequest"
+      description: Resolve all defaults and freeze the selected scientific model revision
+        before acceptance. Admission validation is synchronous; execution is asynchronous.
+        Unsupported or unavailable workloads are rejected rather than queued.
+  /v1/projects/{project_id}/jobs/{job_id}:
+    get:
+      operationId: getJob
+      summary: Read job state, progress, frozen configuration, and failures
+      tags:
+        - Jobs
+      responses:
+        "200":
+          description: Current job snapshot. Terminal records are immutable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                format: uuid
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/JobId"
+  /v1/projects/{project_id}/jobs/{job_id}/cancel:
+    post:
+      operationId: cancelJob
+      summary: Request cooperative cancellation
+      tags:
+        - Jobs
+      responses:
+        "202":
+          description: Running job accepted a cancellation request; continue polling.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                format: uuid
+        "200":
+          description: Queued job cancelled, or already terminal; inspect returned
+            state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                format: uuid
+        "404":
+          $ref: "#/components/responses/Problem"
+        "501":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "415":
+          $ref: "#/components/responses/Problem"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/JobId"
+      description: Idempotent. A recorded cancellation wins over a not-yet-committed
+        terminal completion; an already committed terminal result is unchanged. Send
+        an empty JSON object.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyAction"
+  /v1/projects/{project_id}/jobs/{job_id}/manifest:
+    get:
+      operationId: getManifest
+      summary: Read immutable completed-run interpretation and provenance
+      tags:
+        - Results
+      responses:
+        "200":
+          description: Complete scientific/result manifest.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Manifest"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                format: uuid
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/JobId"
+  /v1/projects/{project_id}/jobs/{job_id}/result:
+    get:
+      operationId: getResult
+      summary: Read a page of completed result rows
+      tags:
+        - Results
+      responses:
+        "200":
+          description: Immutable result page; rows follow deterministic evaluation
+            order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResultPage"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                format: uuid
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/JobId"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+  /v1/projects/{project_id}/jobs/{job_id}/export:
+    get:
+      operationId: exportResult
+      summary: Download a full completed result as JSON or CSV
+      tags:
+        - Results
+      responses:
+        "200":
+          description: Full result download. CSV starts with a normal header row and
+            is interpreted using the manifest linked in Link.
+          headers:
+            Content-Disposition:
+              schema: &id002
+                type: string
+            Link:
+              description: Manifest URL with rel="describedby".
+              schema: *id002
+            X-Request-Id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExportDocument"
+            text/csv:
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "501":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/JobId"
+        - $ref: "#/components/parameters/ExportFormat"
+      description: JSON includes the full manifest and rows. CSV includes job_id and
+        configuration_sha256 columns plus unit-bearing canonical result columns; clients
+        preserve the manifest alongside the CSV for reproducibility.
+components:
+  schemas:
+    Problem:
+      type: object
+      properties:
+        type: *id003
+        title: *id002
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+        detail: *id002
+        instance: *id003
+        code: *id002
+        request_id: &id004
+          type: string
+          format: uuid
+          description: Opaque identifier; do not derive filesystem paths from it.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldError"
+      required:
+        - type
+        - title
+        - status
+        - code
+        - request_id
+    FieldError:
+      type: object
+      properties:
+        pointer:
+          type: string
+          description: JSON Pointer into the request; empty for a whole-request error.
+        code: *id002
+        message: *id002
+        location:
+          enum:
+            - body
+            - query
+            - header
+            - path
+        parameter:
+          type: string
+      required:
+        - location
+        - code
+        - message
+      additionalProperties: true
+      allOf:
+        - if:
+            properties:
+              location:
+                const: body
+          then:
+            required:
+              - pointer
+          else:
+            required:
+              - parameter
+    Health:
+      type: object
+      properties:
+        status:
+          const: ready
+        server_id: *id004
+      required:
+        - status
+        - server_id
+      additionalProperties: true
+    Features:
+      type: object
+      properties:
+        job_submission: &id005
+          type: boolean
+        cancellation: *id005
+        durable_jobs: *id005
+        exports: *id005
+      required:
+        - job_submission
+        - cancellation
+        - durable_jobs
+        - exports
+      additionalProperties: true
+    ModelRevision:
+      type: object
+      properties:
+        model_id: *id002
+        revision: *id002
+        references:
+          type: array
+          items:
+            $ref: "#/components/schemas/Reference"
+          minItems: 1
+        workloads:
+          type: array
+          items:
+            type: string
+          minItems: 1
+          uniqueItems: true
+      required:
+        - model_id
+        - revision
+        - references
+        - workloads
+      additionalProperties: true
+    Server:
+      type: object
+      properties:
+        server_id: *id004
+        server_version: *id002
+        api_major:
+          const: 1
+        state:
+          enum:
+            - ready
+            - draining
+        features:
+          $ref: "#/components/schemas/Features"
+        supported_workloads:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkloadSupport"
+        model_revisions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ModelRevision"
+      required:
+        - server_id
+        - server_version
+        - api_major
+        - state
+        - features
+        - supported_workloads
+        - model_revisions
+      additionalProperties: true
+    OpenProjectRequest:
+      type: object
+      properties:
+        root:
+          type: string
+          minLength: 1
+          description: Absolute existing directory on the server host. Canonicalized
+            before lookup.
+      required:
+        - root
+      additionalProperties: false
+    Project:
+      type: object
+      properties:
+        id: *id004
+        root: *id002
+        created_at: &id006
+          type: string
+          format: date-time
+          description: UTC RFC 3339 timestamp, emitted with Z.
+      required:
+        - id
+        - root
+        - created_at
+      additionalProperties: true
+    ModelSelection:
+      type: object
+      properties:
+        id:
+          type: string
+          minLength: 1
+        revision:
+          type: string
+          minLength: 1
+          description: If omitted, resolve the registered approved default and freeze
+            it in the job snapshot.
+      required:
+        - id
+      additionalProperties: false
+    Direction:
+      type: object
+      properties:
+        azimuth_deg:
+          type: number
+          minimum: -180
+          exclusiveMaximum: 180
+        zenith_deg:
+          type: number
+          minimum: 0
+          maximum: 180
+      required:
+        - azimuth_deg
+        - zenith_deg
+      additionalProperties: false
+    ElementParameters:
+      type: object
+      properties:
+        horizontal_3db_beamwidth_deg:
+          type: number
+          exclusiveMinimum: 0
+        vertical_3db_beamwidth_deg:
+          type: number
+          exclusiveMinimum: 0
+        peak_gain_dbi:
+          type: number
+          format: double
+        maximum_attenuation_db:
+          type: number
+          minimum: 0
+        vertical_sidelobe_attenuation_db:
+          type: number
+          minimum: 0
+      required:
+        - horizontal_3db_beamwidth_deg
+        - vertical_3db_beamwidth_deg
+        - peak_gain_dbi
+        - maximum_attenuation_db
+        - vertical_sidelobe_attenuation_db
+      additionalProperties: false
+    ElementEvaluation:
+      type: object
+      properties:
+        schema_version:
+          const: 1
+        kind:
+          const: antenna.element.evaluate
+        model:
+          $ref: "#/components/schemas/ModelSelection"
+        direction:
+          $ref: "#/components/schemas/Direction"
+        element_parameters:
+          $ref: "#/components/schemas/ElementParameters"
+      required:
+        - schema_version
+        - kind
+        - model
+        - direction
+      additionalProperties: false
+    ElementSweep:
+      type: object
+      properties:
+        schema_version:
+          const: 1
+        kind:
+          const: antenna.element.sweep
+        model:
+          $ref: "#/components/schemas/ModelSelection"
+        directions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Direction"
+          minItems: 1
+        element_parameters:
+          $ref: "#/components/schemas/ElementParameters"
+      required:
+        - schema_version
+        - kind
+        - model
+        - directions
+      additionalProperties: false
+    Configuration:
+      oneOf:
+        - $ref: "#/components/schemas/ElementEvaluation"
+        - $ref: "#/components/schemas/ElementSweep"
+      discriminator:
+        propertyName: kind
+        mapping:
+          antenna.element.evaluate: "#/components/schemas/ElementEvaluation"
+          antenna.element.sweep: "#/components/schemas/ElementSweep"
+    SubmitJobRequest:
+      type: object
+      properties:
+        configuration:
+          $ref: "#/components/schemas/Configuration"
+      required:
+        - configuration
+      additionalProperties: false
+    JobState:
+      type: string
+      enum:
+        - queued
+        - running
+        - succeeded
+        - failed
+        - cancelled
+    Progress:
+      type: object
+      properties:
+        completed_points:
+          type: integer
+          minimum: 0
+        total_points:
+          type: integer
+          minimum: 1
+      required:
+        - completed_points
+        - total_points
+      additionalProperties: true
+    Reference:
+      type: object
+      properties:
+        document: *id002
+        version: *id002
+        clauses:
+          type: array
+          items: *id002
+        release:
+          type: integer
+          minimum: 1
+        role:
+          enum:
+            - baseline
+            - adopted_verification
+            - independent_reference
+      required:
+        - document
+        - version
+        - clauses
+        - role
+      additionalProperties: true
+    Provenance:
+      type: object
+      properties:
+        engine_version: *id002
+        model_id: *id002
+        model_revision: *id002
+        references:
+          type: array
+          items:
+            $ref: "#/components/schemas/Reference"
+          minItems: 1
+        reference_dataset_ids:
+          type: array
+          items: *id002
+      required:
+        - engine_version
+        - model_id
+        - model_revision
+        - references
+      additionalProperties: true
+    JobError:
+      type: object
+      properties:
+        code: *id002
+        message: *id002
+      required:
+        - code
+        - message
+      additionalProperties: true
+    Job:
+      type: object
+      properties:
+        id: *id004
+        project_id: *id004
+        submitted_server_id: *id004
+        state:
+          $ref: "#/components/schemas/JobState"
+        cancellation_requested: *id005
+        progress:
+          $ref: "#/components/schemas/Progress"
+        created_at: *id006
+        started_at: *id006
+        finished_at: *id006
+        configuration:
+          $ref: "#/components/schemas/ConfigurationSnapshot"
+        configuration_sha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+        error:
+          $ref: "#/components/schemas/JobError"
+      required:
+        - id
+        - project_id
+        - submitted_server_id
+        - state
+        - cancellation_requested
+        - progress
+        - created_at
+        - configuration
+        - configuration_sha256
+        - provenance
+      additionalProperties: true
+      description: "Target job snapshot. configuration is fully resolved: revision
+        and element_parameters are present even if omitted at submission. Failed jobs
+        include error; terminal jobs include finished_at."
+      allOf:
+        - if:
+            properties:
+              state:
+                enum:
+                  - succeeded
+                  - failed
+                  - cancelled
+          then:
+            required:
+              - finished_at
+        - if:
+            properties:
+              state:
+                const: failed
+          then:
+            required:
+              - error
+          else:
+            not:
+              required:
+                - error
+        - if:
+            properties:
+              state:
+                const: running
+          then:
+            required:
+              - started_at
+    JobPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Job"
+        next_cursor:
+          type:
+            - string
+            - "null"
+      required:
+        - items
+        - next_cursor
+      additionalProperties: true
+    Column:
+      type: object
+      properties:
+        key:
+          type: string
+          pattern: ^[a-z][a-z0-9_]*$
+        unit:
+          type: string
+          minLength: 1
+          description: Explicit unit, or 1 for dimensionless values.
+        value_type:
+          enum:
+            - number
+            - integer
+            - string
+            - boolean
+      required:
+        - key
+        - unit
+        - value_type
+      additionalProperties: true
+    Cell:
+      anyOf:
+        - type: number
+        - type: string
+        - type: boolean
+    Row:
+      type: array
+      items:
+        $ref: "#/components/schemas/Cell"
+      description: Values in columns order; exact width and column types are enforced
+        by the result contract.
+    Manifest:
+      type: object
+      properties:
+        schema_version:
+          const: 1
+        project_id: *id004
+        job_id: *id004
+        configuration:
+          $ref: "#/components/schemas/ConfigurationSnapshot"
+        configuration_sha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+        columns:
+          type: array
+          items:
+            $ref: "#/components/schemas/Column"
+          minItems: 1
+        row_count:
+          type: integer
+          minimum: 1
+      required:
+        - schema_version
+        - project_id
+        - job_id
+        - configuration
+        - configuration_sha256
+        - provenance
+        - columns
+        - row_count
+      additionalProperties: true
+      description: Available only for succeeded jobs. Full immutable resolved configuration,
+        scientific provenance, and result-column interpretation.
+    ResultPage:
+      type: object
+      properties:
+        job_id: *id004
+        manifest: *id003
+        columns:
+          type: array
+          items:
+            $ref: "#/components/schemas/Column"
+          minItems: 1
+        rows:
+          type: array
+          items:
+            $ref: "#/components/schemas/Row"
+        total_rows:
+          type: integer
+          minimum: 1
+        offset:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 1000
+        next_offset:
+          type:
+            - integer
+            - "null"
+          minimum: 0
+      required:
+        - job_id
+        - manifest
+        - columns
+        - rows
+        - total_rows
+        - offset
+        - limit
+        - next_offset
+      additionalProperties: true
+    ExportDocument:
+      type: object
+      properties:
+        manifest:
+          $ref: "#/components/schemas/Manifest"
+        rows:
+          type: array
+          items:
+            $ref: "#/components/schemas/Row"
+      required:
+        - manifest
+        - rows
+      additionalProperties: true
+    ShutdownAccepted:
+      type: object
+      properties:
+        server_id: *id004
+        state:
+          const: draining
+      required:
+        - server_id
+        - state
+      additionalProperties: true
+    ResolvedModelSelection:
+      type: object
+      properties:
+        id:
+          type: string
+          minLength: 1
+        revision:
+          type: string
+          minLength: 1
+      required:
+        - id
+        - revision
+      additionalProperties: false
+    ResolvedElementEvaluation:
+      allOf:
+        - $ref: "#/components/schemas/ElementEvaluation"
+        - type: object
+          properties:
+            model:
+              $ref: "#/components/schemas/ResolvedModelSelection"
+          required:
+            - element_parameters
+    ResolvedElementSweep:
+      allOf:
+        - $ref: "#/components/schemas/ElementSweep"
+        - type: object
+          properties:
+            model:
+              $ref: "#/components/schemas/ResolvedModelSelection"
+          required:
+            - element_parameters
+    ResolvedConfiguration:
+      oneOf:
+        - $ref: "#/components/schemas/ResolvedElementEvaluation"
+        - $ref: "#/components/schemas/ResolvedElementSweep"
+    EmptyAction:
+      type: object
+      additionalProperties: false
+      maxProperties: 0
+    UnknownConfigurationSnapshot:
+      type: object
+      required:
+        - schema_version
+        - kind
+      properties:
+        schema_version:
+          type: integer
+          minimum: 1
+        kind:
+          type: string
+      additionalProperties: true
+      description: Read-only fallback for workload variants unknown to this client.
+        Never a submission schema.
+      not:
+        properties:
+          schema_version:
+            const: 1
+          kind:
+            enum:
+              - antenna.element.evaluate
+              - antenna.element.sweep
+        required:
+          - schema_version
+          - kind
+    ConfigurationSnapshot:
+      oneOf:
+        - $ref: "#/components/schemas/ResolvedConfiguration"
+        - $ref: "#/components/schemas/UnknownConfigurationSnapshot"
+    WorkloadSupport:
+      type: object
+      properties:
+        kind:
+          type: string
+        schema_versions:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+          minItems: 1
+          uniqueItems: true
+      required:
+        - kind
+        - schema_versions
+      additionalProperties: true
+  parameters:
+    ProjectId:
+      name: project_id
+      in: path
+      required: true
+      schema: *id004
+    JobId:
+      name: job_id
+      in: path
+      required: true
+      schema: *id004
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Project-scoped retry key; clients should always provide it. Reuse
+        with a different submitted configuration is a 409 conflict.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+        pattern: ^[A-Za-z0-9._:-]+$
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 1000
+        default: 100
+    Cursor:
+      name: cursor
+      in: query
+      schema:
+        type: string
+        minLength: 1
+    Offset:
+      name: offset
+      in: query
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    State:
+      name: state
+      in: query
+      style: form
+      explode: true
+      schema:
+        type: array
+        items:
+          $ref: "#/components/schemas/JobState"
+        uniqueItems: true
+    ExportFormat:
+      name: format
+      in: query
+      required: true
+      schema:
+        type: string
+        enum:
+          - json
+          - csv
+  responses:
+    Problem:
+      description: Request or operation failed; inspect the stable code, not human-readable
+        wording.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+      headers:
+        X-Request-Id:
+          schema:
+            type: string
+            format: uuid
+security: []

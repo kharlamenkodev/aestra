@@ -78,9 +78,16 @@ actual commit acceptance/rejection without writing commits to this project's his
 
 `mise run ci` is the required final local check after code changes, including fixes and refactoring.
 It includes preflight, formatting, type-checking, all linters, commit-message validation, separate
-unit/integration/E2E/doctest stages, coverage, and artifact verification. Run `mise run ci:help` or read
+smoke/unit/integration/E2E/doctest stages, coverage, and artifact verification. Run `mise run ci:help` or read
 [the pipeline criteria](local-pipeline.md) for each stage's pass/fail rules. Individual commands below
 are useful during development but do not replace the final complete gate.
+
+## Smoke tests
+
+Run `mise run test:smoke` to launch the real executable through the bounded readiness suite.
+This gate is also required by `mise run ci`. It has a 2-second per-test and 30-second execution
+limit, writes a separate JUnit report, and complements the detailed unit/integration/E2E suites.
+See [the smoke-test contract](smoke-tests.md) for current checks and future service/job readiness paths.
 
 ## Testing boundaries
 
@@ -106,6 +113,7 @@ implementation or fill suites with placeholder assertions.
 
 `mise run coverage` creates:
 
+- Smoke JUnit: `target/nextest/smoke/junit.xml`
 - HTML: `target/coverage/html/index.html`
 - LCOV: `target/coverage/lcov.info`
 - Cobertura: `target/coverage/cobertura.xml`
@@ -118,8 +126,8 @@ are tested separately but not included in coverage: stable Rust does not support
 instrumentation mode. There are currently no doctest examples to omit.
 
 Coverage gates require at least 95% lines, 95% functions, 90% regions, and 90% lines in each measured
-file. Unit/integration tests must finish before 100 ms, E2E tests before 60 s, and each nextest run
-before 5 minutes. See [the measured gates](local-pipeline.md#measured-gates-and-thresholds).
+file. Unit/integration tests must finish before 100 ms, E2E tests before 60 s, and smoke tests
+before 2 s. The dedicated smoke run must finish before 30 s; other nextest runs before 5 minutes. See [the measured gates](local-pipeline.md#measured-gates-and-thresholds).
 Stage durations are recorded without a build-speed threshold yet. Scientific correctness still
 requires independent references and numerical acceptance criteria.
 Do not run coverage and another coverage process simultaneously in the same checkout: collection
