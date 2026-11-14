@@ -37,7 +37,17 @@ impl Application {
 impl Execution for Application {
     fn execute(&self) -> Result<(), Failure> {
         let location = LocalService::new(&self.runtime, &self.executable);
-        match self.action {
+        match &self.action {
+            Action::Run { config, detach } => {
+                let record = location.connect()?;
+                crate::submission::Submission::new(
+                    HttpClient::new(record.port),
+                    &self.project,
+                    config,
+                    *detach,
+                )
+                .execute()
+            }
             Action::Serve => HttpService::new(&self.runtime).serve(&mut std::io::stdout()),
             Action::Shutdown => {
                 let record = location.current()?;
@@ -98,7 +108,39 @@ impl Execution for Monitor<'_> {
             if status != 200 {
                 return Err(format!("job refresh failed ({status}): {jobs}").into());
             }
-            let table = JobTable::new(&jobs).text()?;
+            let mut table = JobTable::new(&jobs).text()?;
+            for job in jobs["items"].as_array().ok_or("job items missing")? {
+                if job["state"] == "succeeded" {
+                    let job_id = job["id"].as_str().ok_or("job ID missing")?;
+                    let (status, result) = self.client.exchange(
+                        "GET",
+                        &format!("/v1/projects/{id}/jobs/{job_id}/result"),
+                        None,
+                    )?;
+                    if status != 200 {
+                        return Err(format!("result inspection failed ({status}): {result}").into());
+                    }
+                    let gain = result["observation"]["gain_dbi"]
+                        .as_f64()
+                        .ok_or("result gain_dbi missing")?;
+                    let zenith = result["observation"]["zenith_deg"]
+                        .as_f64()
+                        .ok_or("result zenith_deg missing")?;
+                    let azimuth = result["observation"]["azimuth_deg"]
+                        .as_f64()
+                        .ok_or("result azimuth_deg missing")?;
+                    table.push_str(&format!("{job_id}: gain {gain} dBi at local zenith {zenith} deg, azimuth {azimuth} deg\n"));
+                }
+                if job["state"] == "failed" {
+                    let code = job["error"]["code"]
+                        .as_str()
+                        .ok_or("failed job error code missing")?;
+                    let message = job["error"]["message"]
+                        .as_str()
+                        .ok_or("failed job error message missing")?;
+                    table.push_str(&format!("{}: {code}: {message}\n", job["id"]));
+                }
+            }
             let mut output = std::io::stdout().lock();
             if output.is_terminal() {
                 write!(output, "\x1b[2J\x1b[H")?;

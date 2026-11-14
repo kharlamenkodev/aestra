@@ -44,15 +44,17 @@ fn identifies_the_simulator_in_explicit_help() {
 }
 
 #[test]
-fn explains_the_unavailable_numerical_submission() {
+fn explains_the_supported_numerical_submission() {
     assert_eq!(
         Invocation::new(&["--help"])
             .stdout()
             .expect("read help")
             .lines()
             .nth(2),
-        Some("Open the current project monitor. Numerical job submission is not implemented yet."),
-        "help must disclose unavailable numerical submission",
+        Some(
+            "Open the current project monitor or submit one antenna element with sls run --config sls.toml."
+        ),
+        "help must disclose supported scalar submission",
     );
 }
 
@@ -243,5 +245,93 @@ fn rejects_a_malformed_job_page_in_the_real_monitor() {
             .expect("open the monitor over malformed peer data"),
         1,
         "malformed job data must produce a visible process failure instead of a fabricated empty table"
+    );
+}
+
+#[test]
+fn completes_a_real_element_job_and_inspects_its_result_in_the_monitor() {
+    assert_eq!(
+        Workflow::new("element-result")
+            .observe()
+            .expect("complete supported scalar job"),
+        serde_json::json!({"exit":0,"gain_dbi":2.0,"monitor":true}),
+        "CLI and monitor must expose the real completed element observation"
+    );
+}
+
+#[test]
+fn returns_a_detached_job_identifier() {
+    assert_eq!(
+        Workflow::new("element-detach")
+            .observe()
+            .expect("observe isolated submission"),
+        serde_json::json!({"exit":0,"identifier":true,"state":"succeeded"}),
+        "verify detach CLI submission contract"
+    );
+}
+
+#[test]
+fn matches_the_external_http_result_from_cli() {
+    assert_eq!(
+        Workflow::new("element-equivalence")
+            .observe()
+            .expect("observe isolated submission"),
+        serde_json::json!(true),
+        "verify equivalence CLI submission contract"
+    );
+}
+
+#[test]
+fn rejects_malformed_toml() {
+    assert_eq!(
+        Workflow::new("element-malformed")
+            .observe()
+            .expect("observe isolated submission"),
+        serde_json::json!(1),
+        "verify malformed CLI submission contract"
+    );
+}
+
+#[test]
+fn rejects_unsupported_toml_models() {
+    assert_eq!(
+        Workflow::new("element-rejected")
+            .observe()
+            .expect("observe isolated submission"),
+        serde_json::json!(1),
+        "verify rejected CLI submission contract"
+    );
+}
+
+#[test]
+fn reports_failed_numerical_jobs() {
+    assert_eq!(
+        Workflow::new("element-failed")
+            .observe()
+            .expect("observe isolated submission"),
+        serde_json::json!({"exit":1,"failure":true}),
+        "verify failed CLI submission contract"
+    );
+}
+
+#[test]
+fn rejects_nonfinite_toml_angles() {
+    assert_eq!(
+        Workflow::new("element-nan")
+            .observe()
+            .expect("observe isolated submission"),
+        serde_json::json!(1),
+        "verify nan CLI submission contract"
+    );
+}
+
+#[test]
+fn reports_missing_configuration_files() {
+    assert_eq!(
+        Workflow::new("element-missing")
+            .observe()
+            .expect("observe isolated submission"),
+        serde_json::json!(1),
+        "verify missing CLI submission contract"
     );
 }

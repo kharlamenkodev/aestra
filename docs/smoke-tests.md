@@ -21,7 +21,7 @@ larger contract. Passing smoke does not prove numerical correctness or complete 
 mise run test:smoke
 ```
 
-Eight tests launch the actual Cargo-built executable with independently owned runtime and project
+Nine tests launch the actual Cargo-built executable with independently owned runtime and project
 folders:
 
 1. Plain invocation starts/discovers a ready server and renders the selected project's empty table.
@@ -32,12 +32,13 @@ folders:
 6. Version exits successfully and reports this build's version.
 7. Unsupported options retain the argument-error exit status.
 8. Explicit help leaves an uninitialized project directory untouched.
+9. One actual scalar element job completes through TOML/CLI/HTTP and renders a 2 dBi result in the monitor.
 
 The monitor path is controlled through stdin and bounded output/HTTP readiness events. PTY readiness
 uses an owned OS pseudoterminal. Process groups own monitor processes. On Linux, validated process handles own detached service
 cleanup, with bounded process-exit polling and handle-based termination as a fallback. HTTP cleanup
 is also guarded across readiness failures. Cleanup runs on fixture drop, including unwinding. Every test supplies a private `SLS_RUNTIME_DIR`; none consults
-the user's discovery location. There is no numerical job smoke path until a workload is implemented.
+the user's discovery location. The numerical smoke job uses the independently interpretable two half-beamwidth observation in the scientific contract.
 
 Each test has one final assertion with diagnostics, uses a fixture object whose constructor only binds
 arguments, and stays below twelve nonblank body lines after formatting. The version assertion checks

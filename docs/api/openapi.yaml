@@ -2,12 +2,10 @@ openapi: 3.1.0
 info:
   title: SLS implemented local server API
   version: 0.1.0
-  description: "Ticket 02 implemented contract. No numerical workloads, submission,
-    cancellation, durable jobs or exports. Project identity lasts for this server
-    boot. All mutations require application/json with Content-Length no greater than
-    65536 bytes. All responses include X-Request-Id and Cache-Control: no-store. Only
-    canonical paths and methods are recognized; trailing slashes, unknown subpaths
-    and unsupported methods return 404 route_not_found."
+  description: "Ticket 03 implemented scalar element slice. Boot-local atomic job
+    records, no queue, cancellation, restart persistence or export. Mutations require
+    application/json and Content-Length <=65536. Responses include X-Request-Id and
+    Cache-Control: no-store. Unknown routes and methods return 404 route_not_found."
 servers:
   - url: http://127.0.0.1:{port}
     description: Port discovered from the local server registration, not a fixed application
@@ -72,8 +70,9 @@ paths:
                 const: no-store
         default:
           $ref: "#/components/responses/Problem"
-      description: All feature flags false; supported_workloads and model_revisions
-        are empty arrays.
+      description: job_submission is true; cancellation, durable_jobs and exports
+        are false. One antenna.element.evaluate workload and pinned model revision
+        are supported.
   /v1/openapi.json:
     get:
       operationId: getOpenApi
@@ -212,17 +211,38 @@ paths:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/State"
-      description: "Always returns {items: [], next_cursor: null}. State filters and
-        limits are validated. Any cursor returns 400 invalid_cursor because no cursors
-        have been issued."
+      description: Creation-ordered boot-local jobs. Limit 1..1000 (default 100),
+        repeated state filters, cursor equal to the previous page next_cursor. Invalid/unissued
+        cursor returns 400 invalid_cursor. Empty projects have no fabricated jobs.
     post:
       operationId: submitJob
-      summary: Unavailable in this build
+      summary: Admit one scalar element evaluation
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmitJobRequest"
       responses:
-        "501":
+        "202":
+          description: Running job and immutable resolved snapshot published atomically
+            before response delivery.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
+      description: Unknown schema, kind, model, revision, fields and malformed configuration
+        return 422 invalid_configuration. Publication failure returns 500 job_storage_error.
+        Scientific finite/range validation runs in the admitted job and can produce
+        a failed job. Client disconnection does not cancel admitted work.
   /v1/server/shutdown:
     post:
       operationId: shutdownServer
@@ -251,15 +271,54 @@ paths:
           $ref: "#/components/responses/Problem"
         "415":
           $ref: "#/components/responses/Problem"
-      description: Accept an empty JSON object; this build has no jobs and is always
-        idle. Returns 202, closes the listener and removes discovery. Closing a monitor
-        never calls shutdown.
+      description: Accept {}, return 202 and close the listener. Serialized scalar
+        execution completes before the next request, including shutdown. No queue,
+        busy policy or durable flush is implied.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: "#/components/schemas/EmptyAction"
+  /v1/projects/{project_id}/jobs/{job_id}:
+    get:
+      operationId: getJob
+      summary: Read a boot-local job
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: Job snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/projects/{project_id}/jobs/{job_id}/result:
+    get:
+      operationId: getResult
+      summary: Read one successful scalar result
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: One scalar gain in dBi and its exact resolved inputs/model
+            provenance.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Result"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
 components:
   schemas:
     Problem:
@@ -347,7 +406,7 @@ components:
       properties:
         job_submission:
           type: boolean
-          const: false
+          const: true
         cancellation:
           type: boolean
           const: false
@@ -382,12 +441,30 @@ components:
           $ref: "#/components/schemas/Features"
         supported_workloads:
           type: array
-          items: {}
-          maxItems: 0
+          items:
+            type: object
+            properties:
+              kind:
+                const: antenna.element.evaluate
+              schema_versions:
+                type: array
+                items:
+                  const: 1
+            required:
+              - kind
+              - schema_versions
         model_revisions:
           type: array
-          items: {}
-          maxItems: 0
+          items:
+            type: object
+            properties:
+              model_id:
+                const: 3gpp-element
+              revision:
+                const: tr38901-19.1.0-v1
+            required:
+              - model_id
+              - revision
       required:
         - server_id
         - server_version
@@ -439,10 +516,12 @@ components:
       properties:
         items:
           type: array
-          items: {}
-          maxItems: 0
+          items:
+            $ref: "#/components/schemas/Job"
         next_cursor:
-          type: "null"
+          type:
+            - string
+            - "null"
       required:
         - items
         - next_cursor
@@ -464,6 +543,277 @@ components:
       type: object
       additionalProperties: false
       maxProperties: 0
+    ModelSelection:
+      type: object
+      properties:
+        id:
+          const: 3gpp-element
+        revision:
+          anyOf:
+            - const: tr38901-19.1.0-v1
+            - type: "null"
+      required:
+        - id
+      additionalProperties: false
+    Direction:
+      type: object
+      properties:
+        zenith_deg:
+          type: number
+        azimuth_deg:
+          type: number
+      required:
+        - zenith_deg
+        - azimuth_deg
+      additionalProperties: false
+      description: Finite local degrees; zenith [0,180], azimuth [-180,180]. Values
+        outside the scientific envelope are admitted but fail execution with invalid_element_input.
+    ElementParameters:
+      type: object
+      properties:
+        horizontal_3db_beamwidth_deg:
+          type: number
+        vertical_3db_beamwidth_deg:
+          type: number
+        peak_gain_dbi:
+          type: number
+        maximum_attenuation_db:
+          type: number
+        vertical_sidelobe_attenuation_db:
+          type: number
+      required:
+        - horizontal_3db_beamwidth_deg
+        - vertical_3db_beamwidth_deg
+        - peak_gain_dbi
+        - maximum_attenuation_db
+        - vertical_sidelobe_attenuation_db
+      additionalProperties: false
+      description: "All five values required if provided. Finite engineering envelope:
+        horizontal beamwidth [1,360] deg, vertical [1,180] deg, peak [-100,100] dBi,
+        attenuation caps [0,100] dB. Defaults: 65,65,8,30,30. Invalid finite numbers
+        fail job execution."
+    Configuration:
+      type: object
+      properties:
+        schema_version:
+          const: 1
+        kind:
+          const: antenna.element.evaluate
+        model:
+          $ref: "#/components/schemas/ModelSelection"
+        direction:
+          $ref: "#/components/schemas/Direction"
+        element_parameters:
+          anyOf:
+            - $ref: "#/components/schemas/ElementParameters"
+            - type: "null"
+      required:
+        - schema_version
+        - kind
+        - model
+        - direction
+      additionalProperties: false
+    SubmitJobRequest:
+      type: object
+      properties:
+        configuration:
+          $ref: "#/components/schemas/Configuration"
+      required:
+        - configuration
+      additionalProperties: false
+    Progress:
+      type: object
+      properties:
+        completed_points:
+          type: integer
+          minimum: 0
+          maximum: 1
+        total_points:
+          const: 1
+      required:
+        - completed_points
+        - total_points
+      additionalProperties: false
+    Observation:
+      type: object
+      properties:
+        gain_dbi:
+          type: number
+        zenith_deg:
+          type: number
+        azimuth_deg:
+          type: number
+      required:
+        - gain_dbi
+        - zenith_deg
+        - azimuth_deg
+      additionalProperties: false
+    JobError:
+      type: object
+      properties:
+        code:
+          const: invalid_element_input
+        message:
+          type: string
+      required:
+        - code
+        - message
+      additionalProperties: false
+    Provenance:
+      type: object
+      properties:
+        engine_version:
+          type: string
+        model_id:
+          const: 3gpp-element
+        model_revision:
+          const: tr38901-19.1.0-v1
+        references:
+          type: array
+          items:
+            type: object
+            properties:
+              document:
+                const: 3GPP TR 38.901
+              version:
+                const: 19.1.0
+              release:
+                const: 19
+              clauses:
+                type: array
+                items:
+                  type: string
+              role:
+                const: baseline
+            required:
+              - document
+              - version
+              - release
+              - clauses
+              - role
+            additionalProperties: false
+          minItems: 1
+      required:
+        - engine_version
+        - model_id
+        - model_revision
+        - references
+      additionalProperties: false
+    ResolvedConfiguration:
+      type: object
+      properties:
+        schema_version:
+          const: 1
+        kind:
+          const: antenna.element.evaluate
+        model:
+          type: object
+          properties:
+            id:
+              const: 3gpp-element
+            revision:
+              const: tr38901-19.1.0-v1
+          required:
+            - id
+            - revision
+          additionalProperties: false
+        direction:
+          $ref: "#/components/schemas/Direction"
+        element_parameters:
+          $ref: "#/components/schemas/ElementParameters"
+      required:
+        - schema_version
+        - kind
+        - model
+        - direction
+        - element_parameters
+      additionalProperties: false
+    Job:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        project_id:
+          type: string
+          format: uuid
+        submitted_server_id:
+          type: string
+          format: uuid
+        state:
+          enum:
+            - running
+            - succeeded
+            - failed
+        progress:
+          $ref: "#/components/schemas/Progress"
+        created_at:
+          type: string
+          format: date-time
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: string
+          format: date-time
+        configuration:
+          $ref: "#/components/schemas/ResolvedConfiguration"
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+        result:
+          $ref: "#/components/schemas/Observation"
+        error:
+          $ref: "#/components/schemas/JobError"
+      required:
+        - id
+        - project_id
+        - submitted_server_id
+        - state
+        - progress
+        - created_at
+        - started_at
+        - configuration
+        - provenance
+      additionalProperties: true
+      description: Admission returns running, progress 0/1. Completion adds finished_at;
+        succeeded adds result and progress 1/1, failed adds error and retains progress
+        0/1. Configuration and provenance never change. These records last only for
+        the current boot.
+      allOf:
+        - if:
+            properties:
+              state:
+                const: succeeded
+          then:
+            required:
+              - finished_at
+              - result
+        - if:
+            properties:
+              state:
+                const: failed
+          then:
+            required:
+              - finished_at
+              - error
+    Result:
+      type: object
+      properties:
+        job_id:
+          type: string
+          format: uuid
+        configuration:
+          $ref: "#/components/schemas/ResolvedConfiguration"
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+        observation:
+          $ref: "#/components/schemas/Observation"
+      required:
+        - job_id
+        - configuration
+        - provenance
+        - observation
+      additionalProperties: false
   responses:
     Problem:
       description: Request or operation failed; inspect the stable code, not human-readable
@@ -510,3 +860,10 @@ components:
         items:
           $ref: "#/components/schemas/JobState"
         uniqueItems: true
+    JobId:
+      name: job_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid

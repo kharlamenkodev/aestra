@@ -93,6 +93,10 @@ impl Observation for Workflow<'_> {
             ServiceCleanup::new(&record, handle)
         };
 
+        if self.scenario.starts_with("element-") {
+            return ElementWorkflow::new(&runtime, &project, &client, &first, self.scenario)
+                .observe();
+        }
         match self.scenario {
             "ready" | "stale" => {
                 let health = client.exchange("GET", "/v1/health", None)?;
@@ -109,7 +113,10 @@ impl Observation for Workflow<'_> {
                     serde_json::json!({"monitor_interrupted":!exit.success(),"server_ready":client.exchange("GET","/v1/health",None)?.0 == 200}),
                 )
             }
-            "terminal" => Ok(serde_json::json!(view.contains("\x1b[2J\x1b[H"))),
+            "terminal" => {
+                first.close()?;
+                Ok(serde_json::json!(view.contains("\x1b[2J\x1b[H")))
+            }
             "input-error" => {
                 (&first.stdin).write_all(&[0xff, b'\n'])?;
                 Ok(serde_json::json!(first.exit()?))
@@ -404,5 +411,110 @@ impl Drop for RuntimeCleanup<'_> {
                 Some(&serde_json::json!({})),
             );
         }
+    }
+}
+
+struct ElementWorkflow<'a> {
+    runtime: &'a Path,
+    project: &'a Path,
+    client: &'a HttpClient,
+    monitor: &'a OwnedProcess,
+    scenario: &'a str,
+}
+impl<'a> ElementWorkflow<'a> {
+    fn new(
+        runtime: &'a Path,
+        project: &'a Path,
+        client: &'a HttpClient,
+        monitor: &'a OwnedProcess,
+        scenario: &'a str,
+    ) -> Self {
+        Self {
+            runtime,
+            project,
+            client,
+            monitor,
+            scenario,
+        }
+    }
+}
+impl Observation for ElementWorkflow<'_> {
+    fn observe(&self) -> Result<serde_json::Value, Failure> {
+        let configuration = "schema_version = 1\nkind = \"antenna.element.evaluate\"\n[model]\nid = \"3gpp-element\"\n[direction]\nzenith_deg = 122.5\nazimuth_deg = 32.5\n";
+        let text = match self.scenario {
+            "element-malformed" => "invalid = [",
+            "element-rejected" => &configuration.replace("3gpp-element", "unsupported"),
+            "element-failed" => &configuration.replace("122.5", "-1"),
+            "element-nan" => &configuration.replace("122.5", "nan"),
+            _ => configuration,
+        };
+        if self.scenario != "element-missing" {
+            std::fs::write(self.project.join("sls.toml"), text)?;
+        }
+        let args: &[&str] = if self.scenario == "element-detach" {
+            &["run", "--config", "sls.toml", "--detach"]
+        } else {
+            &["run", "--config", "sls.toml"]
+        };
+        let process = Process::new(self.runtime, self.project, args).launch()?;
+        let code = process.exit()?;
+        if self.scenario == "element-failed" {
+            (&self.monitor.stdin).write_all(b"r\n")?;
+            let view = self.monitor.view()?;
+            self.monitor.close()?;
+            return Ok(
+                serde_json::json!({"exit":code,"failure":view.contains("invalid_element_input")}),
+            );
+        }
+        if matches!(
+            self.scenario,
+            "element-malformed"
+                | "element-rejected"
+                | "element-failed"
+                | "element-nan"
+                | "element-missing"
+        ) {
+            return Ok(serde_json::json!(code));
+        }
+        let mut output = String::new();
+        while let Ok(line) = process.output.recv_timeout(Duration::from_secs(1)) {
+            output.push_str(&line?);
+        }
+        let (_, project) = self.client.exchange(
+            "POST",
+            "/v1/projects",
+            Some(&serde_json::json!({"root":self.project})),
+        )?;
+        let id = project["id"].as_str().ok_or("project ID missing")?;
+        let (_, jobs) = self
+            .client
+            .exchange("GET", &format!("/v1/projects/{id}/jobs"), None)?;
+        let job = &jobs["items"][0];
+        let job_id = job["id"].as_str().ok_or("job ID missing")?;
+        if self.scenario == "element-detach" {
+            return Ok(
+                serde_json::json!({"exit":code,"identifier":output == job_id,"state":job["state"]}),
+            );
+        }
+        let result: serde_json::Value = serde_json::from_str(&output)?;
+        let (_, external) = self.client.exchange(
+            "GET",
+            &format!("/v1/projects/{id}/jobs/{job_id}/result"),
+            None,
+        )?;
+        if self.scenario == "element-equivalence" {
+            return Ok(serde_json::json!(result == external));
+        }
+        std::fs::write(
+            self.project.join("sls.toml"),
+            "configuration changed after submission",
+        )?;
+        (&self.monitor.stdin).write_all(b"r\n")?;
+        let view = self.monitor.view()?;
+        self.monitor.close()?;
+        Ok(
+            serde_json::json!({"exit":code,"gain_dbi":result["observation"]["gain_dbi"],
+            "monitor":view.contains("gain 2 dBi at local zenith 122.5 deg, azimuth 32.5 deg")}),
+        )
     }
 }

@@ -92,15 +92,16 @@ See [the smoke-test contract](smoke-tests.md) for current checks and future serv
 
 ## Testing boundaries
 
-Ticket 02 exercises these boundaries:
+Tickets 02–03 exercise these boundaries:
 
+- Core public reference fixtures: scalar element gain, boundaries and invalid numerical inputs.
 - Unit: CLI selection, canonical directory resolution, discovery parsing/staleness and runtime paths.
 - Integration: public HTTP health/project/empty-job/OpenAPI/error contracts using owned local servers;
-  application failures through controlled HTTP responses.
+  application failures through controlled HTTP responses; real element admission, snapshots, execution errors, results and pagination.
 - End to end: actual monitor startup, reuse, concurrent discovery, selected projects, invalid/stale
-  registrations, lifetime conflicts, disconnection, plus help/version/option and infrastructure regressions.
+  registrations, lifetime conflicts, disconnection, plus help/version/option and infrastructure regressions; TOML wait/detach, HTTP equivalence and monitor result inspection.
 - Smoke: real monitor and PTY readiness, monitor closure with a live service, explicit owned shutdown,
-  and the retained help/version/unsupported-option/no-project-write regressions.
+  one actual supported scalar job and the retained help/version/unsupported-option/no-project-write regressions.
 
 Nextest runs normal Rust tests. Documentation tests run separately with Cargo because nextest does not
 run doctests. Nextest retries are disabled so flaky behavior remains visible; the CI profile writes

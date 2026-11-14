@@ -18,6 +18,7 @@ name = "smoke"
 path = "tests/smoke/main.rs"
 
 [dependencies]
+toml = "1.2.1"
 clap.workspace = true
 sls-server = { path = "../sls-server", version = "0.1.0" }
 serde_json.workspace = true

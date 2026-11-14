@@ -98,3 +98,14 @@ fn redraws_the_monitor_on_a_real_terminal() {
         "the monitor must redraw in place on terminal output"
     );
 }
+
+#[test]
+fn completes_a_real_element_job_and_inspects_its_result_in_the_monitor() {
+    assert_eq!(
+        Workflow::new("element-result")
+            .observe()
+            .expect("complete supported scalar job"),
+        serde_json::json!({"exit":0,"gain_dbi":2.0,"monitor":true}),
+        "CLI and monitor must expose the real completed element observation"
+    );
+}

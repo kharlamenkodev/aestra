@@ -3,6 +3,7 @@
 //! The default invocation opens a project monitor through the shared loopback service.
 
 mod monitor;
+mod submission;
 pub use monitor::{Application, Execution, JobTable, Table};
 
 use std::ffi::OsString;
@@ -15,7 +16,7 @@ use clap::{Parser, Subcommand};
     name = "sls",
     version,
     about = "5G NR system-level simulator",
-    long_about = "5G NR system-level simulator.\n\nOpen the current project monitor. Numerical job submission is not implemented yet."
+    long_about = "5G NR system-level simulator.\n\nOpen the current project monitor or submit one antenna element with sls run --config sls.toml."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -24,6 +25,15 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
+    /// Submit one configured antenna element; wait for its result by default.
+    Run {
+        /// TOML configuration file.
+        #[arg(long, default_value = "sls.toml")]
+        config: std::path::PathBuf,
+        /// Return the admitted job identifier immediately.
+        #[arg(long)]
+        detach: bool,
+    },
     /// Control the shared loopback server.
     Server {
         #[command(subcommand)]
@@ -42,6 +52,13 @@ enum ServerAction {
 /// Executable operation selected by validated command-line arguments.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Action {
+    /// Submit one TOML configuration through the public API.
+    Run {
+        /// Configuration path, relative to the invocation directory.
+        config: std::path::PathBuf,
+        /// Return the job ID without waiting for completion.
+        detach: bool,
+    },
     /// Open the selected project's monitor.
     Monitor,
     /// Run the service in the foreground (internal startup protocol).
@@ -76,6 +93,7 @@ where
     fn action(&self) -> Result<Action, clap::Error> {
         Ok(match Cli::try_parse_from(self.arguments.clone())?.command {
             None => Action::Monitor,
+            Some(Commands::Run { config, detach }) => Action::Run { config, detach },
             Some(Commands::Server {
                 action: ServerAction::Serve,
             }) => Action::Serve,

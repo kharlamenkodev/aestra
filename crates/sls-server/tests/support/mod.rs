@@ -183,6 +183,27 @@ impl Observation for ApiCase<'_> {
             "/v1/projects/{}",
             project["id"].as_str().ok_or("project id missing")?
         );
+        if matches!(self.scenario, "element-storage" | "element-list-storage") {
+            std::fs::write(
+                server
+                    .directory
+                    .path()
+                    .join(format!("projects-{}/jobs", record.server_id)),
+                "blocks job storage",
+            )?;
+        }
+        if self.scenario == "element-pending" {
+            let jobs = server
+                .directory
+                .path()
+                .join(format!("projects-{}/jobs", record.server_id));
+            std::fs::create_dir(&jobs)?;
+            std::fs::write(jobs.join("abandoned.pending"), "{")?;
+        }
+        if self.scenario.starts_with("element-") {
+            return ElementCase::new(&client, record.port, &format!("{path}/jobs"), self.scenario)
+                .observe();
+        }
         match self.scenario {
             "pending" => {
                 let (status, reopened) =
@@ -422,5 +443,201 @@ impl Observation for RawRequest<'_> {
         } else {
             Ok(json!([status, body["code"]]))
         }
+    }
+}
+
+struct ElementCase<'a> {
+    client: &'a HttpClient,
+    port: u16,
+    path: &'a str,
+    scenario: &'a str,
+}
+impl<'a> ElementCase<'a> {
+    fn new(client: &'a HttpClient, port: u16, path: &'a str, scenario: &'a str) -> Self {
+        Self {
+            client,
+            port,
+            path,
+            scenario,
+        }
+    }
+}
+impl Observation for ElementCase<'_> {
+    fn observe(&self) -> Result<Value, Failure> {
+        let mut configuration = json!({"schema_version":1,"kind":"antenna.element.evaluate",
+            "model":{"id":"3gpp-element"},"direction":{"zenith_deg":122.5,"azimuth_deg":32.5}});
+        match self.scenario {
+            "element-model" => configuration["model"]["id"] = json!("other"),
+            "element-revision" => configuration["model"]["revision"] = json!("future"),
+            "element-schema" => configuration["schema_version"] = json!(2),
+            "element-sweep" => configuration["kind"] = json!("antenna.element.sweep"),
+            "element-array" => configuration["array"] = json!({"rows":4}),
+            "element-range" | "element-failed-result" => {
+                configuration["direction"]["zenith_deg"] = json!(-1)
+            }
+            "element-parameters" => {
+                configuration["element_parameters"] = json!({
+                "horizontal_3db_beamwidth_deg":60,"vertical_3db_beamwidth_deg":30,
+                "peak_gain_dbi":7,"maximum_attenuation_db":27,"vertical_sidelobe_attenuation_db":12})
+            }
+            _ => {}
+        }
+        if self.scenario == "element-abort" {
+            use std::io::{BufRead, Write};
+            let mut stream = std::net::TcpStream::connect(("127.0.0.1", self.port))?;
+            stream.set_read_timeout(Some(Duration::from_millis(50)))?;
+            stream.set_write_timeout(Some(Duration::from_millis(50)))?;
+            let body = serde_json::to_vec(&json!({"configuration":configuration}))?;
+            write!(
+                stream,
+                "POST {} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nExpect: 100-continue\r\n\r\n",
+                self.path,
+                self.port,
+                body.len()
+            )?;
+            let mut reader = std::io::BufReader::new(stream);
+            let mut line = String::new();
+            reader.read_line(&mut line)?;
+            if !line.starts_with("HTTP/1.1 100 Continue") {
+                return Err(format!("body not admitted: {line}").into());
+            }
+            loop {
+                let mut header = String::new();
+                reader.read_line(&mut header)?;
+                if header == "\r\n" {
+                    break;
+                }
+                if header.is_empty() {
+                    return Err("peer closed within interim admission response".into());
+                }
+            }
+            reader.get_mut().write_all(&body)?;
+            reader.get_mut().flush()?;
+            let mut admission = String::new();
+            reader.read_line(&mut admission)?;
+            if !admission.starts_with("HTTP/1.1 202 Accepted") {
+                return Err(format!("job was not admitted before disconnect: {admission}").into());
+            }
+            rustix::net::sockopt::set_socket_linger(reader.get_ref(), Some(Duration::ZERO))?;
+            drop(reader);
+            let (_, page) = self.client.exchange("GET", self.path, None)?;
+            return Ok(json!([
+                page["items"][0]["state"],
+                page["items"][0]["result"]["gain_dbi"]
+            ]));
+        }
+        if self.scenario == "element-list-storage" {
+            let (status, problem) = self.client.exchange("GET", self.path, None)?;
+            return Ok(json!([status, problem["code"]]));
+        }
+        let project_id = self
+            .path
+            .split('/')
+            .nth(3)
+            .ok_or("project route ID missing")?;
+        let admission_path = if self.scenario == "element-canonical" {
+            self.path.replace(project_id, &project_id.to_uppercase())
+        } else {
+            self.path.to_owned()
+        };
+        let (status, admitted) = self.client.exchange(
+            "POST",
+            &admission_path,
+            Some(&json!({"configuration":configuration})),
+        )?;
+        if status != 202 {
+            return Ok(json!([status, admitted["code"]]));
+        }
+        if self.scenario == "element-admission" {
+            return Ok(json!([status, admitted["state"], admitted["progress"]]));
+        }
+        let id = admitted["id"].as_str().ok_or("admitted job ID missing")?;
+        let path = format!("{}/{id}", self.path);
+        let (_, job) = self.client.exchange("GET", &path, None)?;
+        if self.scenario == "element-range" {
+            return Ok(json!([
+                job["state"],
+                job["error"]["code"],
+                job.get("result").is_none()
+            ]));
+        }
+        let (status, result) = self
+            .client
+            .exchange("GET", &format!("{path}/result"), None)?;
+        if self.scenario == "element-failed-result" {
+            return Ok(json!([status, result["code"]]));
+        }
+        if matches!(
+            self.scenario,
+            "element-result" | "element-canonical" | "element-pending"
+        ) {
+            return Ok(result["observation"].clone());
+        }
+        if self.scenario == "element-equivalence" {
+            use sls_core::{Element, Parameters, Response};
+            return Ok(
+                json!({"observed":result["observation"]["gain_dbi"],"expected":Element::new(122.5,32.5,Parameters::new(65.0,65.0,8.0,30.0,30.0)).gain_dbi()?}),
+            );
+        }
+        if self.scenario == "element-parameters" {
+            return Ok(job["configuration"]["element_parameters"].clone());
+        }
+        if self.scenario == "element-isolation" {
+            let other = tempfile::tempdir()?;
+            let (_, project) = self.client.exchange(
+                "POST",
+                "/v1/projects",
+                Some(&json!({"root":other.path()})),
+            )?;
+            let other_id = project["id"].as_str().ok_or("other project ID missing")?;
+            let (status, problem) =
+                self.client
+                    .exchange("GET", &format!("/v1/projects/{other_id}/jobs/{id}"), None)?;
+            return Ok(json!([status, problem["code"]]));
+        }
+        if self.scenario == "element-reproduce" {
+            let (_, repeat) = self.client.exchange(
+                "POST",
+                self.path,
+                Some(&json!({"configuration":job["configuration"]})),
+            )?;
+            let repeat_id = repeat["id"].as_str().ok_or("repeat job ID missing")?;
+            let (_, repeated) =
+                self.client
+                    .exchange("GET", &format!("{}/{repeat_id}", self.path), None)?;
+            return Ok(
+                json!({"configuration":job["configuration"] == repeated["configuration"],
+                "provenance":job["provenance"] == repeated["provenance"],"result":job["result"] == repeated["result"]}),
+            );
+        }
+        if self.scenario == "element-snapshot" {
+            return Ok(job["configuration"].clone());
+        }
+        if self.scenario == "element-filter" {
+            return Ok(self
+                .client
+                .exchange("GET", &format!("{}?state=failed", self.path), None)?
+                .1);
+        }
+        if self.scenario == "element-pages" {
+            self.client.exchange(
+                "POST",
+                self.path,
+                Some(&json!({"configuration":configuration})),
+            )?;
+            let (_, first) =
+                self.client
+                    .exchange("GET", &format!("{}?limit=1", self.path), None)?;
+            let cursor = first["next_cursor"].as_str().ok_or("page cursor missing")?;
+            let (_, second) = self.client.exchange(
+                "GET",
+                &format!("{}?limit=1&cursor={cursor}", self.path),
+                None,
+            )?;
+            return Ok(
+                json!({"first":first["items"].as_array().map(Vec::len),"second":second["items"].as_array().map(Vec::len),"distinct":first["items"][0]["id"] != second["items"][0]["id"],"end":second["next_cursor"].is_null()}),
+            );
+        }
+        Err("unknown element scenario".into())
     }
 }

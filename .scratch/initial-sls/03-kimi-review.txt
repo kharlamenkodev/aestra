@@ -1,0 +1,34 @@
+Both passes are complete. I performed the review directly (single-context execution of both axes; independent parallel Kimi sub-reviewers were not available in this session, so per the skill's fallback I ran both passes myself — stated as a limitation). All 28 files in the diff plus 4 untracked files were read in full; the science was verified independently below.
+
+---
+
+## Standards
+
+**No hard violations found** against docs/standards/elegant-objects.md and docs/standards/angry-tests.md in the changed code.
+
+Verified compliant: constructors only bind (`Element::new` `crates/sls-core/src/lib.rs:17`, `Parameters::new:36`, `Jobs::new` `crates/sls-server/src/jobs.rs:55`, `Submission::new` `crates/sls-cli/src/submission.rs:13`); all validation/evaluation/IO happens in contracted behavior (`gain_dbi` lib.rs:67, `submit`/`complete` jobs.rs:60/151, `execute` submission.rs:28); every new object has <5 public behavior methods (`JobRecords` 4, `Response` 1, `JsonInput`/`JobListing`/`ProblemReply`/`SendReply` 1 each); private immutable state; no utilities, getters, singletons, downcasts, sentinels, or swallowed causes (typed `AdmissionError` preserves serde/unsupported/storage causes to the HTTP boundary, jobs.rs:188-201); wire records are `deny_unknown_fields` boundary types only; RAII cleanup (`Publication` Drop service.rs:99, fixture Drops). New test bodies are ≤7 nonblank lines, one assertion, verb-led names, expected/observed diagnostics (`crates/sls-core/tests/element.rs:32-54`); fixtures own temp dirs/ephemeral ports with `recv_timeout` bounds everywhere.
+
+**Optional observations** (judgement calls, not violations):
+1. **Duplicated query parsing** — `EmptyJobs::reply` (service.rs:236-253) validates the job-list query, then `JobPage::reply` (service.rs:536-564) parses the same query again. Extract one parameter object. Duplicated Code smell.
+2. **Fixture computes a reference via production core** — `crates/sls-server/tests/support/mod.rs:576-580` computes `expected` gain by calling `sls_core::Element::gain_dbi`. Defensible as a cross-boundary consistency check (the IUT here is the HTTP layer), and the same 2 dBi value is independently pinned in `element-result`; a literal would remove any doubt. Angry Tests "fixture must not compute an expected scientific answer by calling the implementation under test" (angry-tests.md:49) — judgement-level.
+3. **Big scenario switch in fixtures** — `ElementCase::observe` (support/mod.rs:469-641) is a 15-arm match; grows the pre-existing `ApiCase` pattern. Repeated Switches smell; split per-scenario fixture objects when the next ticket adds arms.
+4. **`complete()` panics on structurally corrupt records** — `job["progress"]["completed_points"] = json!(1)` (jobs.rs:173) would panic on a hand-damaged file; unreachable for self-written boot-local records, but an error path would be safer than a service panic.
+
+Counts: 0 hard, 4 optional. Worst severity: none (optional only).
+
+## Spec
+
+**No missing, partial, or unrequested requirements found** against `.scratch/initial-sls/issues/03-…md` and spec.md milestone-1 scope.
+
+Verified: standalone dependency-free core (sls-core uses only std, lib.rs:1-91); real `sls run --config` TOML path, wait-by-default, `--detach` prints the admitted 202 UUID (submission.rs:46-53); versioned HTTP equivalence with frozen resolved snapshot/model/provenance (`submit` jobs.rs:80-113; reproduce/snapshot/post-edit tests http.rs:391-420, e2e 508-511); running 0/1 → succeeded 1/1+finished_at / failed+structured `invalid_element_input`, no fabricated gain (jobs.rs:171-181); serial completion after admission delivery, before next request, disconnect-immune (service.rs:72-78); structured 422/404/409/500 errors; TUI inspects gain/angles and named failures without submitting/editing (monitor.rs:110-146); pagination/filter/foreign-job/result-failure coverage (http.rs:479-575); ticket-02 regressions all retained (abort/reuse/concurrent/shutdown/pending/artifacts tests pass unchanged); queues/cancel/durability/arrays/sweeps correctly deferred with false feature flags; OpenAPI YAML, runtime JSON, and server-api.md agree (checked routes, response codes, schemas; both artifacts carry `tr38901-19.1.0-v1`).
+
+**Scientific pass** — verified independently: I re-derived all 13 contract fixtures from the equation `G = Gmax − min(min(12((θ−90)/θ₃dB)²,SLA_v) + min(12(φ/φ₃dB)²,A_max), A_max)`; all match to <1e-12 dB (pole −2536/169 = −15.005917159763314 confirmed exactly). The equation structure, 65° beamwidths, 30 dB caps, 8 dBi peak match TR 38.901 Table 7.3-1 as published in Sionna v1.2.1's source of that table (antenna.py `_radiation_pattern_38901`, inspected only — Sionna not executed, consistent with the honest contract claim). ETSI's directory confirms the pinned `19.01.00_60` (2025-10) exists; the v1.2.1 tag commit matches the report's claimed SHA via GitHub API. Bounded envelope rejects NaN/±∞/zero beamwidth/negative caps; equation cannot overflow within it.
+
+**Optional observations:**
+1. OpenAPI `Job.additionalProperties: true` (openapi.yaml, implemented-openapi.json) is inconsistent with the `false` everywhere else and weakens the record contract.
+2. TOML `nan` becomes JSON `null` via serde, so the CLI NaN case is rejected as 422 configuration, not as an `invalid_element_input` numerical failure; still fails clearly without fabrication, but the test name oversells the path.
+3. Listing order ties if two jobs share a timestamp are resolved by readdir order; harmless today (serial admission).
+
+**Verification limits:** the official TR 38.901 PDF text could not be fetched (tool rejects PDF), so clause wording was verified via ETSI's version listing plus the Sionna public source, not the primary document itself; read-only review did not rerun `mise run ci` — the raw log shows 192/192 tests, 0 skips, consistent with the report. No independent parallel sub-reviewers were available; both passes were performed by me in this session.
+
+Counts: 0 mandatory, 3 optional. Worst severity: none (optional only).

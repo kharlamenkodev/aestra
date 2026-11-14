@@ -1,4 +1,5 @@
 use crate::discovery::{RuntimeDirectory, RuntimeStorage};
+use crate::jobs::{AdmissionError, JobRecords, Jobs};
 use crate::{Directory, Failure, LocalRecord, ProjectDirectory, Publish, ServiceRecord};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -63,7 +64,16 @@ impl Service for HttpService<'_> {
             let mut request = listener.recv()?;
             let reply = routes.reply(&mut request);
             let shutdown = reply.shutdown;
-            match reply.send(request)? {
+            let admitted = if reply.status == 202 && reply.body["state"] == "running" {
+                reply.body["id"].as_str().map(str::to_owned)
+            } else {
+                None
+            };
+            let delivery = reply.send(request);
+            if let Some(id) = admitted {
+                Jobs::new(&projects.join("jobs")).complete(&id)?;
+            }
+            match delivery? {
                 Delivery::Accepted => {}
                 Delivery::PeerClosed(error) => eprintln!("HTTP response peer closed: {error}"),
             }
@@ -119,6 +129,9 @@ impl ProjectStore for Projects<'_> {
                 .extension()
                 .is_some_and(|extension| extension == "pending")
             {
+                continue;
+            }
+            if !entry.file_type()?.is_file() {
                 continue;
             }
             let value: Value = serde_json::from_reader(File::open(entry.path())?)?;
@@ -231,14 +244,7 @@ impl JobListing for EmptyJobs<'_> {
                 "state" => {
                     ["queued", "running", "succeeded", "failed", "cancelled"].contains(&value)
                 }
-                "cursor" => {
-                    return Problem::new(
-                        400,
-                        "invalid_cursor",
-                        "No cursor exists for the empty collection",
-                    )
-                    .reply();
-                }
+                "cursor" => !value.is_empty(),
                 _ => false,
             };
             if !valid {
@@ -283,8 +289,8 @@ impl Routing for Routes<'_> {
                 200,
                 json!({"server_id":self.record.server_id,
                 "server_version":env!("CARGO_PKG_VERSION"),"api_major":1,"state":"ready",
-                "features":{"job_submission":false,"cancellation":false,"durable_jobs":false,"exports":false},
-                "supported_workloads":[],"model_revisions":[]}),
+                "features":{"job_submission":true,"cancellation":false,"durable_jobs":false,"exports":false},
+                "supported_workloads":[{"kind":"antenna.element.evaluate","schema_versions":[1]}],"model_revisions":[{"model_id":"3gpp-element","revision":"tr38901-19.1.0-v1"}]}),
                 false,
             ),
             ("GET", "/v1/openapi.json") => match serde_json::from_str(include_str!(
@@ -343,6 +349,14 @@ impl Routing for Routes<'_> {
                                 .reply();
                         }
                     };
+                    let Some(project_id) = project["id"].as_str() else {
+                        return Problem::new(
+                            500,
+                            "project_storage_error",
+                            "Project record has no ID",
+                        )
+                        .reply();
+                    };
                     if method == "GET" && parts.len() == 4 {
                         return Reply::new(200, project, false);
                     }
@@ -350,7 +364,57 @@ impl Routing for Routes<'_> {
                         && parts.last().is_some_and(|part| !part.is_empty())
                     {
                         if method == "GET" && parts.len() == 5 {
-                            return EmptyJobs::new(query).reply();
+                            let validation = EmptyJobs::new(query).reply();
+                            if validation.status != 200 {
+                                return validation;
+                            }
+                            return match Jobs::new(&self.projects.join("jobs")).all(project_id) {
+                                Ok(items) => JobPage::new(items, query).reply(),
+                                Err(error) => {
+                                    Problem::new(500, "job_storage_error", &error.to_string())
+                                        .reply()
+                                }
+                            };
+                        }
+                        let directory = self.projects.join("jobs");
+                        let jobs = Jobs::new(&directory);
+                        if method == "POST" && parts.len() == 5 {
+                            return match jobs.submit(
+                                project_id,
+                                self.record.server_id,
+                                body.unwrap_or(Value::Null),
+                            ) {
+                                Ok(job) => Reply::new(202, job, false),
+                                Err(AdmissionError::Storage(error)) => {
+                                    Problem::new(500, "job_storage_error", &error.to_string())
+                                        .reply()
+                                }
+                                Err(error) => {
+                                    Problem::new(422, "invalid_configuration", &error.to_string())
+                                        .reply()
+                                }
+                            };
+                        }
+                        if method == "GET"
+                            && (parts.len() == 6 || (parts.len() == 7 && parts[6] == "result"))
+                        {
+                            return match jobs.job(project_id, parts[5]) {
+                                Ok(job) if parts.len() == 6 => Reply::new(200, job, false),
+                                Ok(job) if job["state"] == "succeeded" => Reply::new(
+                                    200,
+                                    json!({"job_id":job["id"],"configuration":job["configuration"],"provenance":job["provenance"],"observation":job["result"]}),
+                                    false,
+                                ),
+                                Ok(_) => Problem::new(
+                                    409,
+                                    "result_not_available",
+                                    "Job has no successful result",
+                                )
+                                .reply(),
+                                Err(error) => {
+                                    Problem::new(404, "job_not_found", &error.to_string()).reply()
+                                }
+                            };
                         }
                         return Problem::new(
                             501,
@@ -455,5 +519,61 @@ impl SendReply for Reply {
             }
             Err(error) => Err(error.into()),
         }
+    }
+}
+
+struct JobPage<'a> {
+    items: Vec<Value>,
+    query: &'a str,
+}
+impl<'a> JobPage<'a> {
+    fn new(items: Vec<Value>, query: &'a str) -> Self {
+        Self { items, query }
+    }
+}
+impl JobListing for JobPage<'_> {
+    fn reply(&self) -> Reply {
+        let parameters: Vec<_> = self
+            .query
+            .split('&')
+            .filter_map(|item| item.split_once('='))
+            .collect();
+        let limit = parameters
+            .iter()
+            .find(|(key, _)| *key == "limit")
+            .and_then(|(_, value)| value.parse::<usize>().ok())
+            .unwrap_or(100);
+        let cursor = parameters
+            .iter()
+            .find(|(key, _)| *key == "cursor")
+            .map(|(_, value)| *value);
+        let start = match cursor {
+            Some(cursor) => match self.items.iter().position(|job| job["id"] == cursor) {
+                Some(index) => index + 1,
+                None => {
+                    return Problem::new(400, "invalid_cursor", "Unknown project job cursor")
+                        .reply();
+                }
+            },
+            None => 0,
+        };
+        let states: Vec<_> = parameters
+            .iter()
+            .filter(|(key, _)| *key == "state")
+            .map(|(_, value)| *value)
+            .collect();
+        let matching: Vec<_> = self
+            .items
+            .iter()
+            .skip(start)
+            .filter(|job| states.is_empty() || states.iter().any(|state| job["state"] == *state))
+            .collect();
+        let items: Vec<_> = matching.iter().take(limit).copied().collect();
+        let next = if matching.len() > limit {
+            items.last().map(|job| job["id"].clone())
+        } else {
+            None
+        };
+        Reply::new(200, json!({"items":items,"next_cursor":next}), false)
     }
 }

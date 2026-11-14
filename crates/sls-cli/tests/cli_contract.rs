@@ -16,14 +16,14 @@ fn classifies_help_as_a_successful_information_request() {
 }
 
 #[test]
-fn explains_the_monitor_and_unavailable_submission_in_help() {
+fn explains_the_monitor_and_supported_submission_in_help() {
     assert_eq!(
         CommandLine::new(["sls", "--help"])
             .action()
             .expect_err("help stops parsing")
             .to_string(),
         include_str!("fixtures/long-help.txt"),
-        "long help must describe the available monitor and unavailable numerical submission",
+        "long help must describe the available monitor and scalar numerical submission",
     );
 }
 

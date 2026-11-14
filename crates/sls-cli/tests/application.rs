@@ -34,12 +34,23 @@ impl Observation for RejectedOperation<'_> {
         )?;
         let scenario = self.scenario.to_owned();
         let thread = std::thread::spawn(move || -> Result<(), Failure> {
-            for request in serving
-                .incoming_requests()
-                .take(if scenario == "jobs" { 3 } else { 2 })
-            {
+            for request in serving.incoming_requests() {
                 let (status, body) = if request.url() == "/v1/health" {
                     (200, json!({"status":"ready","server_id":id}))
+                } else if scenario.starts_with("run-") {
+                    match (scenario.as_str(), request.url()) {
+                        ("run-project", _) => (422, json!({"code":"invalid_project_root"})),
+                        (_, "/v1/projects") => (200, json!({"id":id,"root":"/"})),
+                        (_, path) if path.ends_with("/jobs") => {
+                            (202, json!({"id":id,"state":"running"}))
+                        }
+                        ("run-status", _) => (404, json!({"code":"job_not_found"})),
+                        ("run-state", _) => (200, json!({"id":id,"state":"unknown"})),
+                        (_, path) if path.ends_with("/result") => {
+                            (409, json!({"code":"result_not_available"}))
+                        }
+                        _ => (200, json!({"id":id,"state":"succeeded"})),
+                    }
                 } else if scenario == "project" {
                     (422, json!({"code":"invalid_project_root"}))
                 } else if scenario == "id" {
@@ -59,12 +70,24 @@ impl Observation for RejectedOperation<'_> {
             Ok(())
         });
         let _server = OwnedHttp::new(listener, thread);
-        let action = CommandLine::new(if self.scenario == "shutdown" {
-            vec!["sls", "server", "shutdown"]
+        let config = runtime.path().join("sls.toml");
+        std::fs::write(
+            &config,
+            "schema_version = 1\nkind = \"antenna.element.evaluate\"\n[model]\nid = \"3gpp-element\"\n[direction]\nzenith_deg = 90\nazimuth_deg = 0\n",
+        )?;
+        let action = if self.scenario.starts_with("run-") {
+            sls_cli::Action::Run {
+                config,
+                detach: false,
+            }
         } else {
-            vec!["sls"]
-        })
-        .action()?;
+            CommandLine::new(if self.scenario == "shutdown" {
+                vec!["sls", "server", "shutdown"]
+            } else {
+                vec!["sls"]
+            })
+            .action()?
+        };
         let result = Application::new(
             action,
             runtime.path().to_owned(),
@@ -144,4 +167,44 @@ impl Drop for OwnedHttp {
             let _ = thread.join();
         }
     }
+}
+
+#[test]
+fn reports_submission_project_rejection() {
+    assert!(
+        RejectedOperation::new("run-project")
+            .fails()
+            .expect("observe public submission failure"),
+        "expected project failure, observed successful execution"
+    );
+}
+
+#[test]
+fn reports_job_inspection_rejection() {
+    assert!(
+        RejectedOperation::new("run-status")
+            .fails()
+            .expect("observe public submission failure"),
+        "expected status failure, observed successful execution"
+    );
+}
+
+#[test]
+fn reports_unknown_job_states() {
+    assert!(
+        RejectedOperation::new("run-state")
+            .fails()
+            .expect("observe public submission failure"),
+        "expected state failure, observed successful execution"
+    );
+}
+
+#[test]
+fn reports_result_retrieval_rejection() {
+    assert!(
+        RejectedOperation::new("run-result")
+            .fails()
+            .expect("observe public submission failure"),
+        "expected result failure, observed successful execution"
+    );
 }

@@ -1,6 +1,7 @@
 //! Loopback service, discovery and HTTP client boundary; independent of the numerical engine.
 
 mod discovery;
+mod jobs;
 mod project;
 mod record;
 mod service;

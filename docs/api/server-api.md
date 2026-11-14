@@ -1,9 +1,9 @@
 # SLS local server API v1
 
-Status: ticket 02 implementation. The [OpenAPI contract](openapi.yaml) and the identical
+Status: ticket 03 implementation, independently reviewed and accepted. The [OpenAPI contract](openapi.yaml) and the identical
 [runtime JSON artifact](implemented-openapi.json) describe this build. The
 [future API proposal](future-server-api.md) and [future schemas](future-openapi.yaml) retain deferred
-job, cancellation, persistence and result design; they are not implemented routes or scientific approval.
+sweep, cancellation, persistence and export design; they are not implemented routes or scientific approval.
 
 ## Implemented operations
 
@@ -14,7 +14,7 @@ job, cancellation, persistence and result design; they are not implemented route
 | GET    | `/v1/openapi.json`               | This build's OpenAPI 3.1 document as JSON                                          |
 | POST   | `/v1/projects`                   | `{root: "/absolute/existing/directory"}`; 201 on first registration, 200 on reopen |
 | GET    | `/v1/projects/{project_id}`      | Project UUID, canonical root, UTC RFC 3339 created_at                              |
-| GET    | `/v1/projects/{project_id}/jobs` | 200 `{items: [], next_cursor: null}`                                               |
+| GET    | `/v1/projects/{project_id}/jobs` | 200 creation-ordered job page with optional continuation cursor                    |
 | POST   | `/v1/server/shutdown`            | Requires `{}`; 202 `{server_id: UUID, state: "draining"}`, then listener closes    |
 
 Projects are registered independently of the server working directory. Canonical aliases share an ID;
@@ -26,19 +26,63 @@ not a cross-restart durability claim. Identity lasts for one server boot; cross-
 persistence belong to ticket 11. This build writes no project configuration and creates no fake jobs.
 Project read/list through an unknown identity returns 404 `project_not_found`.
 
-All feature flags (`job_submission`, `cancellation`, `durable_jobs`, `exports`) are false.
-`supported_workloads` and `model_revisions` are empty arrays. Job submission and job-specific
-read/cancel/result/manifest/export paths under a known project return 501 `feature_not_available`.
-Only canonical paths with the documented methods and UUID job identifiers have these deferred
-operations. Trailing slashes, unknown subpaths and unsupported methods return 404 `route_not_found`,
-even when their project ID is unknown. Shared Host and POST media/body checks run before
-route dispatch; these route errors assume those transport checks pass. These unavailable paths never return fabricated
-numerical data. Configuration/physics, cancellation precedence, recovery and export policies in the
-future proposal are not adopted by this tracer bullet.
+`job_submission` is true. Cancellation, durable jobs and exports remain false.
+Supported workload: `antenna.element.evaluate`, schema 1; model: `3gpp-element`, revision
+`tr38901-19.1.0-v1`. [The scientific contract](../science/element-contract.md) pins the baseline,
+local conventions, defaults, configurable envelope, independent constants and numerical tolerance.
 
-The empty list accepts `limit` in 1–1000 (default 100) and repeated valid `state` filters (`queued`,
-`running`, `succeeded`, `failed`, `cancelled`). Invalid parameters return 400 `invalid_query`.
-No cursors are issued; a supplied cursor returns 400 `invalid_cursor`.
+`POST /v1/projects/{project_id}/jobs` accepts `{configuration: ...}` and returns 202 with a
+running job, UUID, progress 0/1 and a fully resolved immutable configuration/provenance snapshot.
+`GET /v1/projects/{project_id}/jobs/{job_id}` retrieves the job; append `/result` for its
+successful result (gain_dbi, zenith_deg, azimuth_deg, plus resolved configuration and provenance).
+Successful jobs have state succeeded, progress 1/1 and finished_at. Failed numerical jobs have
+state failed, finished_at and `{code: "invalid_element_input", message: ...}` with the invalid
+field/value/range; no gain is fabricated. Range validation happens during execution, so finite
+out-of-range observations are admitted and then fail. Malformed shapes, unknown fields, unsupported
+schema/workload/model/revision return 422 invalid_configuration before admission. Storage publication
+failure returns 500 job_storage_error. Missing jobs return 404 job_not_found; an unsuccessful
+job's result returns 409 result_not_available. Cancel/manifest/export remain 501 feature_not_available.
+These are implemented routes; the separately linked future proposal is not adopted wholesale.
+
+One scalar evaluates serially in the service after publishing/delivering admission, before the next
+request. It completes even when delivery finds a disconnected client. POST observes running;
+subsequent requests observe completion. No artificial workload delays or general scheduler exist.
+Input/model provenance remains unchanged when terminal state/result is atomically published.
+Records live inside the private boot directory and disappear with that boot; no `.sls` persistence,
+restart recovery, configuration digest, idempotency, queue, cancellation or export is promised here.
+An OS/storage failure that prevents recording completion terminates the service with its cause;
+there is no fabricated successful terminal record or claim of durable recovery.
+
+Listing accepts limit 1–1000 (default 100), repeated valid state filters and a previous page's
+next_cursor. It returns creation-ordered project jobs, next_cursor null on the final page;
+unknown cursors return 400 invalid_cursor. Invalid parameters return 400 invalid_query.
+Only the first page is shown in the monitor, with the existing explicit continuation notice.
+
+### TOML submission
+
+Run `sls run --config sls.toml` in the selected project. It discovers/starts the same service,
+submits through the public API, waits by default and prints the JSON result. `--detach` prints only
+the admitted UUID, without waiting. A failed job or rejected submission exits nonzero with its error.
+Client wait is bounded to ten seconds; reaching that deadline retains admitted server work.
+
+```toml
+schema_version = 1
+kind = "antenna.element.evaluate"
+
+[model]
+id = "3gpp-element"
+# Optional revision defaults to the pinned revision and is frozen in the record.
+
+[direction]
+zenith_deg = 122.5
+azimuth_deg = 32.5
+```
+
+This returns 2 dBi. Omitting element_parameters (or passing JSON null) resolves all five defaults.
+A null model revision also selects the pinned default. If supplied, that table
+must contain all five names documented by OpenAPI; unknown fields are rejected. The monitor only
+reads jobs/results: it displays gain and local angles with units and displays structured failures.
+Editing the TOML file later does not change the admitted snapshot.
 
 Mutations require `application/json` (optional media-type parameters allowed) and a Content-Length
 of at most 65536 bytes. Unknown project-request fields and nonempty shutdown actions return 400.
@@ -103,7 +147,7 @@ first-party probe deadlines do not imply forced takeover of a slow service.
 
 ## Monitor and shutdown
 
-The minimal monitor renders the selected root, project ID and an initially empty ID/state/progress
+The monitor renders the selected root, project ID and an ID/state/progress
 table. Rows are rendered from the received `items`, validating UUID identities, known state values,
 progress counts and the page envelope. `No jobs` is rendered only for an empty array; malformed pages
 fail visibly. A non-null `next_cursor` is displayed as a first-page limitation, not silently ignored.
@@ -114,7 +158,7 @@ HTTP clients. A service failure is reported rather than shown as a successful re
 
 Closing a monitor leaves the service alive. `sls server shutdown` discovers an existing server without
 starting one, then calls the public shutdown route. A missing/stale service returns a nonzero failure.
-There are no jobs in this build, so the proposed idle-only shutdown is always idle. Handling is
+Scalar work completes before the next request; queued/busy shutdown policies remain deferred. Handling is
 serialized; after accepting shutdown the service serves no further mutations, releases resources and
 exits. Future busy/admission and durable-flush semantics require their job/persistence tickets.
 

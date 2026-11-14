@@ -1,10 +1,15 @@
 # Initial SLS tickets
 
-Status: approved and published locally. Ticket 01 is in the baseline. Ticket 02 is completed:
-all acceptance criteria are verified, the complete 18-stage local pipeline passes (131 tests), and
-independent Kimi re-review accepted the corrections with no hard violations or acceptance blockers.
-Parent integration is pending. Tickets 03–16 have not started in this worktree. Blocking edges still
-determine which tickets may start.
+Status: approved and published locally. Tickets 01–02 are in the baseline; the coordinator
+confirmed ticket 02 at `bf45ba92954d7c305a8ef71a662bf9c4dec718f5` was independently accepted,
+integrated into main and verified by complete local CI before ticket 03 started.
+Ticket 03 is completed and independently accepted in its separate worktree; parent integration is pending.
+Its [implementation report](03-implementation-report.md) records local acceptance evidence and limits.
+Kimi performed two direct passes in one context, finding no mandatory violations; the report retains
+all seven optional observations as unfixed and records the verification limits. The coordinator
+authorized the feature commit. Tickets 04–16 have not started in this worktree. Integration, verification
+on main and the next ticket remain the parent's responsibility. Blocking edges still determine which
+tickets may start.
 
 The user approved this breakdown and selected local Markdown tracking. Each ticket is published as
 an individual issue with acceptance criteria and blocking edges. Implementation tickets explicitly
