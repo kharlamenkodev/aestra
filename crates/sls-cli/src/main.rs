@@ -1,11 +1,12 @@
 //! SLS executable entry point.
 
-use clap::{CommandFactory, Parser};
-use sls_cli::Cli;
+use std::io::Write;
+
+use sls_cli::{CommandLine, Response};
 
 fn main() -> std::io::Result<()> {
-    let _ = Cli::parse();
-    Cli::command().print_long_help()?;
-    println!();
-    Ok(())
+    match CommandLine::new(std::env::args_os().collect::<Vec<_>>()).text() {
+        Ok(text) => std::io::stdout().write_all(text.as_bytes()),
+        Err(error) => error.exit(),
+    }
 }

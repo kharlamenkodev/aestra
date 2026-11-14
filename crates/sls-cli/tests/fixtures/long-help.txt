@@ -1,0 +1,12 @@
+5G NR system-level simulator.
+
+Development scaffold: simulation commands and the TUI are not implemented yet.
+
+Usage: sls
+
+Options:
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version

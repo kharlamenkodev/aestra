@@ -1,22 +1,40 @@
-//! Integration tests exercise the public command-line parser interface.
+//! Integration tests exercise the public command-line response contract.
 
-use clap::{Parser, error::ErrorKind};
-use sls_cli::Cli;
+use clap::error::ErrorKind;
+use sls_cli::{CommandLine, Response};
 
 #[test]
-fn help_is_a_successful_information_request() {
-    let error = Cli::try_parse_from(["sls", "--help"]).expect_err("help stops argument parsing");
-    assert_eq!(error.kind(), ErrorKind::DisplayHelp);
-    assert!(
-        error
-            .to_string()
-            .contains("simulation commands and the TUI are not implemented")
+fn classifies_help_as_a_successful_information_request() {
+    assert_eq!(
+        CommandLine::new(["sls", "--help"])
+            .text()
+            .expect_err("help stops parsing")
+            .kind(),
+        ErrorKind::DisplayHelp,
+        "help must remain an information request rather than an argument failure",
     );
 }
 
 #[test]
-fn unknown_options_are_rejected() {
-    let error = Cli::try_parse_from(["sls", "--unknown-option"])
-        .expect_err("unknown options must not be silently accepted");
-    assert_eq!(error.kind(), ErrorKind::UnknownArgument);
+fn explains_unimplemented_commands_in_help() {
+    assert_eq!(
+        CommandLine::new(["sls", "--help"])
+            .text()
+            .expect_err("help stops parsing")
+            .to_string(),
+        include_str!("fixtures/long-help.txt"),
+        "long help must disclose the unimplemented simulation commands and TUI",
+    );
+}
+
+#[test]
+fn rejects_unknown_options() {
+    assert_eq!(
+        CommandLine::new(["sls", "--unknown-option"])
+            .text()
+            .expect_err("reject unknown options")
+            .kind(),
+        ErrorKind::UnknownArgument,
+        "unknown options must not be silently accepted",
+    );
 }

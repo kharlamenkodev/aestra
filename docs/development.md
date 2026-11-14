@@ -93,8 +93,8 @@ See [the smoke-test contract](smoke-tests.md) for current checks and future serv
 
 The scaffold proves three paths with genuine CLI behavior:
 
-- Unit: clap command-definition consistency.
-- Integration: the public parser's help and unknown-option contract.
+- Unit: authored public CLI response behavior, including default help and argument-error categories.
+- Integration: the public CLI response's explicit help and unknown-option contract.
 - End to end: the compiled executable runs in a temporary directory, reports its version, and returns
   a failure for unsupported options. These are executable smoke tests; no server/TUI E2E coverage is
   claimed before those features exist.
@@ -102,6 +102,10 @@ The scaffold proves three paths with genuine CLI behavior:
 Nextest runs normal Rust tests. Documentation tests run separately with Cargo because nextest does not
 run doctests. Nextest retries are disabled so flaky behavior remains visible; the CI profile writes
 JUnit output. Tests must use temporary project directories rather than touching real user projects.
+
+The project tests behavior through public core evaluation contracts, the public HTTP server API,
+and a small suite of actual process/TUI workflows. HTTP/OpenAPI documentation
+remains future design work; this scaffold implements no HTTP server API.
 
 As features arrive, exercise scientific behavior at the core engine's public evaluation interface,
 service behavior through the public HTTP API, and a small number of real CLI/server/TUI workflows at
