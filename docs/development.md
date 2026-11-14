@@ -11,7 +11,8 @@ the same tools and commands without introducing a container build before we need
 
 A devcontainer can be added later when native libraries, OS packages, or editor onboarding justify
 it; it should call the same mise tasks. We currently validate Linux locally and define Linux/macOS
-test jobs in CI. Windows support has not been verified.
+test jobs in CI. Windows support has not been verified. Linux process smoke fixtures use PID file descriptors
+(kernel 5.3 or newer) to bind forced cleanup to the spawned server and avoid PID-reuse races.
 
 ## First checkout
 
@@ -91,21 +92,22 @@ See [the smoke-test contract](smoke-tests.md) for current checks and future serv
 
 ## Testing boundaries
 
-The scaffold proves three paths with genuine CLI behavior:
+Ticket 02 exercises these boundaries:
 
-- Unit: authored public CLI response behavior, including default help and argument-error categories.
-- Integration: the public CLI response's explicit help and unknown-option contract.
-- End to end: the compiled executable runs in a temporary directory, reports its version, and returns
-  a failure for unsupported options. These are executable smoke tests; no server/TUI E2E coverage is
-  claimed before those features exist.
+- Unit: CLI selection, canonical directory resolution, discovery parsing/staleness and runtime paths.
+- Integration: public HTTP health/project/empty-job/OpenAPI/error contracts using owned local servers;
+  application failures through controlled HTTP responses.
+- End to end: actual monitor startup, reuse, concurrent discovery, selected projects, invalid/stale
+  registrations, lifetime conflicts, disconnection, plus help/version/option and infrastructure regressions.
+- Smoke: real monitor and PTY readiness, monitor closure with a live service, explicit owned shutdown,
+  and the retained help/version/unsupported-option/no-project-write regressions.
 
 Nextest runs normal Rust tests. Documentation tests run separately with Cargo because nextest does not
 run doctests. Nextest retries are disabled so flaky behavior remains visible; the CI profile writes
 JUnit output. Tests must use temporary project directories rather than touching real user projects.
 
 The project tests behavior through public core evaluation contracts, the public HTTP server API,
-and a small suite of actual process/TUI workflows. HTTP/OpenAPI documentation
-remains future design work; this scaffold implements no HTTP server API.
+and a small suite of actual process/TUI workflows. See the [implemented API](api/server-api.md) for current contracts and separately linked future designs.
 
 As features arrive, exercise scientific behavior at the core engine's public evaluation interface,
 service behavior through the public HTTP API, and a small number of real CLI/server/TUI workflows at

@@ -1,12 +1,15 @@
 # Initial SLS tickets
 
-Status: approved and published locally; all 16 tickets are marked ready-for-agent.
-Blocking edges still determine which tickets may start.
+Status: approved and published locally. Ticket 01 is in the baseline. Ticket 02 is completed:
+all acceptance criteria are verified, the complete 18-stage local pipeline passes (131 tests), and
+independent Kimi re-review accepted the corrections with no hard violations or acceptance blockers.
+Parent integration is pending. Tickets 03–16 have not started in this worktree. Blocking edges still
+determine which tickets may start.
 
 The user approved this breakdown and selected local Markdown tracking. Each ticket is published as
 an individual issue with acceptance criteria and blocking edges. Implementation tickets explicitly
 state their unit and integration test requirements. The source specification is unchanged;
-implementation has not started.
+implementation is proceeding ticket by ticket.
 
 The Rust workspace, pinned development tools, contributor rules, Conventional Commits hook, CI
 pipeline, and thresholds already exist. Ticket 01 addresses the remaining pre-policy scaffold/test

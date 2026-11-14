@@ -21,13 +21,23 @@ larger contract. Passing smoke does not prove numerical correctness or complete 
 mise run test:smoke
 ```
 
-Five tests launch the actual Cargo-built executable in independently owned temporary project folders:
+Eight tests launch the actual Cargo-built executable with independently owned runtime and project
+folders:
 
-1. A plain invocation exits successfully for the current help-only scaffold.
-2. An explicit help request exits successfully.
-3. The version request exits successfully and reports this build's version.
-4. An unsupported option exits with the promised argument-error status.
-5. The current help-only invocation leaves an uninitialized project directory untouched.
+1. Plain invocation starts/discovers a ready server and renders the selected project's empty table.
+2. Closing the monitor leaves its server's health endpoint available.
+3. Explicit shutdown succeeds and releases the server lifetime lock.
+4. A real PTY output displays the monitor with terminal redraw behavior.
+5. Explicit help exits successfully.
+6. Version exits successfully and reports this build's version.
+7. Unsupported options retain the argument-error exit status.
+8. Explicit help leaves an uninitialized project directory untouched.
+
+The monitor path is controlled through stdin and bounded output/HTTP readiness events. PTY readiness
+uses an owned OS pseudoterminal. Process groups own monitor processes. On Linux, validated process handles own detached service
+cleanup, with bounded process-exit polling and handle-based termination as a fallback. HTTP cleanup
+is also guarded across readiness failures. Cleanup runs on fixture drop, including unwinding. Every test supplies a private `SLS_RUNTIME_DIR`; none consults
+the user's discovery location. There is no numerical job smoke path until a workload is implemented.
 
 Each test has one final assertion with diagnostics, uses a fixture object whose constructor only binds
 arguments, and stays below twelve nonblank body lines after formatting. The version assertion checks

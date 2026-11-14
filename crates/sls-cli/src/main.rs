@@ -1,12 +1,28 @@
 //! SLS executable entry point.
 
-use std::io::Write;
+use sls_cli::{Application, CommandLine, Execution, Invocation};
+use sls_server::{RuntimeLocation, UserRuntime};
 
-use sls_cli::{CommandLine, Response};
-
-fn main() -> std::io::Result<()> {
-    match CommandLine::new(std::env::args_os().collect::<Vec<_>>()).text() {
-        Ok(text) => std::io::stdout().write_all(text.as_bytes()),
-        Err(error) => error.exit(),
+fn main() {
+    let action = CommandLine::new(std::env::args_os().collect::<Vec<_>>())
+        .action()
+        .unwrap_or_else(|error| error.exit());
+    let result = (|| {
+        let runtime = UserRuntime::new(
+            std::env::var_os("SLS_RUNTIME_DIR").map(Into::into),
+            std::env::var_os("HOME").map(Into::into),
+        )
+        .directory()?;
+        Application::new(
+            action,
+            runtime,
+            std::env::current_exe()?,
+            std::env::current_dir()?,
+        )
+        .execute()
+    })();
+    if let Err(error) = result {
+        eprintln!("sls: {error}");
+        std::process::exit(1);
     }
 }

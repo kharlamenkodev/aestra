@@ -8,3 +8,7 @@ UMa = "UMa"
 PDSCH = "PDSCH"
 gNodeB = "gNodeB"
 Sionna = "Sionna"
+
+[default.extend-identifiers]
+# Opaque BB review reference, not an English word.
+thr_34yrwnyxgi = "thr_34yrwnyxgi"

@@ -3,18 +3,19 @@
 Rust workspace for a one-gNodeB, one-UE downlink simulator. The agreed scope is in the
 [local specification](.scratch/initial-sls/spec.md).
 
-This is development infrastructure only. The executable currently prints help/version information;
-the antenna model, server, job system, and TUI have not been implemented.
+Running `sls` opens a minimal project monitor through an automatically discovered or started shared
+loopback server. Close with `q` plus Enter; use `sls server shutdown` to stop the service explicitly.
+The antenna model and numerical job execution are not implemented.
 
 ## Contributing
 
 Read [the contributing rules](CONTRIBUTING.md) before changing this project. Elegant Objects has
 priority over Angry Tests and conventional Rust style.
 
-## Server API design
+## Server API
 
-Review the [proposed HTTP API](docs/api/server-api.md) and its
-[OpenAPI contract](docs/api/openapi.yaml). The server handlers are not implemented yet.
+See the [implemented HTTP API and lifecycle](docs/api/server-api.md) and its
+[OpenAPI contract](docs/api/openapi.yaml). Deferred job/result proposals are linked separately.
 
 ## Getting started
 
@@ -45,11 +46,11 @@ Ubuntu, the native build prerequisites are provided by `build-essential`, `pkg-c
 
 ## Workspace
 
-| Crate        | Responsibility                                                           |
-| ------------ | ------------------------------------------------------------------------ |
-| `sls-core`   | Numerical engine; currently an empty documented library                  |
-| `sls-server` | Future API, jobs, and persistence; currently an empty documented library |
-| `sls-cli`    | Client executable and argument interface; help/version scaffold only     |
+| Crate        | Responsibility                                                                  |
+| ------------ | ------------------------------------------------------------------------------- |
+| `sls-core`   | Numerical engine; currently an empty documented library                         |
+| `sls-server` | Shared-server lifecycle, discovery, HTTP and boot-local project registration    |
+| `sls-cli`    | Project monitor, server lifecycle commands, help/version and argument interface |
 
 Packages are private and cannot be published accidentally. A project distribution license has not
 yet been selected.

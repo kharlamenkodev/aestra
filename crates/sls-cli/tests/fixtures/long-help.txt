@@ -1,8 +1,12 @@
 5G NR system-level simulator.
 
-Development scaffold: simulation commands and the TUI are not implemented yet.
+Open the current project monitor. Numerical job submission is not implemented yet.
 
-Usage: sls
+Usage: sls [COMMAND]
+
+Commands:
+  server  Control the shared loopback server
+  help    Print this message or the help of the given subcommand(s)
 
 Options:
   -h, --help

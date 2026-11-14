@@ -1,17 +1,46 @@
 //! Black-box launch checks for the currently implemented SLS executable.
 
 mod fixture;
+#[path = "../support/mod.rs"]
+mod support;
+use support::{Observation, Workflow};
 
 use fixture::{Invocation, ProcessObservation};
 
 #[test]
-fn launches_in_a_clean_project() {
+fn opens_a_ready_project_monitor() {
     assert_eq!(
-        Invocation::new(&[])
-            .exit_code()
-            .expect("launch the real executable"),
-        Some(0),
-        "the scaffold must launch successfully from a fresh project directory",
+        Workflow::new("ready")
+            .observe()
+            .expect("open a ready isolated monitor"),
+        serde_json::json!({"ready":true,"empty":true,"root":true}),
+        "a plain invocation must render the selected project after HTTP readiness"
+    );
+}
+
+macro_rules! assert_retained_boot {
+    ($observation:expr) => {{
+        let observation = $observation.expect("close only the monitor and observe its server");
+        assert_eq!(
+            observation["actual"], observation["expected"],
+            "closing the monitor must retain the original server boot identity"
+        );
+    }};
+}
+
+#[test]
+fn keeps_the_shared_server_alive_after_monitor_exit() {
+    assert_retained_boot!(Workflow::new("close").observe());
+}
+
+#[test]
+fn shuts_down_the_owned_server_explicitly() {
+    assert_eq!(
+        Workflow::new("shutdown")
+            .observe()
+            .expect("stop the isolated server"),
+        serde_json::json!(0),
+        "explicit shutdown must succeed and release the service lifetime lock"
     );
 }
 
@@ -49,12 +78,23 @@ fn rejects_an_unsupported_option() {
 }
 
 #[test]
-fn leaves_an_uninitialized_project_untouched() {
+fn leaves_an_uninitialized_project_untouched_when_requesting_help() {
     assert_eq!(
-        Invocation::new(&[])
+        Invocation::new(&["--help"])
             .remaining_entries()
             .expect("inspect the fresh project"),
         0,
-        "the current scaffold must not create project state while displaying help",
+        "explicit help must not create project state",
+    );
+}
+
+#[test]
+fn redraws_the_monitor_on_a_real_terminal() {
+    assert_eq!(
+        Workflow::new("terminal")
+            .observe()
+            .expect("open a controlled PTY"),
+        serde_json::json!(true),
+        "the monitor must redraw in place on terminal output"
     );
 }

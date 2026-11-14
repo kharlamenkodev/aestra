@@ -19,9 +19,15 @@ path = "tests/smoke/main.rs"
 
 [dependencies]
 clap.workspace = true
+sls-server = { path = "../sls-server", version = "0.1.0" }
+serde_json.workspace = true
+serde.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+rustix.workspace = true
+tiny_http.workspace = true
 
 [lints]
 workspace = true

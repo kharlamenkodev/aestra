@@ -1,26 +1,59 @@
 //! Command-line interface for SLS.
 //!
-//! Only help and version information are available in the initial scaffold.
-//! Server discovery, job submission, and the TUI will be added independently.
+//! The default invocation opens a project monitor through the shared loopback service.
+
+mod monitor;
+pub use monitor::{Application, Execution, JobTable, Table};
 
 use std::ffi::OsString;
 
-use clap::{CommandFactory, Parser};
+use clap::{Parser, Subcommand};
 
-/// Initial command-line surface, before simulation commands are introduced.
+/// Command-line transport record.
 #[derive(Debug, Parser)]
 #[command(
     name = "sls",
     version,
     about = "5G NR system-level simulator",
-    long_about = "5G NR system-level simulator.\n\nDevelopment scaffold: simulation commands and the TUI are not implemented yet."
+    long_about = "5G NR system-level simulator.\n\nOpen the current project monitor. Numerical job submission is not implemented yet."
 )]
-pub struct Cli {}
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Commands>,
+}
 
-/// Text response to a CLI invocation, preserving clap's information and error categories.
-pub trait Response {
-    /// Return default scaffold help, or clap's explicit help, version, or argument error.
-    fn text(&self) -> Result<String, clap::Error>;
+#[derive(Debug, Subcommand)]
+enum Commands {
+    /// Control the shared loopback server.
+    Server {
+        #[command(subcommand)]
+        action: ServerAction,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum ServerAction {
+    /// Stop the shared server explicitly.
+    Shutdown,
+    #[command(hide = true)]
+    Serve,
+}
+
+/// Executable operation selected by validated command-line arguments.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Action {
+    /// Open the selected project's monitor.
+    Monitor,
+    /// Run the service in the foreground (internal startup protocol).
+    Serve,
+    /// Shut down an existing service without starting one.
+    Shutdown,
+}
+
+/// Public argument-evaluation contract used by the executable.
+pub trait Invocation {
+    /// Select an executable action or return clap's information/argument error.
+    fn action(&self) -> Result<Action, clap::Error>;
 }
 
 /// An invocation whose supplied arguments are evaluated only when a response is requested.
@@ -35,30 +68,37 @@ impl<I> CommandLine<I> {
     }
 }
 
-impl<I, T> Response for CommandLine<I>
+impl<I, T> Invocation for CommandLine<I>
 where
     I: IntoIterator<Item = T> + Clone,
     T: Into<OsString> + Clone,
 {
-    fn text(&self) -> Result<String, clap::Error> {
-        Cli::try_parse_from(self.arguments.clone())?;
-        Ok(format!("{}\n", Cli::command().render_long_help()))
+    fn action(&self) -> Result<Action, clap::Error> {
+        Ok(match Cli::try_parse_from(self.arguments.clone())?.command {
+            None => Action::Monitor,
+            Some(Commands::Server {
+                action: ServerAction::Serve,
+            }) => Action::Serve,
+            Some(Commands::Server {
+                action: ServerAction::Shutdown,
+            }) => Action::Shutdown,
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{CommandLine, Response};
+    use super::{Action, CommandLine, Invocation};
     use clap::error::ErrorKind;
 
     #[test]
-    fn explains_the_scaffold_on_default_invocation() {
+    fn selects_the_monitor_on_default_invocation() {
         assert_eq!(
             CommandLine::new(["sls"])
-                .text()
-                .expect("render default help"),
-            include_str!("../tests/fixtures/default-help.txt"),
-            "the default response must retain complete long help and its final blank line",
+                .action()
+                .expect("select the monitor"),
+            Action::Monitor,
+            "a plain invocation must select interactive execution rather than help",
         );
     }
 
@@ -66,7 +106,7 @@ mod tests {
     fn classifies_explicit_help_as_information() {
         assert_eq!(
             CommandLine::new(["sls", "--help"])
-                .text()
+                .action()
                 .expect_err("help is an information response")
                 .kind(),
             ErrorKind::DisplayHelp,
@@ -78,11 +118,42 @@ mod tests {
     fn rejects_unsupported_arguments() {
         assert_eq!(
             CommandLine::new(["sls", "--unknown-option"])
-                .text()
+                .action()
                 .expect_err("reject unknown option")
                 .kind(),
             ErrorKind::UnknownArgument,
             "unsupported arguments must retain their public error category",
+        );
+    }
+    #[test]
+    fn selects_explicit_shutdown_without_selecting_startup() {
+        assert_eq!(
+            CommandLine::new(["sls", "server", "shutdown"])
+                .action()
+                .expect("parse shutdown"),
+            Action::Shutdown,
+            "explicit shutdown must dispatch its discover-only lifecycle operation"
+        );
+    }
+    #[test]
+    fn selects_the_foreground_service_for_automatic_startup() {
+        assert_eq!(
+            CommandLine::new(["sls", "server", "serve"])
+                .action()
+                .expect("parse service entry"),
+            Action::Serve,
+            "the startup protocol must select foreground service execution"
+        );
+    }
+    #[test]
+    fn classifies_the_version_request_as_information() {
+        assert_eq!(
+            CommandLine::new(["sls", "--version"])
+                .action()
+                .expect_err("version stops command dispatch")
+                .kind(),
+            ErrorKind::DisplayVersion,
+            "version information must bypass runtime discovery and execution"
         );
     }
 }

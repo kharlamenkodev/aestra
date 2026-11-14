@@ -1,0 +1,750 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "SLS implemented local server API",
+    "version": "0.1.0",
+    "description": "Ticket 02 implemented contract. No numerical workloads, submission, cancellation, durable jobs or exports. Project identity lasts for this server boot. All mutations require application/json with Content-Length no greater than 65536 bytes. All responses include X-Request-Id and Cache-Control: no-store. Only canonical paths and methods are recognized; trailing slashes, unknown subpaths and unsupported methods return 404 route_not_found."
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:{port}",
+      "description": "Port discovered from the local server registration, not a fixed application port.",
+      "variables": {
+        "port": {
+          "default": "3000",
+          "description": "Example only; discovery supplies the actual listener port."
+        }
+      }
+    }
+  ],
+  "tags": [
+    {
+      "name": "Server"
+    },
+    {
+      "name": "Projects"
+    },
+    {
+      "name": "Jobs"
+    },
+    {
+      "name": "Results"
+    }
+  ],
+  "security": [],
+  "paths": {
+    "/v1/health": {
+      "get": {
+        "operationId": "getHealth",
+        "summary": "Check server readiness",
+        "tags": [
+          "Server"
+        ],
+        "responses": {
+          "200": {
+            "description": "Ready to serve supported requests.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/v1/server": {
+      "get": {
+        "operationId": "getServer",
+        "summary": "Read server identity and supported capabilities",
+        "tags": [
+          "Server"
+        ],
+        "responses": {
+          "200": {
+            "description": "Current boot identity, implementation capabilities, and approved model revisions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Server"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "description": "All feature flags false; supported_workloads and model_revisions are empty arrays."
+      }
+    },
+    "/v1/openapi.json": {
+      "get": {
+        "operationId": "getOpenApi",
+        "summary": "Read this version of the API contract",
+        "tags": [
+          "Server"
+        ],
+        "responses": {
+          "200": {
+            "description": "OpenAPI 3.1 document for the running build.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/v1/projects": {
+      "post": {
+        "operationId": "openProject",
+        "summary": "Register or reopen an existing project directory",
+        "tags": [
+          "Projects"
+        ],
+        "responses": {
+          "201": {
+            "description": "Project registered.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Existing canonical project reopened.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenProjectRequest"
+              }
+            }
+          }
+        },
+        "description": "Canonical existing absolute root; identity is stable within a boot. 201 on first registration, 200 when reopening. No project configuration or .sls data is written by this build."
+      }
+    },
+    "/v1/projects/{project_id}": {
+      "get": {
+        "operationId": "getProject",
+        "summary": "Read a registered project",
+        "tags": [
+          "Projects"
+        ],
+        "responses": {
+          "200": {
+            "description": "Project metadata.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          }
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/jobs": {
+      "get": {
+        "operationId": "listJobs",
+        "summary": "List project jobs",
+        "tags": [
+          "Jobs"
+        ],
+        "responses": {
+          "200": {
+            "description": "Creation-ordered cursor page; state filters are evaluated at request time.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobPage"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/State"
+          }
+        ],
+        "description": "Always returns {items: [], next_cursor: null}. State filters and limits are validated. Any cursor returns 400 invalid_cursor because no cursors have been issued."
+      },
+      "post": {
+        "operationId": "submitJob",
+        "summary": "Unavailable in this build",
+        "responses": {
+          "501": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/v1/server/shutdown": {
+      "post": {
+        "operationId": "shutdownServer",
+        "summary": "Stop the shared server when no jobs are active",
+        "tags": [
+          "Server"
+        ],
+        "responses": {
+          "202": {
+            "description": "No active work; server entered draining and will exit after flushing records.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShutdownAccepted"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "description": "Accept an empty JSON object; this build has no jobs and is always idle. Returns 202, closes the listener and removes discovery. Closing a monitor never calls shutdown.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmptyAction"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Problem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "minimum": 400,
+            "maximum": 599
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "code": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Opaque identifier; do not derive filesystem paths from it."
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldError"
+            }
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code",
+          "request_id"
+        ]
+      },
+      "FieldError": {
+        "type": "object",
+        "properties": {
+          "pointer": {
+            "type": "string",
+            "description": "JSON Pointer into the request; empty for a whole-request error."
+          },
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "location": {
+            "enum": [
+              "body",
+              "query",
+              "header",
+              "path"
+            ]
+          },
+          "parameter": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "location",
+          "code",
+          "message"
+        ],
+        "additionalProperties": true,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "location": {
+                  "const": "body"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "pointer"
+              ]
+            },
+            "else": {
+              "required": [
+                "parameter"
+              ]
+            }
+          }
+        ]
+      },
+      "Health": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "const": "ready"
+          },
+          "server_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Opaque identifier; do not derive filesystem paths from it."
+          }
+        },
+        "required": [
+          "status",
+          "server_id"
+        ],
+        "additionalProperties": true
+      },
+      "Features": {
+        "type": "object",
+        "properties": {
+          "job_submission": {
+            "type": "boolean",
+            "const": false
+          },
+          "cancellation": {
+            "type": "boolean",
+            "const": false
+          },
+          "durable_jobs": {
+            "type": "boolean",
+            "const": false
+          },
+          "exports": {
+            "type": "boolean",
+            "const": false
+          }
+        },
+        "required": [
+          "job_submission",
+          "cancellation",
+          "durable_jobs",
+          "exports"
+        ],
+        "additionalProperties": true
+      },
+      "Server": {
+        "type": "object",
+        "properties": {
+          "server_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Opaque identifier; do not derive filesystem paths from it."
+          },
+          "server_version": {
+            "type": "string"
+          },
+          "api_major": {
+            "const": 1
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "draining"
+            ]
+          },
+          "features": {
+            "$ref": "#/components/schemas/Features"
+          },
+          "supported_workloads": {
+            "type": "array",
+            "items": {},
+            "maxItems": 0
+          },
+          "model_revisions": {
+            "type": "array",
+            "items": {},
+            "maxItems": 0
+          }
+        },
+        "required": [
+          "server_id",
+          "server_version",
+          "api_major",
+          "state",
+          "features",
+          "supported_workloads",
+          "model_revisions"
+        ],
+        "additionalProperties": true
+      },
+      "OpenProjectRequest": {
+        "type": "object",
+        "properties": {
+          "root": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Absolute existing directory on the server host. Canonicalized before lookup."
+          }
+        },
+        "required": [
+          "root"
+        ],
+        "additionalProperties": false
+      },
+      "Project": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Opaque identifier; do not derive filesystem paths from it."
+          },
+          "root": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC RFC 3339 timestamp, emitted with Z."
+          }
+        },
+        "required": [
+          "id",
+          "root",
+          "created_at"
+        ],
+        "additionalProperties": true
+      },
+      "JobState": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "running",
+          "succeeded",
+          "failed",
+          "cancelled"
+        ]
+      },
+      "JobPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {},
+            "maxItems": 0
+          },
+          "next_cursor": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "additionalProperties": true
+      },
+      "ShutdownAccepted": {
+        "type": "object",
+        "properties": {
+          "server_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Opaque identifier; do not derive filesystem paths from it."
+          },
+          "state": {
+            "const": "draining"
+          }
+        },
+        "required": [
+          "server_id",
+          "state"
+        ],
+        "additionalProperties": true
+      },
+      "EmptyAction": {
+        "type": "object",
+        "additionalProperties": false,
+        "maxProperties": 0
+      }
+    },
+    "responses": {
+      "Problem": {
+        "description": "Request or operation failed; inspect the stable code, not human-readable wording.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "headers": {
+          "X-Request-Id": {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      }
+    },
+    "parameters": {
+      "ProjectId": {
+        "name": "project_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Opaque identifier; do not derive filesystem paths from it."
+        }
+      },
+      "Limit": {
+        "name": "limit",
+        "in": "query",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "default": 100
+        }
+      },
+      "Cursor": {
+        "name": "cursor",
+        "in": "query",
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "State": {
+        "name": "state",
+        "in": "query",
+        "style": "form",
+        "explode": true,
+        "schema": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/JobState"
+          },
+          "uniqueItems": true
+        }
+      }
+    }
+  }
+}

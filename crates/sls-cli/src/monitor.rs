@@ -1,0 +1,199 @@
+use crate::Action;
+use serde::Deserialize;
+use sls_server::{
+    Exchange, Failure, HttpClient, HttpService, LocalService, Service, ServiceLocation,
+};
+use std::io::{BufRead, IsTerminal, Write};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::time::Duration;
+
+/// Executable behavior after argument parsing.
+pub trait Execution {
+    /// Run a monitor or an explicit server lifecycle operation.
+    fn execute(&self) -> Result<(), Failure>;
+}
+
+/// A command bound to the user's selected project and service location.
+pub struct Application {
+    action: Action,
+    runtime: PathBuf,
+    executable: PathBuf,
+    project: PathBuf,
+}
+
+impl Application {
+    /// Bind parsed arguments and selected paths without starting resources.
+    pub fn new(action: Action, runtime: PathBuf, executable: PathBuf, project: PathBuf) -> Self {
+        Self {
+            action,
+            runtime,
+            executable,
+            project,
+        }
+    }
+}
+
+impl Execution for Application {
+    fn execute(&self) -> Result<(), Failure> {
+        let location = LocalService::new(&self.runtime, &self.executable);
+        match self.action {
+            Action::Serve => HttpService::new(&self.runtime).serve(&mut std::io::stdout()),
+            Action::Shutdown => {
+                let record = location.current()?;
+                let (status, body) = HttpClient::new(record.port).exchange(
+                    "POST",
+                    "/v1/server/shutdown",
+                    Some(&serde_json::json!({})),
+                )?;
+                if status != 202 {
+                    return Err(format!("shutdown failed ({status}): {body}").into());
+                }
+                println!("Server {} shutting down", record.server_id);
+                Ok(())
+            }
+            Action::Monitor => {
+                let record = location.connect()?;
+                Monitor::new(HttpClient::new(record.port), &self.project).execute()
+            }
+        }
+    }
+}
+
+struct Monitor<'a> {
+    client: HttpClient,
+    project: &'a Path,
+}
+
+impl<'a> Monitor<'a> {
+    fn new(client: HttpClient, project: &'a Path) -> Self {
+        Self { client, project }
+    }
+}
+
+impl Execution for Monitor<'_> {
+    fn execute(&self) -> Result<(), Failure> {
+        let (status, project) = self.client.exchange(
+            "POST",
+            "/v1/projects",
+            Some(&serde_json::json!({"root":self.project})),
+        )?;
+        if status != 200 && status != 201 {
+            return Err(format!("open project failed ({status}): {project}").into());
+        }
+        let id = project["id"].as_str().ok_or("project ID missing")?;
+        let root = project["root"].as_str().ok_or("project root missing")?;
+        let (sender, receiver) = mpsc::sync_channel(8);
+        std::thread::spawn(move || {
+            for line in std::io::stdin().lock().lines() {
+                if sender.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        loop {
+            let (status, jobs) =
+                self.client
+                    .exchange("GET", &format!("/v1/projects/{id}/jobs"), None)?;
+            if status != 200 {
+                return Err(format!("job refresh failed ({status}): {jobs}").into());
+            }
+            let table = JobTable::new(&jobs).text()?;
+            let mut output = std::io::stdout().lock();
+            if output.is_terminal() {
+                write!(output, "\x1b[2J\x1b[H")?;
+            }
+            writeln!(
+                output,
+                "SLS project monitor\nProject: {root}\nProject ID: {id}\n\n{table}\nq + Enter: close monitor | r + Enter: refresh\nServer remains running; sls server shutdown stops it."
+            )?;
+            output.flush()?;
+            match receiver.recv_timeout(Duration::from_secs(1)) {
+                Ok(Ok(line)) if line.trim() == "q" => return Ok(()),
+                Ok(Err(error)) => return Err(error.into()),
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
+                _ => {}
+            }
+        }
+    }
+}
+
+/// A validated rendering of the public job-page payload.
+pub trait Table {
+    /// Render ID/state/progress rows, rejecting malformed pages instead of fabricating an empty table.
+    fn text(&self) -> Result<String, Failure>;
+}
+
+/// A monitor table bound to a received JSON page.
+pub struct JobTable<'a> {
+    page: &'a serde_json::Value,
+}
+impl<'a> JobTable<'a> {
+    /// Bind the received payload without parsing or rendering it.
+    pub fn new(page: &'a serde_json::Value) -> Self {
+        Self { page }
+    }
+}
+
+#[derive(Deserialize)]
+struct JobPage {
+    items: Vec<JobRow>,
+    next_cursor: Option<String>,
+}
+#[derive(Deserialize)]
+struct JobRow {
+    id: uuid::Uuid,
+    state: JobState,
+    progress: Progress,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum JobState {
+    Queued,
+    Running,
+    Succeeded,
+    Failed,
+    Cancelled,
+}
+#[derive(Deserialize)]
+struct Progress {
+    completed_points: u64,
+    total_points: u64,
+}
+
+impl Table for JobTable<'_> {
+    fn text(&self) -> Result<String, Failure> {
+        use std::fmt::Write;
+        if self.page.get("next_cursor").is_none() {
+            return Err("job page is missing next_cursor".into());
+        }
+        let page: JobPage = serde_json::from_value(self.page.clone())?;
+        let mut table = String::from("ID  STATE  PROGRESS\n");
+        if page.items.is_empty() {
+            table.push_str("No jobs\n");
+        }
+        for row in page.items {
+            if row.progress.total_points == 0
+                || row.progress.completed_points > row.progress.total_points
+            {
+                return Err(format!("invalid progress for job {}", row.id).into());
+            }
+            let state = match row.state {
+                JobState::Queued => "queued",
+                JobState::Running => "running",
+                JobState::Succeeded => "succeeded",
+                JobState::Failed => "failed",
+                JobState::Cancelled => "cancelled",
+            };
+            writeln!(
+                table,
+                "{}  {state}  {}/{}",
+                row.id, row.progress.completed_points, row.progress.total_points
+            )?;
+        }
+        if page.next_cursor.is_some() {
+            table.push_str("More jobs are available; showing the first page.\n");
+        }
+        Ok(table)
+    }
+}
