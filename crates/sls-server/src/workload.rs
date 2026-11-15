@@ -1,6 +1,8 @@
 mod array;
+mod propagation;
 use crate::jobs::AdmissionError;
 use array::{ArrayInput, ArrayWorkload, SweepInput, SweepWorkload};
+use propagation::{LosInput, LosWorkload};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sls_core::{
@@ -11,6 +13,8 @@ use sls_core::{
 #[derive(Deserialize)]
 #[serde(tag = "kind")]
 pub(crate) enum Configuration {
+    #[serde(rename = "propagation.uma-los.evaluate")]
+    Los(LosInput),
     #[serde(rename = "antenna.element.evaluate")]
     Element(ElementInput),
     #[serde(rename = "antenna.endpoints.evaluate")]
@@ -75,7 +79,7 @@ struct ElementParameters {
 
 pub(crate) trait Evaluation {
     fn resolved(&self) -> Result<Value, AdmissionError>;
-    fn observation(&self) -> Result<Value, crate::Failure>;
+    fn observation(&self) -> Result<Value, crate::workload::EvaluationFailure>;
     fn provenance(&self) -> Value;
 }
 pub(crate) struct Workload {
@@ -88,6 +92,12 @@ impl Workload {
 
     fn selection(&self) -> (&Model, u32, &'static str, &'static str) {
         match &self.input {
+            Configuration::Los(input) => (
+                &input.model,
+                input.schema_version,
+                "3gpp-uma-los",
+                "tr38901-19.1.0-uma-los-v1",
+            ),
             Configuration::Sweep(input) => (
                 &input.model,
                 input.schema_version,
@@ -132,6 +142,7 @@ impl Evaluation for Workload {
             ));
         }
         let mut resolved = match &self.input {
+            Configuration::Los(input) => return LosWorkload::new(input).resolved(),
             Configuration::Sweep(input) => return SweepWorkload::new(input).resolved(),
             Configuration::Array(input) => return ArrayWorkload::new(input).resolved(),
             Configuration::Element(input) => json!({"kind":"antenna.element.evaluate",
@@ -157,8 +168,9 @@ impl Evaluation for Workload {
         Ok(resolved)
     }
 
-    fn observation(&self) -> Result<Value, crate::Failure> {
+    fn observation(&self) -> Result<Value, crate::workload::EvaluationFailure> {
         match &self.input {
+            Configuration::Los(input) => LosWorkload::new(input).observation(),
             Configuration::Sweep(input) => SweepWorkload::new(input).observation(),
             Configuration::Array(input) => ArrayWorkload::new(input).observation(),
             Configuration::Element(input) => Ok(json!({
@@ -184,6 +196,9 @@ impl Evaluation for Workload {
     }
 
     fn provenance(&self) -> Value {
+        if let Configuration::Los(input) = &self.input {
+            return LosWorkload::new(input).provenance();
+        }
         if let Configuration::Sweep(input) = &self.input {
             return SweepWorkload::new(input).provenance();
         }
@@ -270,5 +285,34 @@ impl EndpointPatternResponse for EndpointPattern<'_> {
         let [a, b, c] = self.angles();
         json!({"orientation":{"bearing_deg":a,"downtilt_deg":b,"slant_deg":c},
             "element_parameters":Pattern::new(self.input.element_parameters.as_ref()).resolved()})
+    }
+}
+
+#[derive(Debug)]
+pub(crate) enum EvaluationFailure {
+    Existing(crate::Failure),
+    Propagation(sls_core::LosError),
+}
+impl From<sls_core::InvalidInput> for EvaluationFailure {
+    fn from(error: sls_core::InvalidInput) -> Self {
+        Self::Existing(error.into())
+    }
+}
+impl From<sls_core::SweepError> for EvaluationFailure {
+    fn from(error: sls_core::SweepError) -> Self {
+        Self::Existing(error.into())
+    }
+}
+impl From<sls_core::LosError> for EvaluationFailure {
+    fn from(error: sls_core::LosError) -> Self {
+        Self::Propagation(error)
+    }
+}
+impl std::fmt::Display for EvaluationFailure {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Existing(error) => std::fmt::Display::fmt(error, output),
+            Self::Propagation(error) => std::fmt::Display::fmt(error, output),
+        }
     }
 }

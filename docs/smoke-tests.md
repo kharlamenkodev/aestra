@@ -96,3 +96,9 @@ server and monitor. Its bounded readiness observation checks coherent two-elemen
 power 2 linear at the center row and a readable complete three-row monitor page.
 The larger angular reference dataset and multi-page navigation stay in focused
 core/integration/E2E suites.
+
+Ticket 07 adds one supported 35 m, 3.5 GHz scalar UMa LOS job. The real TOML/CLI/
+server workflow must return 74.62859463890854 dB and display a monitor line with
+attenuation in dB, horizontal/3D geometry and breakpoint in metres, PL1 branch,
+disabled shadow fading and separate antenna gains. It uses the existing owned
+runtime/project/process fixtures and bounded event-based monitor readiness.

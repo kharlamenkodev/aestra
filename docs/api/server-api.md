@@ -330,3 +330,41 @@ edit parameters or submit work.
 
 A runnable [three-point TOML example](../science/reference/sweep/tiny.toml)
 is suitable for `sls run --config <path>` or `sls run --config <path> --detach`.
+
+## Implemented UMa outdoor LOS attenuation (ticket 07)
+
+`propagation.uma-los.evaluate`, schema 1, model `3gpp-uma-los`, revision
+`tr38901-19.1.0-uma-los-v1`, evaluates one deterministic scalar path. Submit an
+explicit `carrier` with numeric `value` and `unit` (`Hz` or `GHz`), and `geometry`
+with `representation` (`horizontal` or `spatial`), `distance_m`, `bs_height_m`
+and `ut_height_m`. There are no implicit physical inputs. The
+[runnable TOML example](../science/reference/uma-los/tiny.toml) uses the agreed
+3.5 GHz, 25/1.5 m heights and 35 m horizontal separation.
+
+Supported horizontal distance is [10,5000] m, BS exactly 25 m, UT [1.5,13) m,
+carrier strictly between 0.5 and 100 GHz. Spatial input must exceed the physical
+height difference; the converted horizontal distance governs applicability.
+See the [scientific contract](../science/uma-los-contract.md) for exact equations,
+standard versus project restrictions, and binary64 conversion conventions.
+The table's rounded c=300000000 m/s governs this model's breakpoint, independently
+of the existing antenna model's exact-SI wavelength convention.
+
+The immutable resolved configuration retains the original explicit unit and
+geometry representation plus the pinned model revision. Provenance retains the
+baseline clauses, rounded speed convention, deterministic 1 m effective environment
+height and disabled shadow fading. Results expose `path_loss_db` (positive power
+attenuation), `horizontal_distance_m`, `spatial_distance_m`, `breakpoint_m` and
+`branch` (`pl1` includes breakpoint equality; `pl2` is strictly above).
+No antenna gain is included in attenuation. No received power, noise or SNR exists
+in this slice. No stochastic LOS selection, NLOS, penetration or multipath.
+
+Unknown fields/units/model/revision/schema fail admission with HTTP 422
+`invalid_configuration`. Physical invalidity completes the admitted job as failed
+with `invalid_propagation_input`; out-of-domain combinations use
+`unsupported_propagation_input`. Both retain the causal field/value/requirement
+message and publish no result; result retrieval returns 409 `result_not_available`.
+
+Existing `sls run --config <path>` waits and prints the complete result;
+`--detach` prints its admitted UUID. The monitor labels propagation attenuation
+in dB, both distances and breakpoint in metres, branch and disabled shadow fading,
+separately from antenna gains. There is no distance-sweep submission yet.

@@ -97,7 +97,14 @@ impl JobRecords for Jobs<'_> {
             }
             Err(error) => {
                 job["state"] = json!("failed");
-                let code = if job["configuration"]["kind"] == "antenna.array.sweep" {
+                let code = if job["configuration"]["kind"] == "propagation.uma-los.evaluate" {
+                    match &error {
+                        crate::workload::EvaluationFailure::Propagation(
+                            sls_core::LosError::Unsupported(..),
+                        ) => "unsupported_propagation_input",
+                        _ => "invalid_propagation_input",
+                    }
+                } else if job["configuration"]["kind"] == "antenna.array.sweep" {
                     "invalid_sweep_input"
                 } else if job["configuration"]["kind"] == "antenna.array.evaluate" {
                     "invalid_array_input"

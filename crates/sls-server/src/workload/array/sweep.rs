@@ -123,7 +123,7 @@ impl Evaluation for SweepWorkload<'_> {
             "azimuth":grid.azimuth,"resolved_directions_deg":directions});
         Ok(scalar)
     }
-    fn observation(&self) -> Result<Value, crate::Failure> {
+    fn observation(&self) -> Result<Value, crate::workload::EvaluationFailure> {
         let points = AngularSweep::new(
             self.input.grid.core(),
             self.input.carrier_hz,

@@ -155,3 +155,14 @@ macro_rules! assert_array_coefficient_sweep {
     }};
 }
 use assert_array_coefficient_sweep;
+
+#[test]
+fn completes_and_displays_a_tiny_scalar_los_job() {
+    assert_eq!(
+        Workflow::new("los-smoke")
+            .observe()
+            .expect("complete real scalar LOS job"),
+        serde_json::json!(74.62859463890854),
+        "client/server and monitor must expose the unit-labelled reference LOS attenuation"
+    );
+}

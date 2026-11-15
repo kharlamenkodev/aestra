@@ -1,0 +1,12 @@
+schema_version = 1
+kind = "propagation.uma-los.evaluate"
+[model]
+id = "3gpp-uma-los"
+[carrier]
+value = 3.5
+unit = "GHz"
+[geometry]
+representation = "horizontal"
+distance_m = 35
+bs_height_m = 25
+ut_height_m = 1.5

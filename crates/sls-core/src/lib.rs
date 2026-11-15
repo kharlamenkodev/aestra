@@ -101,3 +101,8 @@ pub use array::{
     AngularAxis, AngularGrid, AngularSweep, AxisEnd, GridError, GridResolution, PointResponse,
     SweepEndpoint, SweepError, SweepPoint, SweepResponse,
 };
+
+mod propagation;
+pub use propagation::{
+    Carrier, LosBranch, LosDistance, LosError, LosGeometry, Propagation, UmaLos,
+};

@@ -172,3 +172,10 @@ and executed pinned Sionna fixtures (offline Rust tests), real HTTP ordered
 multirow retrieval/snapshot/failure checks, actual TOML wait/detach and monitor
 next/previous/final-page navigation. Optional Sionna fixture generation is isolated
 from Rust runtime and normal tests; see [provenance](science/reference/sweep/README.md).
+
+Ticket 07 adds independent standalone UMa LOS scalar fixtures and geometry/unit/
+applicability checks, real HTTP success/failure/snapshot/replay/provenance checks,
+actual TOML CLI wait/detach and monitor observation, plus one tiny LOS smoke job.
+The [reference provenance](science/reference/uma-los/README.md) records the executed
+pinned Sionna geometry adaptation and independent high-precision decimal route.
+No Python or reference-tool dependency enters normal Rust tests.

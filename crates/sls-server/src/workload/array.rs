@@ -92,7 +92,7 @@ impl Evaluation for ArrayWorkload<'_> {
             "gnb":self.input.gnb.resolved(4,&SteeringInput::Geometric {}),
             "ue":self.input.ue.resolved(1,&SteeringInput::LocalBoresight {})}))
     }
-    fn observation(&self) -> Result<Value, crate::Failure> {
+    fn observation(&self) -> Result<Value, crate::workload::EvaluationFailure> {
         let gnb = ArrayPattern::new(self.input.gnb.antenna(), 4, &SteeringInput::Geometric {});
         let ue = ArrayPattern::new(
             self.input.ue.antenna(),

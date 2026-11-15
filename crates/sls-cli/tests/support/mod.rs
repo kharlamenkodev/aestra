@@ -1,3 +1,5 @@
+mod propagation;
+use propagation::LosWorkflow;
 mod sweeps;
 use sweeps::SweepWorkflow;
 mod arrays;
@@ -99,6 +101,9 @@ impl Observation for Workflow<'_> {
             ServiceCleanup::new(&record, handle)
         };
 
+        if self.scenario.starts_with("los-") {
+            return LosWorkflow::new(&runtime, &project, &client, &first, self.scenario).observe();
+        }
         if self.scenario.starts_with("sweep-") {
             return SweepWorkflow::new(&runtime, &project, &client, &first, self.scenario)
                 .observe();
