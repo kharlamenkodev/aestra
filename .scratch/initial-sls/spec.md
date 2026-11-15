@@ -1,14 +1,27 @@
 # Initial 5G NR System-Level Simulator
 
-Status: saved locally
+Status: saved locally; active scope updated 2026-11-15
 
-Testing boundaries: proposed; not yet explicitly confirmed.
+Testing boundaries: confirmed in ticket 01 and recorded in the development guide.
 
-This specification records the scope agreed during the planning conversation. It specifies a new project with no existing implementation, tests, glossary, or ADRs. At the user's request, the specification is published as a local Markdown file; no external issue tracker is required. Product decisions are agreed. The proposed testing boundaries remain identified below without implying confirmation or implementation readiness.
+This local specification retains the original planning context and subsequent explicit scope changes.
+The project now implements the antenna and deterministic LOS/link-budget slices. No external issue
+tracker is required.
+
+## Current scope decision (2026-11-15)
+
+Finish persistence (ticket 11) and JSON/CSV export (ticket 12). Tickets 13–16 are removed from
+the active implementation queue and marked **future-discussion**. PDSCH reference research, allocation,
+BLER/goodput prediction and the integrated PHY sweep are retained below as future discussion notes,
+not current delivery requirements. Stop automatic ticket implementation after ticket 12.
+
+The next discussion focus is radio-channel metrics and scenario creation/application workflows.
+No new workflow or numerical model is specified by this note. Existing Release 19 guidance,
+implemented numerical contracts and contributor rules remain applicable.
 
 ## Problem Statement
 
-A radio engineer needs a reproducible way to investigate how antenna configuration, beam steering, and propagation affect a 5G NR downlink. The initial system must be small enough to validate rigorously: one gNodeB, one UE, and a static outdoor urban macrocell LOS link. A later milestone must connect that link evaluation to single-layer PDSCH error probability and expected goodput without running a waveform simulation inside the system-level simulator.
+A radio engineer needs a reproducible way to investigate how antenna configuration, beam steering, and propagation affect a 5G NR downlink. The initial system must be small enough to validate rigorously: one gNodeB, one UE, and a static outdoor urban macrocell LOS link. A possible future PDSCH abstraction connecting link quality to error probability and goodput is deferred for discussion.
 
 The simulation engine must be implemented in Rust and accessible independently of its terminal interface. Users must be able to run one command in a project directory to open the terminal interface without manually coordinating client and server processes. External clients must have the same simulation capabilities through a documented API.
 
@@ -24,11 +37,13 @@ Users edit `sls.toml` externally. Running `sls run --config sls.toml` discovers 
 
 Project-local records and results are stored under `.sls/`. Reopening the project restores access to previous runs and their resolved configurations. One job executes at a time initially, with subsequent submissions queued.
 
-Deliver three milestones:
+The current delivery covers two scientific milestones:
 
 1. **Antenna model:** analytical 3GPP element patterns, configurable rectangular arrays, orientation, matched single polarization, and normalized geometric beamforming, verified through angular evaluations.
 2. **LOS link evaluation:** deterministic single-path propagation, array-dependent phase, path loss, antenna gains, received power, thermal noise, and SNR, exposed through individual evaluations and distance/angular sweeps.
-3. **PDSCH abstraction:** one spatial layer with configured MCS and allocation, ideal channel knowledge, full-buffer traffic, transport-block BLER, and expected goodput. Receiver and curve-generation assumptions are a required design gate before this milestone is implemented.
+   **Future discussion only — PDSCH abstraction:** the former third milestone and tickets 13–16
+   are deferred. The assumptions below remain historical discussion material and require renewed
+   scoping before implementation.
 
 ### Reference configuration
 
@@ -146,7 +161,7 @@ These are agreed configurable project defaults, not a claim that this combinatio
 - Use Sionna as a candidate reference for overlapping antenna and propagation behavior and for offline PHY-curve generation. Record the reference version and any difference from the chosen 3GPP baseline; reference-tool agreement does not supersede the specification.
 - Check license compatibility before copying code or importing redistribution-sensitive data. No runtime foreign-language integration or adoption of every reference tool is required by this scope.
 
-### PDSCH milestone gate
+### Deferred PDSCH discussion notes
 
 - Limit the initial PHY abstraction to downlink PDSCH with one spatial layer, configured MCS and allocation, ideal channel knowledge, and full-buffer traffic.
 - Produce transport-block BLER and expected goodput. Do not imply scheduler, feedback, HARQ, or waveform-level simulation behavior that is absent from the model.
@@ -156,7 +171,7 @@ These are agreed configurable project defaults, not a claim that this combinatio
 
 ## Testing Decisions
 
-### Proposed public testing boundaries: awaiting confirmation
+### Confirmed public testing boundaries
 
 Use two substantive public boundaries rather than tests coupled to internal classes or helper functions:
 
@@ -210,13 +225,13 @@ Add a small number of process and terminal smoke checks for behavior the HTTP bo
 
 ### Delivery and open implementation gates
 
-The agreed three scientific milestones describe progression, not a mandate to write all numerical internals before integrating clients. The server, submission command, and minimal TUI should be integrated as the corresponding milestone's workloads become available. This specification does not prescribe crate names, Rust networking/UI libraries, or source layout.
+The two active scientific milestones integrate with clients as they develop; PDSCH is deferred for future discussion. The server, submission command, and minimal TUI should be integrated as the corresponding milestone's workloads become available. This specification does not prescribe crate names, Rust networking/UI libraries, or source layout.
 
-Before milestone 1 acceptance, pin the applicable antenna references, coordinate/orientation conventions, exact reference element parameters, and numerical tolerances. Before milestone 2 acceptance, pin propagation versions and ancillary assumptions, compatible signal/noise bandwidth definitions, sweep grids, and reference datasets. Before milestone 3 implementation, settle the receiver and curve-generation decisions listed above.
+Before milestone 1 acceptance, pin the applicable antenna references, coordinate/orientation conventions, exact reference element parameters, and numerical tolerances. Before milestone 2 acceptance, pin propagation versions and ancillary assumptions, compatible signal/noise bandwidth definitions, sweep grids, and reference datasets. If PDSCH is reconsidered, first settle the receiver and curve-generation decisions listed above; that work is not currently scheduled.
 
 Before durable job execution is implemented, specify restart behavior for unfinished records, cancellation race semantics, and whether partial sweep results are exposed. These operational details were not resolved in the interview and must not be presented as already agreed.
 
-The user selected local Markdown publication instead of an external issue tracker. This file is the canonical local specification and follows the to-spec template. External publication and issue-tracker setup are not prerequisites for saving or reviewing it. The proposed testing boundaries have not yet been explicitly confirmed, so this document does not claim ready-for-agent status. No implementation is performed by publishing this specification.
+The user selected local Markdown publication instead of an external issue tracker. This file is the canonical local specification and follows the to-spec template. External publication and issue-tracker setup are not prerequisites for saving or reviewing it. Testing boundaries were confirmed in ticket 01; only the active ticket sequence is scheduled for implementation. No implementation is performed by publishing this specification.
 
 ### Primary references identified during planning
 
