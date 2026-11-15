@@ -1,13 +1,12 @@
 # SLS local server API v1
 
-Status: tickets 01–05 are integrated and accepted on main at baseline
-`0a762ec3e18d86cc74ccd2aa01c8795a31991e53`. Ticket 06 is implemented in its
-separate worktree and accepted by independent Kimi review; parent integration
-and main verification remain pending. The [OpenAPI contract](openapi.yaml)
-and identical [runtime JSON artifact](implemented-openapi.json) describe this build.
-The [future API proposal](future-server-api.md) and [future schemas](future-openapi.yaml)
-retain deferred job, cancellation, persistence and export designs; they do not
-supersede the implemented bounded angular sweep contract below.
+Status: tickets 01–07 are integrated and accepted on main at supplied baseline
+`848f4d34c152931897f00c8fba1c705ad14c2ff1`. Ticket 08 is implemented in its
+separate worktree and accepted by independent Kimi re-review; parent main
+integration and verification remain pending. The [OpenAPI contract](openapi.yaml) and identical [runtime JSON
+artifact](implemented-openapi.json) describe this build. The [future API
+proposal](future-server-api.md) and [future schemas](future-openapi.yaml) retain
+deferred designs and do not supersede implemented operations.
 
 ## Implemented operations
 
@@ -368,3 +367,47 @@ Existing `sls run --config <path>` waits and prints the complete result;
 `--detach` prints its admitted UUID. The monitor labels propagation attenuation
 in dB, both distances and breakpoint in metres, branch and disabled shadow fading,
 separately from antenna gains. There is no distance-sweep submission yet.
+
+## Static aggregate link budget
+
+`link.uma-los.evaluate`, schema 1, model `uma-los-link-budget`, optional revision
+`uma-los-budget-v1`, composes the accepted antenna and scalar UMa models. Input
+uses the array workload's `carrier_hz`, `gnb`, `ue`, and optional `polarization`.
+Panel centers are above a common flat z=0 ground; propagation derives heights and
+horizontal distance from these same positions. The intersection of array and
+UMa applicability bounds applies. Existing workloads/revisions remain available.
+
+Optional `radio` fields resolve independently: `total_conducted_power_dbm=46`,
+`channel_bandwidth_hz=20000000`, `subcarrier_spacing_hz=30000`,
+`source_temperature_k=290`, `ue_noise_figure_db=7`. Omitted/null radio and fields
+resolve these defaults. Complete endpoint and radio values are frozen in the
+job snapshot; default UE steering is explicitly `local-boresight`. The
+[scientific contract](../science/link-budget-contract.md) defines finite ranges,
+noise reference, common signal/noise bandwidth and provenance. Try
+[the reference TOML](../science/reference/link-budget/tiny.toml) with
+`sls run --config <path>`; `--detach` returns only the admitted identifier.
+
+`observation.gnb` and `.ue` report `element_gain_dbi`,
+`array_power_gain_linear` and `total_gain_dbi`. `observation.propagation` reports
+`path_loss_db`, both distances and breakpoint metres, and `pl1`/`pl2` branch.
+The result also reports `received_signal_w`, `received_signal_dbm`, `noise_w`,
+`noise_dbm`, `snr_db`, `signal_integration_bandwidth_hz`,
+`noise_equivalent_bandwidth_hz`, and explicit bandwidth/noise convention IDs.
+Transmit power is total conducted power before element and unit-norm array gain;
+propagation attenuation is applied once. Signal and noise use the same rectangular
+channel passband. SCS is metadata and does not invent NR occupied bandwidth or
+PDSCH allocation. Noise is input-referred k*B*(Tsource+290*(10^(NF/10)-1)); the NF
+reference remains 290 K when configurable source temperature changes. These are
+aggregate signal power and noise-only SNR, not RSRP or SINR. The monitor labels
+separate components and units. Provenance retains separate accepted model revisions,
+antenna exact SI c, empirical UMa rounded c, exact k and receiver assumptions.
+
+Unsupported schema/model/polarization and malformed wire inputs fail admission.
+Physical failures complete admitted jobs as failed: `invalid_link_budget_input`
+or `unsupported_link_budget_input` with original numerical message and nested
+`cause.message` where the accepted component supplied a cause. Exact zero response
+is `zero_array_response`; nonzero array power <=1e-22 is
+`unresolved_array_response`; unrepresentable positive powers are
+`unrepresentable_link_budget`. No floor, NaN, Infinity or partial budget is published.
+These additions preserve existing admission/execution/shutdown behavior and add no
+queue, cancel, restart-durability, export, distance sweep or PHY promises.

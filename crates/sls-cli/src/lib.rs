@@ -179,3 +179,5 @@ mod tests {
 mod sweep;
 
 mod propagation;
+
+mod budget;

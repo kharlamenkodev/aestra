@@ -300,6 +300,9 @@ impl<'a> ResultTable<'a> {
 impl Table for ResultTable<'_> {
     fn text(&self) -> Result<String, Failure> {
         let observation = &self.result["observation"];
+        if self.result["configuration"]["kind"] == "link.uma-los.evaluate" {
+            return crate::budget::BudgetTable::new(self.result).text();
+        }
         if self.result["configuration"]["kind"] == "propagation.uma-los.evaluate" {
             return crate::propagation::PropagationTable::new(self.result).text();
         }

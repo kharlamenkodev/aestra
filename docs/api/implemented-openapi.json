@@ -108,7 +108,7 @@
             "$ref": "#/components/responses/Problem"
           }
         },
-        "description": "job_submission is true; cancellation, durable_jobs and exports are false. Supported workloads: antenna.element.evaluate, antenna.endpoints.evaluate, antenna.array.evaluate and antenna.array.sweep with their pinned revisions. Also supports propagation.uma-los.evaluate with model 3gpp-uma-los and revision tr38901-19.1.0-uma-los-v1."
+        "description": "job_submission is true; cancellation, durable_jobs and exports are false. Supported workloads: antenna.element.evaluate, antenna.endpoints.evaluate, antenna.array.evaluate and antenna.array.sweep with their pinned revisions. Also supports propagation.uma-los.evaluate with model 3gpp-uma-los and revision tr38901-19.1.0-uma-los-v1. Also supports link.uma-los.evaluate, model uma-los-link-budget, revision uma-los-budget-v1."
       }
     },
     "/v1/openapi.json": {
@@ -501,6 +501,568 @@
   },
   "components": {
     "schemas": {
+      "BudgetProvenance": {
+        "type": "object",
+        "properties": {
+          "engine_version": {
+            "type": "string"
+          },
+          "model_id": {
+            "const": "uma-los-link-budget"
+          },
+          "model_revision": {
+            "const": "uma-los-budget-v1"
+          },
+          "antenna": {
+            "$ref": "#/components/schemas/ModelProvenance"
+          },
+          "propagation": {
+            "$ref": "#/components/schemas/BudgetPropagationProvenance"
+          },
+          "boltzmann_j_per_k": {
+            "const": 1.380649e-23
+          },
+          "noise_figure_reference_temperature_k": {
+            "const": 290
+          },
+          "power_convention": {
+            "const": "total-conducted-unit-norm-v1"
+          },
+          "bandwidth_convention": {
+            "const": "matched-rectangular-channel-v1"
+          },
+          "noise_convention": {
+            "const": "source-plus-fixed-receiver-temperature-v1"
+          },
+          "subcarrier_spacing_role": {
+            "const": "validated-metadata-only"
+          },
+          "references": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "engine_version",
+          "model_id",
+          "model_revision",
+          "antenna",
+          "propagation",
+          "boltzmann_j_per_k",
+          "noise_figure_reference_temperature_k",
+          "power_convention",
+          "bandwidth_convention",
+          "noise_convention",
+          "subcarrier_spacing_role",
+          "references"
+        ],
+        "additionalProperties": false
+      },
+      "BudgetPropagationProvenance": {
+        "type": "object",
+        "properties": {
+          "model_revision": {
+            "const": "tr38901-19.1.0-uma-los-v1"
+          },
+          "speed_of_light_m_per_s": {
+            "const": 300000000
+          },
+          "effective_environment_height_m": {
+            "const": 1
+          },
+          "reference": {
+            "type": "string"
+          },
+          "shadow_fading": {
+            "const": "disabled"
+          },
+          "support_contract": {
+            "const": "uma-los-deterministic-low-ut-v1"
+          }
+        },
+        "required": [
+          "model_revision",
+          "speed_of_light_m_per_s",
+          "effective_environment_height_m",
+          "reference",
+          "shadow_fading",
+          "support_contract"
+        ],
+        "additionalProperties": false
+      },
+      "ModelProvenance": {
+        "type": "object",
+        "properties": {
+          "engine_version": {
+            "type": "string"
+          },
+          "model_id": {
+            "enum": [
+              "3gpp-element",
+              "3gpp-array",
+              "3gpp-uma-los"
+            ]
+          },
+          "model_revision": {
+            "enum": [
+              "tr38901-19.1.0-v1",
+              "tr38901-19.1.0-orientation-v1",
+              "tr38901-19.1.0-array-v1",
+              "tr38901-19.1.0-uma-los-v1"
+            ]
+          },
+          "references": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "document": {
+                  "const": "3GPP TR 38.901"
+                },
+                "version": {
+                  "const": "19.1.0"
+                },
+                "release": {
+                  "const": 19
+                },
+                "clauses": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "role": {
+                  "const": "baseline"
+                }
+              },
+              "required": [
+                "document",
+                "version",
+                "release",
+                "clauses",
+                "role"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1
+          },
+          "coordinate_convention": {
+            "const": "right-handed-intrinsic-zyx-v1"
+          },
+          "array_convention": {
+            "const": "centered-yz-row-major-unit-norm-v1"
+          },
+          "phase_convention": {
+            "const": "positive-time-negative-distance-v1"
+          },
+          "speed_of_light_m_per_s": {
+            "enum": [
+              299792458,
+              300000000
+            ]
+          },
+          "grid_convention": {
+            "const": "angular-count-grid-v1"
+          },
+          "effective_environment_height_m": {
+            "const": 1
+          },
+          "propagation": {
+            "const": "deterministic-outdoor-los"
+          },
+          "shadow_fading": {
+            "const": "disabled"
+          },
+          "support_contract": {
+            "const": "uma-los-deterministic-low-ut-v1"
+          }
+        },
+        "required": [
+          "engine_version",
+          "model_id",
+          "model_revision",
+          "references"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "model_revision": {
+                  "const": "tr38901-19.1.0-orientation-v1"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "coordinate_convention"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "model_revision": {
+                  "const": "tr38901-19.1.0-array-v1"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "coordinate_convention",
+                "array_convention",
+                "phase_convention",
+                "speed_of_light_m_per_s"
+              ],
+              "properties": {
+                "speed_of_light_m_per_s": {
+                  "const": 299792458
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "model_revision": {
+                  "const": "tr38901-19.1.0-uma-los-v1"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "speed_of_light_m_per_s",
+                "effective_environment_height_m",
+                "propagation",
+                "shadow_fading",
+                "support_contract"
+              ],
+              "properties": {
+                "speed_of_light_m_per_s": {
+                  "const": 300000000
+                },
+                "effective_environment_height_m": {
+                  "const": 1
+                },
+                "propagation": {
+                  "const": "deterministic-outdoor-los"
+                },
+                "shadow_fading": {
+                  "const": "disabled"
+                },
+                "support_contract": {
+                  "const": "uma-los-deterministic-low-ut-v1"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "BudgetObservation": {
+        "type": "object",
+        "properties": {
+          "gnb": {
+            "$ref": "#/components/schemas/BudgetEndpointObservation"
+          },
+          "ue": {
+            "$ref": "#/components/schemas/BudgetEndpointObservation"
+          },
+          "propagation": {
+            "$ref": "#/components/schemas/LosObservation"
+          },
+          "received_signal_w": {
+            "type": "number"
+          },
+          "received_signal_dbm": {
+            "type": "number"
+          },
+          "noise_w": {
+            "type": "number"
+          },
+          "noise_dbm": {
+            "type": "number"
+          },
+          "snr_db": {
+            "type": "number"
+          },
+          "signal_integration_bandwidth_hz": {
+            "type": "number"
+          },
+          "noise_equivalent_bandwidth_hz": {
+            "type": "number"
+          },
+          "bandwidth_convention": {
+            "const": "matched-rectangular-channel-v1"
+          },
+          "noise_convention": {
+            "const": "source-plus-fixed-receiver-temperature-v1"
+          }
+        },
+        "required": [
+          "gnb",
+          "ue",
+          "propagation",
+          "received_signal_w",
+          "received_signal_dbm",
+          "noise_w",
+          "noise_dbm",
+          "snr_db",
+          "signal_integration_bandwidth_hz",
+          "noise_equivalent_bandwidth_hz",
+          "bandwidth_convention",
+          "noise_convention"
+        ],
+        "additionalProperties": false,
+        "description": "Aggregate received signal after ideal combining and input-referred noise over the same rectangular bandwidth. W are watts; dBm reference is 1 mW; SNR in dB has noise only, no interference. Noise=k*B*(Tsource+290*(10^(NF/10)-1)), k=1.380649e-23 J/K. Not RSRP or SINR. Exact zero response and nonrepresentable powers fail; no floors."
+      },
+      "BudgetEndpointObservation": {
+        "type": "object",
+        "properties": {
+          "element_gain_dbi": {
+            "type": "number"
+          },
+          "array_power_gain_linear": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "total_gain_dbi": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "element_gain_dbi",
+          "array_power_gain_linear",
+          "total_gain_dbi"
+        ],
+        "additionalProperties": false,
+        "description": "Endpoint local element power gain dBi, squared unit-norm array factor dimensionless, sum in dBi. No additional N factor."
+      },
+      "BudgetResolvedConfiguration": {
+        "type": "object",
+        "properties": {
+          "schema_version": {
+            "const": 1
+          },
+          "kind": {
+            "const": "link.uma-los.evaluate"
+          },
+          "model": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "const": "uma-los-link-budget"
+              },
+              "revision": {
+                "const": "uma-los-budget-v1"
+              }
+            },
+            "required": [
+              "id",
+              "revision"
+            ],
+            "additionalProperties": false
+          },
+          "carrier_hz": {
+            "type": "number"
+          },
+          "gnb": {
+            "$ref": "#/components/schemas/ResolvedArrayEndpoint"
+          },
+          "ue": {
+            "$ref": "#/components/schemas/ResolvedArrayEndpoint"
+          },
+          "polarization": {
+            "const": "matched-single"
+          },
+          "radio": {
+            "$ref": "#/components/schemas/ResolvedBudgetRadio"
+          }
+        },
+        "required": [
+          "schema_version",
+          "kind",
+          "model",
+          "carrier_hz",
+          "gnb",
+          "ue",
+          "radio",
+          "polarization"
+        ],
+        "additionalProperties": false,
+        "description": "One static outdoor UMa LOS aggregate link budget. Geometry given once by panel centers above common flat z=0 ground. Intersection of accepted array/far-field and UMa bounds: BS z=25 m, UE z in [1.5,13) m, horizontal separation [10,5000] m, carrier strictly (0.5e9,100e9) Hz. Defaults 4x4 geometric gNodeB, 1x1 local-boresight UE, 46 dBm, 20 MHz common bandwidth, 30 kHz metadata SCS, source 290 K, UE NF 7 dB. Invalid finite physical inputs fail execution, unsupported schema/model/polarization fails admission. See link-budget-contract.md."
+      },
+      "BudgetConfiguration": {
+        "type": "object",
+        "properties": {
+          "schema_version": {
+            "const": 1
+          },
+          "kind": {
+            "const": "link.uma-los.evaluate"
+          },
+          "model": {
+            "$ref": "#/components/schemas/BudgetModelSelection"
+          },
+          "carrier_hz": {
+            "type": "number"
+          },
+          "gnb": {
+            "$ref": "#/components/schemas/ArrayEndpoint"
+          },
+          "ue": {
+            "$ref": "#/components/schemas/ArrayEndpoint"
+          },
+          "polarization": {
+            "anyOf": [
+              {
+                "const": "matched-single"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "radio": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BudgetRadio"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "schema_version",
+          "kind",
+          "model",
+          "carrier_hz",
+          "gnb",
+          "ue"
+        ],
+        "additionalProperties": false,
+        "description": "One static outdoor UMa LOS aggregate link budget. Geometry given once by panel centers above common flat z=0 ground. Intersection of accepted array/far-field and UMa bounds: BS z=25 m, UE z in [1.5,13) m, horizontal separation [10,5000] m, carrier strictly (0.5e9,100e9) Hz. Defaults 4x4 geometric gNodeB, 1x1 local-boresight UE, 46 dBm, 20 MHz common bandwidth, 30 kHz metadata SCS, source 290 K, UE NF 7 dB. Invalid finite physical inputs fail execution, unsupported schema/model/polarization fails admission. See link-budget-contract.md."
+      },
+      "ResolvedBudgetRadio": {
+        "type": "object",
+        "properties": {
+          "total_conducted_power_dbm": {
+            "type": "number",
+            "description": "Total conducted array power [-100,100] dBm; default 46."
+          },
+          "channel_bandwidth_hz": {
+            "type": "number",
+            "description": "Common rectangular signal integration and equivalent noise bandwidth [1e6,400e6] Hz; default 20e6. No RB allocation."
+          },
+          "subcarrier_spacing_hz": {
+            "type": "number",
+            "description": "Validated metadata only: 15000,30000,60000,120000,240000 Hz; default 30000."
+          },
+          "source_temperature_k": {
+            "type": "number",
+            "description": "Source available noise temperature [1,2000] K; default 290. Receiver-added noise held fixed."
+          },
+          "ue_noise_figure_db": {
+            "type": "number",
+            "description": "UE NF [0,40] dB referenced to 290 K; default 7. Independent equal element noises and unit-norm combining."
+          }
+        },
+        "required": [
+          "total_conducted_power_dbm",
+          "channel_bandwidth_hz",
+          "subcarrier_spacing_hz",
+          "source_temperature_k",
+          "ue_noise_figure_db"
+        ],
+        "additionalProperties": false
+      },
+      "BudgetRadio": {
+        "type": "object",
+        "properties": {
+          "total_conducted_power_dbm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Total conducted array power [-100,100] dBm; default 46."
+          },
+          "channel_bandwidth_hz": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Common rectangular signal integration and equivalent noise bandwidth [1e6,400e6] Hz; default 20e6. No RB allocation."
+          },
+          "subcarrier_spacing_hz": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Validated metadata only: 15000,30000,60000,120000,240000 Hz; default 30000."
+          },
+          "source_temperature_k": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Source available noise temperature [1,2000] K; default 290. Receiver-added noise held fixed."
+          },
+          "ue_noise_figure_db": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "UE NF [0,40] dB referenced to 290 K; default 7. Independent equal element noises and unit-norm combining."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "BudgetModelSelection": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "const": "uma-los-link-budget"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "const": "uma-los-budget-v1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
       "Problem": {
         "type": "object",
         "properties": {
@@ -679,7 +1241,8 @@
                     "antenna.endpoints.evaluate",
                     "antenna.array.evaluate",
                     "antenna.array.sweep",
-                    "propagation.uma-los.evaluate"
+                    "propagation.uma-los.evaluate",
+                    "link.uma-los.evaluate"
                   ]
                 },
                 "schema_versions": {
@@ -704,7 +1267,8 @@
                   "enum": [
                     "3gpp-element",
                     "3gpp-array",
-                    "3gpp-uma-los"
+                    "3gpp-uma-los",
+                    "uma-los-link-budget"
                   ]
                 },
                 "revision": {
@@ -712,7 +1276,8 @@
                     "tr38901-19.1.0-v1",
                     "tr38901-19.1.0-orientation-v1",
                     "tr38901-19.1.0-array-v1",
-                    "tr38901-19.1.0-uma-los-v1"
+                    "tr38901-19.1.0-uma-los-v1",
+                    "uma-los-budget-v1"
                   ]
                 }
               },
@@ -936,11 +1501,28 @@
               "invalid_array_input",
               "invalid_sweep_input",
               "invalid_propagation_input",
-              "unsupported_propagation_input"
+              "unsupported_propagation_input",
+              "invalid_link_budget_input",
+              "unsupported_link_budget_input",
+              "zero_array_response",
+              "unresolved_array_response",
+              "unrepresentable_link_budget"
             ]
           },
           "message": {
             "type": "string"
+          },
+          "cause": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -950,170 +1532,12 @@
         "additionalProperties": false
       },
       "Provenance": {
-        "type": "object",
-        "properties": {
-          "engine_version": {
-            "type": "string"
-          },
-          "model_id": {
-            "enum": [
-              "3gpp-element",
-              "3gpp-array",
-              "3gpp-uma-los"
-            ]
-          },
-          "model_revision": {
-            "enum": [
-              "tr38901-19.1.0-v1",
-              "tr38901-19.1.0-orientation-v1",
-              "tr38901-19.1.0-array-v1",
-              "tr38901-19.1.0-uma-los-v1"
-            ]
-          },
-          "references": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "document": {
-                  "const": "3GPP TR 38.901"
-                },
-                "version": {
-                  "const": "19.1.0"
-                },
-                "release": {
-                  "const": 19
-                },
-                "clauses": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "role": {
-                  "const": "baseline"
-                }
-              },
-              "required": [
-                "document",
-                "version",
-                "release",
-                "clauses",
-                "role"
-              ],
-              "additionalProperties": false
-            },
-            "minItems": 1
-          },
-          "coordinate_convention": {
-            "const": "right-handed-intrinsic-zyx-v1"
-          },
-          "array_convention": {
-            "const": "centered-yz-row-major-unit-norm-v1"
-          },
-          "phase_convention": {
-            "const": "positive-time-negative-distance-v1"
-          },
-          "speed_of_light_m_per_s": {
-            "enum": [
-              299792458,
-              300000000
-            ]
-          },
-          "grid_convention": {
-            "const": "angular-count-grid-v1"
-          },
-          "effective_environment_height_m": {
-            "const": 1
-          },
-          "propagation": {
-            "const": "deterministic-outdoor-los"
-          },
-          "shadow_fading": {
-            "const": "disabled"
-          },
-          "support_contract": {
-            "const": "uma-los-deterministic-low-ut-v1"
-          }
-        },
-        "required": [
-          "engine_version",
-          "model_id",
-          "model_revision",
-          "references"
-        ],
-        "additionalProperties": false,
-        "allOf": [
+        "oneOf": [
           {
-            "if": {
-              "properties": {
-                "model_revision": {
-                  "const": "tr38901-19.1.0-orientation-v1"
-                }
-              }
-            },
-            "then": {
-              "required": [
-                "coordinate_convention"
-              ]
-            }
+            "$ref": "#/components/schemas/ModelProvenance"
           },
           {
-            "if": {
-              "properties": {
-                "model_revision": {
-                  "const": "tr38901-19.1.0-array-v1"
-                }
-              }
-            },
-            "then": {
-              "required": [
-                "coordinate_convention",
-                "array_convention",
-                "phase_convention",
-                "speed_of_light_m_per_s"
-              ],
-              "properties": {
-                "speed_of_light_m_per_s": {
-                  "const": 299792458
-                }
-              }
-            }
-          },
-          {
-            "if": {
-              "properties": {
-                "model_revision": {
-                  "const": "tr38901-19.1.0-uma-los-v1"
-                }
-              }
-            },
-            "then": {
-              "required": [
-                "speed_of_light_m_per_s",
-                "effective_environment_height_m",
-                "propagation",
-                "shadow_fading",
-                "support_contract"
-              ],
-              "properties": {
-                "speed_of_light_m_per_s": {
-                  "const": 300000000
-                },
-                "effective_environment_height_m": {
-                  "const": 1
-                },
-                "propagation": {
-                  "const": "deterministic-outdoor-los"
-                },
-                "shadow_fading": {
-                  "const": "disabled"
-                },
-                "support_contract": {
-                  "const": "uma-los-deterministic-low-ut-v1"
-                }
-              }
-            }
+            "$ref": "#/components/schemas/BudgetProvenance"
           }
         ]
       },
@@ -1288,6 +1712,9 @@
           },
           {
             "$ref": "#/components/schemas/LosConfiguration"
+          },
+          {
+            "$ref": "#/components/schemas/BudgetConfiguration"
           }
         ]
       },
@@ -1348,6 +1775,9 @@
           },
           {
             "$ref": "#/components/schemas/LosResolvedConfiguration"
+          },
+          {
+            "$ref": "#/components/schemas/BudgetResolvedConfiguration"
           }
         ]
       },
@@ -1387,6 +1817,9 @@
           },
           {
             "$ref": "#/components/schemas/LosObservation"
+          },
+          {
+            "$ref": "#/components/schemas/BudgetObservation"
           }
         ]
       },
@@ -1633,7 +2066,7 @@
           "vertical_spacing_wavelengths"
         ],
         "additionalProperties": false,
-        "description": "Execution supports rows/columns 1\u20138 and spacing ratios [0.1,1]. Defaults: gNodeB 4x4, UE 1x1, both 0.5 wavelengths. Finite range errors are admitted and fail execution."
+        "description": "Execution supports rows/columns 1–8 and spacing ratios [0.1,1]. Defaults: gNodeB 4x4, UE 1x1, both 0.5 wavelengths. Finite range errors are admitted and fail execution."
       },
       "ArraySteering": {
         "oneOf": [
@@ -1980,7 +2413,7 @@
           "coefficient"
         ],
         "additionalProperties": false,
-        "description": "Phase matrix [UE element][gNodeB element] in principal radians [-pi,pi), row-major centered y\u2013z panels, columns fastest. Positive time, negative distance phase. Coefficient includes element amplitudes, normalized array factors and center phase; no attenuation, conducted-power value, noise or SNR. c=299792458 m/s."
+        "description": "Phase matrix [UE element][gNodeB element] in principal radians [-pi,pi), row-major centered y–z panels, columns fastest. Positive time, negative distance phase. Coefficient includes element amplitudes, normalized array factors and center phase; no attenuation, conducted-power value, noise or SNR. c=299792458 m/s."
       },
       "SweepEndpoint": {
         "type": "object",

@@ -102,3 +102,9 @@ server workflow must return 74.62859463890854 dB and display a monitor line with
 attenuation in dB, horizontal/3D geometry and breakpoint in metres, PL1 branch,
 disabled shadow fading and separate antenna gains. It uses the existing owned
 runtime/project/process fixtures and bounded event-based monitor readiness.
+
+Ticket 08 adds one tiny 35 m aggregate UMa LOS link-budget job through actual
+TOML/CLI/HTTP execution. It retrieves a finite SNR rounding to 60 dB and waits for
+the monitor to display `SNR 60.117595263 dB`. The same line labels received signal
+and noise in dBm and watts; detailed scientific/component tests remain separate.
+The fixture retains private runtime/project directories and owned process cleanup.

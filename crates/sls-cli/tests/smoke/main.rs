@@ -166,3 +166,14 @@ fn completes_and_displays_a_tiny_scalar_los_job() {
         "client/server and monitor must expose the unit-labelled reference LOS attenuation"
     );
 }
+
+#[test]
+fn completes_one_tiny_aggregate_link_budget() {
+    assert_eq!(
+        Workflow::new("budget-smoke")
+            .observe()
+            .expect("complete real budget smoke")["observed"],
+        serde_json::json!(60.0),
+        "tiny budget must produce expected rounded SNR 60 dB and render the bounded monitor"
+    );
+}

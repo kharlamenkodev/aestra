@@ -179,3 +179,10 @@ actual TOML CLI wait/detach and monitor observation, plus one tiny LOS smoke job
 The [reference provenance](science/reference/uma-los/README.md) records the executed
 pinned Sionna geometry adaptation and independent high-precision decimal route.
 No Python or reference-tool dependency enters normal Rust tests.
+
+Ticket 08 adds standalone aggregate UMa LOS budgets with independent high-precision
+fixtures, finite/null support checks, real HTTP radio/geometry variation, snapshot
+replay and causal errors, actual TOML CLI wait/detach and monitor observations,
+plus one tiny coherent budget smoke. The [budget contract](science/link-budget-contract.md)
+and [reference provenance](science/reference/link-budget/README.md) distinguish the
+engineering bandwidth/noise assumptions from future NR resource allocation.

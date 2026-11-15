@@ -1,7 +1,7 @@
 mod array;
 mod propagation;
 use crate::jobs::AdmissionError;
-use array::{ArrayInput, ArrayWorkload, SweepInput, SweepWorkload};
+use array::{ArrayInput, ArrayWorkload, BudgetInput, BudgetWorkload, SweepInput, SweepWorkload};
 use propagation::{LosInput, LosWorkload};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -13,6 +13,8 @@ use sls_core::{
 #[derive(Deserialize)]
 #[serde(tag = "kind")]
 pub(crate) enum Configuration {
+    #[serde(rename = "link.uma-los.evaluate")]
+    Budget(BudgetInput),
     #[serde(rename = "propagation.uma-los.evaluate")]
     Los(LosInput),
     #[serde(rename = "antenna.element.evaluate")]
@@ -92,6 +94,12 @@ impl Workload {
 
     fn selection(&self) -> (&Model, u32, &'static str, &'static str) {
         match &self.input {
+            Configuration::Budget(input) => (
+                &input.model,
+                input.schema_version,
+                "uma-los-link-budget",
+                "uma-los-budget-v1",
+            ),
             Configuration::Los(input) => (
                 &input.model,
                 input.schema_version,
@@ -142,6 +150,7 @@ impl Evaluation for Workload {
             ));
         }
         let mut resolved = match &self.input {
+            Configuration::Budget(input) => return BudgetWorkload::new(input).resolved(),
             Configuration::Los(input) => return LosWorkload::new(input).resolved(),
             Configuration::Sweep(input) => return SweepWorkload::new(input).resolved(),
             Configuration::Array(input) => return ArrayWorkload::new(input).resolved(),
@@ -170,6 +179,7 @@ impl Evaluation for Workload {
 
     fn observation(&self) -> Result<Value, crate::workload::EvaluationFailure> {
         match &self.input {
+            Configuration::Budget(input) => BudgetWorkload::new(input).observation(),
             Configuration::Los(input) => LosWorkload::new(input).observation(),
             Configuration::Sweep(input) => SweepWorkload::new(input).observation(),
             Configuration::Array(input) => ArrayWorkload::new(input).observation(),
@@ -196,6 +206,9 @@ impl Evaluation for Workload {
     }
 
     fn provenance(&self) -> Value {
+        if let Configuration::Budget(input) = &self.input {
+            return BudgetWorkload::new(input).provenance();
+        }
         if let Configuration::Los(input) = &self.input {
             return LosWorkload::new(input).provenance();
         }
@@ -290,6 +303,7 @@ impl EndpointPatternResponse for EndpointPattern<'_> {
 
 #[derive(Debug)]
 pub(crate) enum EvaluationFailure {
+    Budget(sls_core::BudgetError),
     Existing(crate::Failure),
     Propagation(sls_core::LosError),
 }
@@ -311,6 +325,7 @@ impl From<sls_core::LosError> for EvaluationFailure {
 impl std::fmt::Display for EvaluationFailure {
     fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Budget(error) => std::fmt::Display::fmt(error, output),
             Self::Existing(error) => std::fmt::Display::fmt(error, output),
             Self::Propagation(error) => std::fmt::Display::fmt(error, output),
         }

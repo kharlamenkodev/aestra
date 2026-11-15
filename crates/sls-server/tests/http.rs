@@ -849,3 +849,6 @@ mod sweeps;
 
 #[path = "http/propagation.rs"]
 mod propagation;
+
+#[path = "http/budget.rs"]
+mod budget;

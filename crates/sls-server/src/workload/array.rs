@@ -239,3 +239,6 @@ impl ArrayObservation {
 
 mod sweep;
 pub(super) use sweep::{SweepInput, SweepWorkload};
+
+mod budget;
+pub(super) use budget::{BudgetInput, BudgetWorkload};

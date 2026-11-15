@@ -106,3 +106,5 @@ mod propagation;
 pub use propagation::{
     Carrier, LosBranch, LosDistance, LosError, LosGeometry, Propagation, UmaLos,
 };
+
+pub use array::{BudgetError, BudgetEvaluation, BudgetRadio, BudgetReport, LinkBudget};

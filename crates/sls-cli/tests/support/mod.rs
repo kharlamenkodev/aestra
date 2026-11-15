@@ -1,3 +1,5 @@
+mod budget;
+use budget::BudgetWorkflow;
 mod propagation;
 use propagation::LosWorkflow;
 mod sweeps;
@@ -101,6 +103,10 @@ impl Observation for Workflow<'_> {
             ServiceCleanup::new(&record, handle)
         };
 
+        if self.scenario.starts_with("budget-") {
+            return BudgetWorkflow::new(&runtime, &project, &client, &first, self.scenario)
+                .observe();
+        }
         if self.scenario.starts_with("los-") {
             return LosWorkflow::new(&runtime, &project, &client, &first, self.scenario).observe();
         }

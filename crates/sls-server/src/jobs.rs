@@ -97,7 +97,23 @@ impl JobRecords for Jobs<'_> {
             }
             Err(error) => {
                 job["state"] = json!("failed");
-                let code = if job["configuration"]["kind"] == "propagation.uma-los.evaluate" {
+                let code = if job["configuration"]["kind"] == "link.uma-los.evaluate" {
+                    match &error {
+                        crate::workload::EvaluationFailure::Budget(
+                            sls_core::BudgetError::Propagation(sls_core::LosError::Unsupported(..)),
+                        ) => "unsupported_link_budget_input",
+                        crate::workload::EvaluationFailure::Budget(
+                            sls_core::BudgetError::ZeroResponse(..),
+                        ) => "zero_array_response",
+                        crate::workload::EvaluationFailure::Budget(
+                            sls_core::BudgetError::UnresolvedResponse(..),
+                        ) => "unresolved_array_response",
+                        crate::workload::EvaluationFailure::Budget(
+                            sls_core::BudgetError::Representation(..),
+                        ) => "unrepresentable_link_budget",
+                        _ => "invalid_link_budget_input",
+                    }
+                } else if job["configuration"]["kind"] == "propagation.uma-los.evaluate" {
                     match &error {
                         crate::workload::EvaluationFailure::Propagation(
                             sls_core::LosError::Unsupported(..),
@@ -112,6 +128,11 @@ impl JobRecords for Jobs<'_> {
                     "invalid_element_input"
                 };
                 job["error"] = json!({"code":code,"message":error.to_string()});
+                if let crate::workload::EvaluationFailure::Budget(cause) = &error
+                    && let Some(source) = std::error::Error::source(cause)
+                {
+                    job["error"]["cause"] = json!({"message":source.to_string()});
+                }
             }
         }
         job["finished_at"] = json!(OffsetDateTime::now_utc().format(&Rfc3339)?);

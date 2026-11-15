@@ -1,0 +1,15 @@
+schema_version = 1
+kind = "link.uma-los.evaluate"
+carrier_hz = 3500000000
+[model]
+id = "uma-los-link-budget"
+[gnb]
+position_m = [0, 0, 25]
+[ue]
+position_m = [35, 0, 1.5]
+[radio]
+total_conducted_power_dbm = 46
+channel_bandwidth_hz = 20000000
+subcarrier_spacing_hz = 30000
+source_temperature_k = 290
+ue_noise_figure_db = 7

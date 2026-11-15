@@ -135,6 +135,19 @@ impl ArrayLink {
         Self { carrier, gnb, ue }
     }
 
+    fn outdoor_path(&self) -> crate::UmaLos {
+        let tx = self.gnb.position;
+        let rx = self.ue.position;
+        crate::UmaLos::new(
+            crate::LosGeometry::new(
+                crate::LosDistance::Horizontal((rx[0] - tx[0]).hypot(rx[1] - tx[1])),
+                tx[2],
+                rx[2],
+            ),
+            crate::Carrier::Hertz(self.carrier),
+        )
+    }
+
     fn geometry(&self) -> Result<([f64; 3], [f64; 3], f64), InvalidInput> {
         for (field, value, minimum, maximum) in [
             ("carrier_hz", self.carrier, 0.5e9, 100e9),
@@ -225,3 +238,6 @@ pub use sweep::{
     AngularAxis, AngularGrid, AngularSweep, AxisEnd, GridError, GridResolution, PointResponse,
     SweepEndpoint, SweepError, SweepPoint, SweepResponse,
 };
+
+mod budget;
+pub use budget::{BudgetError, BudgetEvaluation, BudgetRadio, BudgetReport, LinkBudget};
