@@ -2,6 +2,7 @@ use super::{
     AdmissionError, ElementParameters, Endpoint, EndpointPattern, EndpointPatternResponse,
     Evaluation, Model, Orientation,
 };
+use crate::workload::ScalarObservation;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sls_core::{
@@ -92,30 +93,7 @@ impl Evaluation for ArrayWorkload<'_> {
             "gnb":self.input.gnb.resolved(4,&SteeringInput::Geometric {}),
             "ue":self.input.ue.resolved(1,&SteeringInput::LocalBoresight {})}))
     }
-    fn observation(&self) -> Result<Value, crate::workload::EvaluationFailure> {
-        let gnb = ArrayPattern::new(self.input.gnb.antenna(), 4, &SteeringInput::Geometric {});
-        let ue = ArrayPattern::new(
-            self.input.ue.antenna(),
-            1,
-            &SteeringInput::LocalBoresight {},
-        );
-        let link = ArrayLink::new(
-            self.input.carrier_hz,
-            gnb.core(self.input.gnb.position_m),
-            ue.core(self.input.ue.position_m),
-        );
-        let [gt, gr] = link.element_observations()?;
-        let [at, ar] = link.array_factors()?;
-        let [re, im] = link.coefficient()?;
-        let phases = link.direct_path_phases()?;
-        let wavelength = 299792458.0 / self.input.carrier_hz;
-        Ok(
-            json!({"gnb":ArrayObservation::new(gt,at).json(),"ue":ArrayObservation::new(gr,ar).json(),
-            "wavelength_m":wavelength,
-            "gnb_spacing_m":gnb.spacing(wavelength),"ue_spacing_m":ue.spacing(wavelength),
-            "direct_path_phases_rad":phases,"coefficient":{"real":re,"imaginary":im}}),
-        )
-    }
+
     fn provenance(&self) -> Value {
         ArrayReference::new("tr38901-19.1.0-array-v1").provenance()
     }
@@ -242,3 +220,30 @@ pub(super) use sweep::{SweepInput, SweepWorkload};
 
 mod budget;
 pub(super) use budget::{BudgetInput, BudgetWorkload, DistanceInput, DistanceWorkload};
+
+impl ScalarObservation for ArrayWorkload<'_> {
+    fn observation(&self) -> Result<Value, crate::workload::EvaluationFailure> {
+        let gnb = ArrayPattern::new(self.input.gnb.antenna(), 4, &SteeringInput::Geometric {});
+        let ue = ArrayPattern::new(
+            self.input.ue.antenna(),
+            1,
+            &SteeringInput::LocalBoresight {},
+        );
+        let link = ArrayLink::new(
+            self.input.carrier_hz,
+            gnb.core(self.input.gnb.position_m),
+            ue.core(self.input.ue.position_m),
+        );
+        let [gt, gr] = link.element_observations()?;
+        let [at, ar] = link.array_factors()?;
+        let [re, im] = link.coefficient()?;
+        let phases = link.direct_path_phases()?;
+        let wavelength = 299792458.0 / self.input.carrier_hz;
+        Ok(
+            json!({"gnb":ArrayObservation::new(gt,at).json(),"ue":ArrayObservation::new(gr,ar).json(),
+            "wavelength_m":wavelength,
+            "gnb_spacing_m":gnb.spacing(wavelength),"ue_spacing_m":ue.spacing(wavelength),
+            "direct_path_phases_rad":phases,"coefficient":{"real":re,"imaginary":im}}),
+        )
+    }
+}

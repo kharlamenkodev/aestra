@@ -114,3 +114,12 @@ Ticket 09 adds one two-row LOS distance smoke: the actual executable submits
 in the monitor. Full 194-row scientific/reference acceptance belongs to the core
 and HTTP integration suites; all-page wait/detach/snapshot/navigation and failure
 behavior belongs to E2E. Existing process ownership and readiness bounds apply.
+
+Ticket10 adds one actual executable monitor cancellation smoke. An owned HTTP service
+uses a legitimate injected evaluator wrapping the real scalar engine, synchronized
+through a channel event. The monitor sends `c <job UUID>` through stdin; the fixture
+observes cancellation_requested through the public API, releases evaluation and
+checks the actual cancelled terminal state plus monitor rendering. No fake workload,
+sleep or production delay is used. The service worker, monitor child, output reader
+and temporary directories are owned and joined/reaped on exit. The 2-second gate
+and all existing compiled numerical smoke paths remain unchanged.

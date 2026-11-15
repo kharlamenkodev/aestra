@@ -222,47 +222,39 @@ fn rejects_antenna_input_in_attenuation_only_workloads() {
 }
 #[test]
 fn freezes_original_inputs_during_execution() {
-    assert_eq!(
-        Input::new(None)
-            .case()
-            .replay()
-            .expect("replay LOS snapshot")["snapshot"],
-        true,
-        "immutable LOS replay must preserve snapshot"
-    );
+    Input::new(None)
+        .case()
+        .replay("snapshot", |before, after| {
+            assert_eq!(after, before, "LOS must preserve snapshot")
+        })
+        .expect("observe both complete replay records");
 }
 #[test]
 fn freezes_model_provenance_during_execution() {
-    assert_eq!(
-        Input::new(None)
-            .case()
-            .replay()
-            .expect("replay LOS snapshot")["provenance"],
-        true,
-        "immutable LOS replay must preserve provenance"
-    );
+    Input::new(None)
+        .case()
+        .replay("provenance", |before, after| {
+            assert_eq!(after, before, "LOS must preserve provenance")
+        })
+        .expect("observe both complete replay records");
 }
 #[test]
 fn replays_a_snapshot_without_numerical_drift() {
-    assert_eq!(
-        Input::new(None)
-            .case()
-            .replay()
-            .expect("replay LOS snapshot")["replayed_result"],
-        true,
-        "immutable LOS replay must preserve replayed_result"
-    );
+    Input::new(None)
+        .case()
+        .replay("replayed_result", |before, after| {
+            assert_eq!(after, before, "LOS must preserve replayed_result")
+        })
+        .expect("observe both complete replay records");
 }
 #[test]
 fn replays_the_pinned_provenance() {
-    assert_eq!(
-        Input::new(None)
-            .case()
-            .replay()
-            .expect("replay LOS snapshot")["replayed_provenance"],
-        true,
-        "immutable LOS replay must preserve replayed_provenance"
-    );
+    Input::new(None)
+        .case()
+        .replay("replayed_provenance", |before, after| {
+            assert_eq!(after, before, "LOS must preserve replayed_provenance")
+        })
+        .expect("observe both complete replay records");
 }
 
 #[test]

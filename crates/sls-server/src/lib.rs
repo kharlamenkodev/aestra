@@ -1,6 +1,8 @@
 //! Loopback service, discovery and HTTP client boundary; independent of the numerical engine.
 
 mod discovery;
+mod evaluation;
+mod executor;
 mod jobs;
 mod project;
 mod record;
@@ -11,9 +13,11 @@ pub use discovery::{
     Discovery, LocalService, RecordError, Registration, RuntimeLocation, ServiceLocation,
     ServiceRecord, UserRuntime,
 };
+pub use evaluation::{EvaluationOutcome, EvaluationProgress, JobEvaluation, NumericalEvaluation};
 pub use project::{Directory, ProjectDirectory};
 pub use record::{LocalRecord, Publish};
 pub use service::{HttpService, Service};
+pub use workload::EvaluationFailure;
 
 use serde_json::Value;
 use std::time::Duration;

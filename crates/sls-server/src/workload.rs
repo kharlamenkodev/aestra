@@ -86,8 +86,16 @@ struct ElementParameters {
 
 pub(crate) trait Evaluation {
     fn resolved(&self) -> Result<Value, AdmissionError>;
-    fn observation(&self) -> Result<Value, crate::workload::EvaluationFailure>;
     fn provenance(&self) -> Value;
+}
+pub(crate) trait ScalarObservation {
+    fn observation(&self) -> Result<Value, EvaluationFailure>;
+}
+pub(crate) trait CooperativeEvaluation {
+    fn controlled(
+        &self,
+        progress: &dyn crate::EvaluationProgress,
+    ) -> Result<crate::EvaluationOutcome, EvaluationFailure>;
 }
 pub(crate) struct Workload {
     input: Configuration,
@@ -189,35 +197,6 @@ impl Evaluation for Workload {
         Ok(resolved)
     }
 
-    fn observation(&self) -> Result<Value, crate::workload::EvaluationFailure> {
-        match &self.input {
-            Configuration::Distance(input) => DistanceWorkload::new(input).observation(),
-            Configuration::Budget(input) => BudgetWorkload::new(input).observation(),
-            Configuration::Los(input) => LosWorkload::new(input).observation(),
-            Configuration::Sweep(input) => SweepWorkload::new(input).observation(),
-            Configuration::Array(input) => ArrayWorkload::new(input).observation(),
-            Configuration::Element(input) => Ok(json!({
-                "gain_dbi":Element::new(input.direction.zenith_deg,input.direction.azimuth_deg,Pattern::new(input.element_parameters.as_ref()).core()).gain_dbi()?,
-                "zenith_deg":input.direction.zenith_deg,"azimuth_deg":input.direction.azimuth_deg})),
-            Configuration::Endpoints(input) => {
-                let [gnb, ue] = OrientedLink::new(
-                    Ray::new(input.direction.zenith_deg, input.direction.azimuth_deg),
-                    EndpointPattern::new(&input.gnb).antenna(),
-                    EndpointPattern::new(&input.ue).antenna(),
-                )
-                .observations()?;
-                Ok(
-                    json!({"gnb":{"zenith_deg":gnb[0],"azimuth_deg":gnb[1],"gain_dbi":gnb[2]},
-                    "ue":{"zenith_deg":ue[0],"azimuth_deg":ue[1],"gain_dbi":ue[2]},
-                    "global_direction":{"zenith_deg":input.direction.zenith_deg,"azimuth_deg":input.direction.azimuth_deg},
-                    "gnb_global_look_direction":{"zenith_deg":input.direction.zenith_deg,"azimuth_deg":input.direction.azimuth_deg},
-                    "ue_global_look_direction":{"zenith_deg":180.0-input.direction.zenith_deg,
-                        "azimuth_deg":if input.direction.azimuth_deg >= 0.0 { input.direction.azimuth_deg-180.0 } else { input.direction.azimuth_deg+180.0 }}}),
-                )
-            }
-        }
-    }
-
     fn provenance(&self) -> Value {
         if let Configuration::Distance(input) = &self.input {
             return DistanceWorkload::new(input).provenance();
@@ -317,11 +296,20 @@ impl EndpointPatternResponse for EndpointPattern<'_> {
     }
 }
 
+/// Numerical or runtime evaluation failure retaining the original typed cause.
 #[derive(Debug)]
-pub(crate) enum EvaluationFailure {
+pub enum EvaluationFailure {
+    /// An evaluator unwound; its panic hook retains the original diagnostic.
+    Panicked,
+    /// Runtime, collaborator or serialization failure retaining the original cause.
+    Runtime(crate::Failure),
+    /// Indexed distance evaluation failure.
     Distance(sls_core::DistanceError),
+    /// Aggregate budget failure.
     Budget(sls_core::BudgetError),
+    /// Existing antenna or angular failure with its original cause.
     Existing(crate::Failure),
+    /// Scalar propagation failure.
     Propagation(sls_core::LosError),
 }
 impl From<sls_core::InvalidInput> for EvaluationFailure {
@@ -342,10 +330,95 @@ impl From<sls_core::LosError> for EvaluationFailure {
 impl std::fmt::Display for EvaluationFailure {
     fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Panicked => output.write_str("evaluator panicked; see server diagnostics"),
+            Self::Runtime(error) => std::fmt::Display::fmt(error, output),
             Self::Distance(error) => std::fmt::Display::fmt(error, output),
             Self::Budget(error) => std::fmt::Display::fmt(error, output),
             Self::Existing(error) => std::fmt::Display::fmt(error, output),
             Self::Propagation(error) => std::fmt::Display::fmt(error, output),
         }
+    }
+}
+
+impl std::error::Error for EvaluationFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(match self {
+            Self::Panicked => return None,
+            Self::Runtime(error) | Self::Existing(error) => error.as_ref(),
+            Self::Distance(error) => error,
+            Self::Budget(error) => error,
+            Self::Propagation(error) => error,
+        })
+    }
+}
+
+impl CooperativeEvaluation for Workload {
+    fn controlled(
+        &self,
+        progress: &dyn crate::EvaluationProgress,
+    ) -> Result<crate::EvaluationOutcome, EvaluationFailure> {
+        let scalar: Box<dyn ScalarObservation + '_> = match &self.input {
+            Configuration::Distance(input) => {
+                return DistanceWorkload::new(input).controlled(progress);
+            }
+            Configuration::Sweep(input) => return SweepWorkload::new(input).controlled(progress),
+            Configuration::Budget(input) => Box::new(BudgetWorkload::new(input)),
+            Configuration::Los(input) => Box::new(LosWorkload::new(input)),
+            Configuration::Array(input) => Box::new(ArrayWorkload::new(input)),
+            Configuration::Element(input) => Box::new(ElementWorkload::new(input)),
+            Configuration::Endpoints(input) => Box::new(EndpointWorkload::new(input)),
+        };
+        if !progress.checkpoint(0).map_err(EvaluationFailure::Runtime)? {
+            return Ok(crate::EvaluationOutcome::Cancelled);
+        }
+        let result = scalar.observation()?;
+        if !progress.checkpoint(1).map_err(EvaluationFailure::Runtime)? {
+            return Ok(crate::EvaluationOutcome::Cancelled);
+        }
+        Ok(crate::EvaluationOutcome::Complete(result))
+    }
+}
+struct ElementWorkload<'a> {
+    input: &'a ElementInput,
+}
+impl<'a> ElementWorkload<'a> {
+    fn new(input: &'a ElementInput) -> Self {
+        Self { input }
+    }
+}
+impl ScalarObservation for ElementWorkload<'_> {
+    fn observation(&self) -> Result<Value, EvaluationFailure> {
+        let input = self.input;
+        Ok(
+            json!({"gain_dbi":Element::new(input.direction.zenith_deg,input.direction.azimuth_deg,Pattern::new(input.element_parameters.as_ref()).core()).gain_dbi()?,
+            "zenith_deg":input.direction.zenith_deg,"azimuth_deg":input.direction.azimuth_deg}),
+        )
+    }
+}
+struct EndpointWorkload<'a> {
+    input: &'a EndpointInput,
+}
+impl<'a> EndpointWorkload<'a> {
+    fn new(input: &'a EndpointInput) -> Self {
+        Self { input }
+    }
+}
+impl ScalarObservation for EndpointWorkload<'_> {
+    fn observation(&self) -> Result<Value, EvaluationFailure> {
+        let input = self.input;
+        let [gnb, ue] = OrientedLink::new(
+            Ray::new(input.direction.zenith_deg, input.direction.azimuth_deg),
+            EndpointPattern::new(&input.gnb).antenna(),
+            EndpointPattern::new(&input.ue).antenna(),
+        )
+        .observations()?;
+        Ok(
+            json!({"gnb":{"zenith_deg":gnb[0],"azimuth_deg":gnb[1],"gain_dbi":gnb[2]},
+            "ue":{"zenith_deg":ue[0],"azimuth_deg":ue[1],"gain_dbi":ue[2]},
+            "global_direction":{"zenith_deg":input.direction.zenith_deg,"azimuth_deg":input.direction.azimuth_deg},
+            "gnb_global_look_direction":{"zenith_deg":input.direction.zenith_deg,"azimuth_deg":input.direction.azimuth_deg},
+            "ue_global_look_direction":{"zenith_deg":180.0-input.direction.zenith_deg,
+            "azimuth_deg":if input.direction.azimuth_deg>=0.0 {input.direction.azimuth_deg-180.0} else {input.direction.azimuth_deg+180.0}}}),
+        )
     }
 }

@@ -1,0 +1,42 @@
+All verification complete. Delivering the final independent review.
+
+# Independent Kimi Review — Ticket 10 (baseline e9c656a, all changes uncommitted)
+
+Method: one parallel Standards subagent pass plus my own direct Spec pass and evidence verification (the second subagent did not report before the parent directive; its axis was completed directly by me — stated limitation). No files changed, no fixes applied, CI not rerun.
+
+Verified independently of the report: final CI log SHA-256 matches the claimed `724b5043…`; 18/18 stages, 815/815 tests, coverage 96.18/95.68/93.35 with per-file ≥90% — report is accurate, including its honest acknowledgment of earlier failed gates (all claimed failed logs exist and do fail).
+
+## Standards (EO > Angry > Rust; ≤400 words)
+
+**Critical:** none. No swallowed fatal faults (runtime fault kills boot with cause, `executor.rs:133-136`); panic → typed `worker_panicked`, no downcast (`executor.rs:130`); no fabricated success; no interior mutability, global registry, pub constants/statics, getters, or delay/fake-workload hooks introduced (grepped). Core `row` port computes through caller-supplied report, no stored results.
+
+**Major**
+1. Fixture performs the real verification — `tests/fixtures/controlled.rs:517-544,558-569,362-366`: expected/observed comparisons live inside fixture behavior, returning `json!(true)`; `tests/runtime.rs:474-526` then asserts a constant. Violates angry-tests.md:48 ("fixture must not assert on behalf of the test") in spirit and hollows the EO single-assertion rule. *Consequence:* test bodies appear declarative while pass/fail is fixture-internal. *Correction:* fixtures return observed values; tests hold the one `assert_eq!`. Mitigation: fixture errors carry full expected/observed diagnostics surfaced via `.expect(...)`.
+
+**Minor**
+2. String-pointer scenario engine — `controlled.rs` (`pointer: &'static str`, ~15 switches at :428-571): Repeated Switches + Mysterious Name; split per-scenario fixtures. (Judgement.)
+3. Duplicated grid fetch + 65536 check in `rows`/`row` — `sls-core/.../distance.rs:139-156` vs `:166-179`; now repeated per row (O(n²) re-validation). Extract one bound-checked grid method. (Smell + perf nit.)
+4. Duplicated checkpoint/`try_from` boilerplate per point — `workload/array/sweep.rs:138-146`, `workload/array/budget/distance.rs:144-165`. Extract a shared point-boundary step. (Smell.)
+5. Defensive fabricated Runtime failure — `sweep.rs:151-166` rebuilds a 1×1 `AngularSweep` per point and errors `"singleton sweep returned no point"` (unreachable; boot-fatal if it fired). Judgement; a per-point angular core port would remove both the rebuild and the guard. Truthful, not success-fabrication.
+6. Teardown policy in `Drop` — `tests/support/resources.rs:67-86` (retry shutdown loop). RAII release is required, but drain *behavior* belongs in an explicit method. (Judgement.)
+
+**Nit:** `jobs.rs:226` tuple `(u16, Value)` return (acceptable at wire boundary); `submission.rs:71-72` extends pre-existing `yield_now` spin to `queued`.
+
+**Clean:** `executor.rs`, `evaluation.rs`, `jobs.rs` lifecycle, all 58 new/changed unit+runtime tests (each: verb-led, 1 assertion, ≤12 nonblank lines — machine-checked), `terminal.rs`, cli `cancellation.rs` (real TUI binary, public HTTP, channel-gated genuine engine, RAII joins).
+
+## Spec (operational contract; ≤400 words)
+
+No critical/major findings. Every contract item verified in code:
+
+1. **FIFO/admission** — single `WorkerSession` (`executor.rs`), `admission_sequence` = count+1 assigned at publish (`jobs.rs:39,148-163`), serialized by the single-threaded request boundary; queued+snapshot published before `enqueue` (`service.rs:409-429`); 202 returns before evaluation. Unbounded mpsc queue — honestly documented.
+2. **Responsiveness** — worker on own thread; serve loop `recv_timeout(10ms)` + `worker.healthy()?` (`service.rs:79-84`); tests `registers_projects_while_evaluation_is_blocked`, health/status/pending-result pass (CI log 792-799/815).
+3. **States/progress** — verified `start`/`checkpoint`/`cancel`/`finish` (`jobs.rs:186-282`); started/finished timestamps exactly at transitions; 8-byte LE sidecar with monotonic+bounds validation; observations take the same per-job `flock` (no torn reads).
+4. **Arbitration** — `finish` under lock: `cancellation_requested` beats `Ok(Complete)`; committed terminal beats late cancel (returns actual record, 200); incomplete-success rejected; `Cancelled` outcome withholds table; 409 carries `job_state`. Both orders tested (`returns_committed_success/failure_in_the_cancel_response`, `retains_completed_points_when_commit_cancel_wins`, N/N-cancelled case).
+5. **Faults** — ordinary failure releases FIFO; panic caught without downcast, worker proceeds; runtime fault propagates and fails boot (`terminates_the_boot_on_runtime_fault`); no eternally-running served job.
+6. **Shutdown** — busy (incl. cancel-requested running) → 409 `server_busy`, no state change; idle → 202 draining, stop+join in `WorkerSession::Drop` before boot storage teardown; limitation documented (`server-api.md:98-100`).
+7. **Disconnect/TUI** — client drop tested (`retains_work_after_submission_client_disconnect`); TUI `c <UUID>` POSTs `{}` to the exact public route (`monitor.rs:194-204`); smoke/e2e observe terminal outcome through real HTTP.
+8. **Invariants** — `distance.rs` refactor is computation-preserving (per-point body identical; `rows` = ordered `collect` of `row`); capabilities: `cancellation:true`, durability/exports false; all 7 workloads/6 revisions retained; OpenAPI YAML ≡ served JSON (cancel path, new fields, 18/18 `cancel` refs both files). No export/restart/PDSCH creep.
+
+**Minor:** admission-publish→enqueue-failure returns 500 `worker_unavailable` with record transiently queued — consistent with contract (boot then fails via `healthy()`), but the record briefly reads queued on a dying boot. Informational only.
+
+**Counts:** Standards 0C/1M/4minor/2nit; Spec 0C/0M/1 informational. Worst: Standards #1 (fixture-internal verification). **Readiness:** operationally correct, spec-faithful, evidence honest; ready for commit authorization — Standards #1 and minors are correction-worthy but non-blocking judgement calls. Limit: I did not rerun CI; scheduling claims rest on the verified final log plus code inspection.

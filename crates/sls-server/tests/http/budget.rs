@@ -415,62 +415,52 @@ impl Failure {
 
 #[test]
 fn preserves_snapshot_of_budget_jobs() {
-    assert_eq!(
-        Input::new("reference", None)
-            .case()
-            .replay()
-            .expect("replay budget snapshot")["snapshot"],
-        json!(true),
-        "budget snapshot must survive immutable snapshot replay"
-    );
+    Input::new("reference", None)
+        .case()
+        .replay("snapshot", |before, after| {
+            assert_eq!(after, before, "budget must preserve snapshot")
+        })
+        .expect("observe both complete replay records");
 }
 
 #[test]
 fn preserves_provenance_of_budget_jobs() {
-    assert_eq!(
-        Input::new("reference", None)
-            .case()
-            .replay()
-            .expect("replay budget snapshot")["provenance"],
-        json!(true),
-        "budget provenance must survive immutable snapshot replay"
-    );
+    Input::new("reference", None)
+        .case()
+        .replay("provenance", |before, after| {
+            assert_eq!(after, before, "budget must preserve provenance")
+        })
+        .expect("observe both complete replay records");
 }
 
 #[test]
 fn preserves_replayed_configuration_of_budget_jobs() {
-    assert_eq!(
-        Input::new("reference", None)
-            .case()
-            .replay()
-            .expect("replay budget snapshot")["replayed_configuration"],
-        json!(true),
-        "budget replayed_configuration must survive immutable snapshot replay"
-    );
+    Input::new("reference", None)
+        .case()
+        .replay("replayed_configuration", |before, after| {
+            assert_eq!(after, before, "budget must preserve replayed_configuration")
+        })
+        .expect("observe both complete replay records");
 }
 
 #[test]
 fn preserves_replayed_provenance_of_budget_jobs() {
-    assert_eq!(
-        Input::new("reference", None)
-            .case()
-            .replay()
-            .expect("replay budget snapshot")["replayed_provenance"],
-        json!(true),
-        "budget replayed_provenance must survive immutable snapshot replay"
-    );
+    Input::new("reference", None)
+        .case()
+        .replay("replayed_provenance", |before, after| {
+            assert_eq!(after, before, "budget must preserve replayed_provenance")
+        })
+        .expect("observe both complete replay records");
 }
 
 #[test]
 fn preserves_replayed_result_of_budget_jobs() {
-    assert_eq!(
-        Input::new("reference", None)
-            .case()
-            .replay()
-            .expect("replay budget snapshot")["replayed_result"],
-        json!(true),
-        "budget replayed_result must survive immutable snapshot replay"
-    );
+    Input::new("reference", None)
+        .case()
+        .replay("replayed_result", |before, after| {
+            assert_eq!(after, before, "budget must preserve replayed_result")
+        })
+        .expect("observe both complete replay records");
 }
 
 #[test]

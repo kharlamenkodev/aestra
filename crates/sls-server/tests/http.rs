@@ -30,7 +30,7 @@ fn advertises_only_supported_capabilities() {
         ApiCase::new("features")
             .observe()
             .expect("query capabilities"),
-        json!({"job_submission":true,"cancellation":false,"durable_jobs":false,"exports":false}),
+        json!({"job_submission":true,"cancellation":true,"durable_jobs":false,"exports":false}),
         "the skeleton must advertise only implemented capabilities"
     );
 }
@@ -317,13 +317,13 @@ fn rejects_unknown_job_reads() {
 }
 
 #[test]
-fn reports_cancellation_as_unavailable() {
+fn rejects_cancellation_of_unknown_jobs() {
     assert_eq!(
         ApiCase::new("deferred-cancel")
             .observe()
             .expect("request a documented deferred operation"),
-        json!([501, "feature_not_available"]),
-        "a documented deferred route must explicitly report unavailable behavior without inventing a job"
+        json!([404, "job_not_found"]),
+        "cancellation must reject unknown identities without inventing a job"
     );
 }
 
@@ -361,12 +361,12 @@ fn classifies_unknown_routes_before_resolving_project_identity() {
 }
 
 #[test]
-fn observes_running_admission() {
+fn observes_queued_admission() {
     assert_eq!(
         ApiCase::new("element-admission")
             .observe()
             .expect("observe isolated element HTTP contract"),
-        json!([202,"running",{"completed_points":0,"total_points":1}]),
+        json!([202,"queued",{"completed_points":0,"total_points":1}]),
         "verify admission public element contract"
     );
 }
@@ -661,17 +661,61 @@ fn preserves_near_pole_meridian_over_http() {
         [0.000001, 65.0, -22.0]
     );
 }
-#[test]
-fn freezes_endpoint_snapshots_and_reproduces_the_observation() {
-    assert_eq!(
+struct EndpointReplay<'a> {
+    field: &'a str,
+}
+impl<'a> EndpointReplay<'a> {
+    fn new(field: &'a str) -> Self {
+        Self { field }
+    }
+    fn records<T>(
+        &self,
+        report: impl FnOnce(&serde_json::Value, &serde_json::Value) -> T,
+    ) -> Result<T, sls_server::Failure> {
         EndpointCase::new(
-            OrientedInput::new([90.0, 0.0], [[30.0; 3], [180.0, 0.0, 0.0]]).configuration()
+            OrientedInput::new([90.0, 0.0], [[30.0; 3], [180.0, 0.0, 0.0]]).configuration(),
         )
-        .replay()
-        .expect("repeat resolved endpoint configuration"),
-        json!({"snapshot":true,"provenance":true,"replayed_configuration":true,"replayed_provenance":true,"replayed_result":true}),
-        "admission snapshot, provenance and replayed geometry must remain immutable"
-    );
+        .replay(self.field, report)
+    }
+}
+#[test]
+fn freezes_endpoint_configuration_during_execution() {
+    EndpointReplay::new("snapshot")
+        .records(|before, after| assert_eq!(after, before, "endpoint must preserve snapshot"))
+        .expect("observe both complete endpoint records");
+}
+#[test]
+fn freezes_endpoint_provenance_during_execution() {
+    EndpointReplay::new("provenance")
+        .records(|before, after| assert_eq!(after, before, "endpoint must preserve provenance"))
+        .expect("observe both complete endpoint records");
+}
+#[test]
+fn replays_the_complete_endpoint_configuration() {
+    EndpointReplay::new("replayed_configuration")
+        .records(|before, after| {
+            assert_eq!(
+                after, before,
+                "endpoint must preserve replayed_configuration"
+            )
+        })
+        .expect("observe both complete endpoint records");
+}
+#[test]
+fn replays_the_complete_endpoint_provenance() {
+    EndpointReplay::new("replayed_provenance")
+        .records(|before, after| {
+            assert_eq!(after, before, "endpoint must preserve replayed_provenance")
+        })
+        .expect("observe both complete endpoint records");
+}
+#[test]
+fn reproduces_the_complete_endpoint_observation() {
+    EndpointReplay::new("replayed_result")
+        .records(|before, after| {
+            assert_eq!(after, before, "endpoint must preserve replayed_result")
+        })
+        .expect("observe both complete endpoint records");
 }
 macro_rules! assert_geometry_failure {
     ($input:expr, $field:expr) => {{
@@ -913,4 +957,17 @@ fn documents_the_distance_sweep_in_the_served_server_workload_enum() {
 #[test]
 fn documents_the_distance_revision_in_the_served_server_revision_enum() {
     assert_eq!(CapabilitySchema::new("/properties/model_revisions/items/properties/revision/enum").agreement("tr38901-19.1.0-v1 tr38901-19.1.0-orientation-v1 tr38901-19.1.0-array-v1 tr38901-19.1.0-uma-los-v1 uma-los-budget-v1 uma-los-distance-v1"),Ok(()),"served capability schema must retain every implemented revision including the distance revision");
+}
+
+#[test]
+fn advertises_the_exact_buffered_response_length() {
+    ApiCase::new("response-length")
+        .observe()
+        .map(|response| {
+            assert_eq!(
+                response["content_length"], response["body_bytes"],
+                "buffered JSON length must match the actual received bytes"
+            )
+        })
+        .expect("read actual large API document framing");
 }

@@ -1,3 +1,5 @@
+mod cancellation;
+pub use cancellation::MonitorCancellation;
 mod distance;
 use distance::DistanceWorkflow;
 mod budget;
@@ -34,6 +36,9 @@ impl<'a> Workflow<'a> {
 
 impl Observation for Workflow<'_> {
     fn observe(&self) -> Result<serde_json::Value, Failure> {
+        if self.scenario == "cancel" || self.scenario == "cancel-view" {
+            return MonitorCancellation::new(self.scenario == "cancel-view").observe();
+        }
         let directory = tempfile::Builder::new()
             .prefix("sls owned workflow ")
             .tempdir()?;

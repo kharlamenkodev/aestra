@@ -188,3 +188,14 @@ fn completes_and_displays_a_tiny_two_point_distance_sweep() {
         "tiny distance job must complete and expose its last ordered row in the monitor"
     );
 }
+
+#[test]
+fn cancels_one_controlled_job_from_the_real_monitor() {
+    assert_eq!(
+        Workflow::new("cancel")
+            .observe()
+            .expect("cancel through public HTTP from the actual TUI"),
+        serde_json::json!("cancelled"),
+        "real monitor cancellation must reach the public terminal outcome"
+    );
+}

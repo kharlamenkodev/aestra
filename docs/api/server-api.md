@@ -1,12 +1,13 @@
 # SLS local server API v1
 
-Status: tickets 01–08 are integrated and accepted at supplied baseline
-`5388741ee4de171c548069201e91ea740187b504`. Ticket 09 is implemented in its
-separate worktree and accepted by independent Kimi re-review; parent integration
-and main verification remain pending. The [OpenAPI contract](openapi.yaml)
-and identical [runtime JSON artifact](implemented-openapi.json) describe this build.
-The [future API proposal](future-server-api.md) and [future schemas](future-openapi.yaml)
-retain deferred designs and do not supersede implemented operations.
+Status: ticket09 is accepted and integrated at baseline
+`e9c656aaef86181c5d34e943cf999e72eea1c103`. Ticket10 queue/cancellation is
+implemented and independently Kimi-accepted in its separate worktree; parent integration
+verification remains pending. The
+[OpenAPI contract](openapi.yaml) and identical [runtime JSON artifact](implemented-openapi.json)
+describe this build. The [future proposal](future-server-api.md) and
+[future schemas](future-openapi.yaml) retain deferred designs and do not supersede
+implemented operations. Testing boundaries are confirmed by the ticket10 instruction.
 
 ## Implemented operations
 
@@ -17,7 +18,7 @@ retain deferred designs and do not supersede implemented operations.
 | GET    | `/v1/openapi.json`               | This build's OpenAPI 3.1 document as JSON                                          |
 | POST   | `/v1/projects`                   | `{root: "/absolute/existing/directory"}`; 201 on first registration, 200 on reopen |
 | GET    | `/v1/projects/{project_id}`      | Project UUID, canonical root, UTC RFC 3339 created_at                              |
-| GET    | `/v1/projects/{project_id}/jobs` | 200 creation-ordered job page with optional continuation cursor                    |
+| GET    | `/v1/projects/{project_id}/jobs` | 200 admission-ordered job page with optional continuation cursor                   |
 | POST   | `/v1/server/shutdown`            | Requires `{}`; 202 `{server_id: UUID, state: "draining"}`, then listener closes    |
 
 Projects are registered independently of the server working directory. Canonical aliases share an ID;
@@ -29,7 +30,7 @@ not a cross-restart durability claim. Identity lasts for one server boot; cross-
 persistence belong to ticket 11. This build writes no project configuration and creates no fake jobs.
 Project read/list through an unknown identity returns 404 `project_not_found`.
 
-`job_submission` is true. Cancellation, durable jobs and exports remain false.
+`job_submission` is true. Cancellation is true; durable jobs and exports remain false.
 `GET /v1/server` advertises all seven implemented workload kinds, including
 `link.uma-los.sweep` with schema 1, and its `uma-los-link-budget` /
 `uma-los-distance-v1` model selection. Previously supported workloads and model
@@ -39,7 +40,7 @@ Standalone workload: `antenna.element.evaluate`, schema 1; model: `3gpp-element`
 local conventions, defaults, configurable envelope, independent constants and numerical tolerance.
 
 `POST /v1/projects/{project_id}/jobs` accepts `{configuration: ...}` and returns 202 with a
-running job, UUID, progress 0/1 and a fully resolved immutable configuration/provenance snapshot.
+queued job, UUID, global admission_sequence, progress 0/1 and a fully resolved immutable configuration/provenance snapshot.
 `GET /v1/projects/{project_id}/jobs/{job_id}` retrieves the job; append `/result` for its
 successful result (gain_dbi, zenith_deg, azimuth_deg, plus resolved configuration and provenance).
 Successful jobs have state succeeded, progress 1/1 and finished_at. Failed numerical jobs have
@@ -48,20 +49,61 @@ field/value/range; no gain is fabricated. Range validation happens during execut
 out-of-range observations are admitted and then fail. Malformed shapes, unknown fields, unsupported
 schema/workload/model/revision return 422 invalid_configuration before admission. Storage publication
 failure returns 500 job_storage_error. Missing jobs return 404 job_not_found; an unsuccessful
-job's result returns 409 result_not_available. Cancel/manifest/export remain 501 feature_not_available.
+job's result returns 409 result_not_available. Manifest/export remain 501 feature_not_available. Cancellation is described below.
 These are implemented routes; the separately linked future proposal is not adopted wholesale.
 
-One admitted workload evaluates serially in the service after publishing/delivering admission, before the next
-request. It completes even when delivery finds a disconnected client. POST observes running;
-subsequent requests observe completion. No artificial workload delays or general scheduler exist.
-Input/model provenance remains unchanged when terminal state/result is atomically published.
-Records live inside the private boot directory and disappear with that boot; no `.sls` persistence,
-restart recovery, configuration digest, idempotency, queue, cancellation or export is promised here.
-An OS/storage failure that prevents recording completion terminates the service with its cause;
-there is no fabricated successful terminal record or claim of durable recovery.
+### Queue, cancellation and owned execution
+
+`POST /v1/projects/{project_id}/jobs/{job_id}/cancel` requires `{}` and returns
+the actual job snapshot. Queued cancellation returns 200 with state cancelled;
+running cancellation returns 202 with state running and `cancellation_requested: true`.
+Repeated requests are safe. Terminal cancellation returns 200 without changing the
+terminal job, result or timestamps. Unknown/wrong-project jobs return 404;
+nonempty actions return 400 invalid_action. Other mutation protections apply.
+
+The service assigns a strictly increasing boot-local `admission_sequence` before
+publication. One owned worker consumes an unbounded global FIFO channel across
+all projects. There are no timestamp ties or per-project workers. Admission returns
+a queued snapshot without waiting for evaluation. Reads and project registration
+remain available during numerical execution. Allocation/storage/channel exhaustion
+is an error, never silently dropped work. The existing serial request-body boundary
+is retained; a slow HTTP body is distinct from background numerical execution.
+
+States are queued, running, succeeded, failed and cancelled. Each snapshot includes
+`cancellation_requested`, completed_points and total_points. Queued jobs have no
+started_at; running jobs gain started_at; terminal jobs gain finished_at. Progress uses an owned atomic eight-byte sidecar during execution, avoiding rewrites of frozen inputs. Snapshot reads take the same lock and terminal records embed their complete progress. Per-job
+owned OS file locks serialize start, progress, cancellation and terminal commit.
+A cancellation recorded before terminal commit wins over success or failure;
+a committed terminal outcome never changes. Queued cancellation prevents any evaluator
+invocation. Client/TUI disconnection never requests cancellation.
+
+Scalar evaluation checks before and after its single point. Angular/distance sweeps
+check before each point and after the final point; each intervening checkpoint also
+publishes the preceding completed point. A point already in flight finishes before
+cooperation. Progress counts successfully evaluated points even when cancellation
+arrives during a point; a failed point does not count. These are bounded scientific
+point boundaries, without a wall-clock latency guarantee. Completed_points can equal
+total_points on a cancelled job when cancellation wins the final commit race.
+
+Only succeeded atomically publishes complete result and terminal metadata together.
+Failed/cancelled jobs retain truthful progress and diagnostics but no partial result;
+`/result` returns 409 result_not_available with `job_state`, allowing clients to distinguish pending from terminal unavailable results without downloading a successful table twice. Configuration, scientific model revisions
+and provenance are immutable. Ordinary evaluation failures and caught evaluator
+panics release the worker for subsequent FIFO jobs. A panic becomes failed with
+worker_panicked; the panic hook retains its diagnostic, without runtime downcasting.
+Storage/channel/runtime faults that prevent truthful publication fail the service
+boot with the original cause; the service does not continue serving an eternally
+running job. Boot-local records disappear with the boot; restart recovery is ticket11.
+
+The service owns and joins its worker before releasing boot storage on every exit
+path. Cleanup closes admission and requests cooperative stop. An injected evaluator
+must honor the point-boundary contract; arbitrary forced thread termination is
+unsupported. No resumability, idempotency-key replay, export or PHY work is added.
+The [pre-implementation decisions](../../.scratch/initial-sls/10-operational-contract.md)
+record the adopted proposal subset and remaining lifetime limits.
 
 Listing accepts limit 1–1000 (default 100), repeated valid state filters and a previous page's
-next_cursor. It returns creation-ordered project jobs, next_cursor null on the final page;
+next_cursor. It returns admission-ordered project jobs, next_cursor null on the final page;
 unknown cursors return 400 invalid_cursor. Invalid parameters return 400 invalid_query.
 The monitor traverses all job-list pages before rendering. Sweep result pages are a separate client display window; they do not truncate stored/retrieved rows.
 
@@ -101,7 +143,7 @@ job with `invalid_element_input`, a named field/value/range and no result. Nonfi
 JSON/TOML cannot become a successful gain: invalid JSON numbers fail decoding;
 TOML NaN/Infinity serialized as null fails configuration admission (422).
 No positions, range, path attenuation, array beamforming or gain-to-power calculation
-is implied. No sweeps, queue, cancellation, durable results, exports or PHY are added.
+is implied. This workload adds no further scientific models, durability, exports or PHY.
 
 ```toml
 schema_version = 1
@@ -152,8 +194,7 @@ azimuth_deg = 32.5
 
 This returns 2 dBi. Omitting element_parameters (or passing JSON null) resolves all five defaults.
 A null model revision also selects the pinned default. If supplied, that table
-must contain all five names documented by OpenAPI; unknown fields are rejected. The monitor only
-reads jobs/results: it displays gain and local angles with units and displays structured failures.
+must contain all five names documented by OpenAPI; unknown fields are rejected. The monitor reads jobs/results and supports explicit cancellation: it displays gain and local angles with units and displays structured failures.
 Editing the TOML file later does not change the admitted snapshot.
 
 Mutations require `application/json` (optional media-type parameters allowed) and a Content-Length
@@ -161,7 +202,7 @@ of at most 65536 bytes. Unknown project-request fields and nonempty shutdown act
 Malformed JSON returns 400 `invalid_json`; unavailable, relative or non-directory project roots return
 422 `invalid_project_root`; missing JSON media type returns 415 `json_required`; oversized or
 unbounded request bodies return 413 `request_too_large`. Streaming/chunked mutations are not supported.
-Errors use `application/problem+json`, with `type`, `title`, `status`, `detail`, stable `code`, and UUID
+Buffered JSON responses normally advertise their exact Content-Length, including large tables and the API document; this avoids forcing clients into a streaming JSON decoder for already-buffered finite data. Errors use `application/problem+json`, with `type`, `title`, `status`, `detail`, stable `code`, and UUID
 `request_id`. All application responses include the matching `X-Request-Id` and `Cache-Control:
 no-store`. CORS is not enabled. Host must be `127.0.0.1:<port>` or `localhost:<port>`; other hosts receive
 400 `invalid_host`. This is a loopback-only, single-user protocol without authentication.
@@ -223,16 +264,14 @@ The monitor renders the selected root, project ID and an ID/state/progress
 table. Rows are rendered from the received `items`, validating UUID identities, known state values,
 progress counts and the page envelope. `No jobs` is rendered only for an empty array; malformed pages
 fail visibly. A non-null `next_cursor` is displayed as a first-page limitation, not silently ignored.
-`r` plus Enter refreshes immediately; it also refreshes once per second. `q` plus Enter or
+`c <job UUID>` plus Enter requests cancellation through the public cancel route. The next refresh shows the actual terminal outcome. `r` plus Enter refreshes immediately; it also refreshes once per second. `q` plus Enter or
 input EOF closes the monitor. On a terminal the screen redraws in place; redirected output remains
 readable for controlled automation. Refreshes use the same public project/job-list routes as external
 HTTP clients. A service failure is reported rather than shown as a successful refresh.
 
 Closing a monitor leaves the service alive. `sls server shutdown` discovers an existing server without
 starting one, then calls the public shutdown route. A missing/stale service returns a nonzero failure.
-Scalar work completes before the next request; queued/busy shutdown policies remain deferred. Handling is
-serialized; after accepting shutdown the service serves no further mutations, releases resources and
-exits. Future busy/admission and durable-flush semantics require their job/persistence tickets.
+If any job is queued/running, shutdown returns 409 server_busy and leaves normal operation unchanged. A running cancellation request remains busy until terminal. Otherwise idle shutdown enters draining atomically with admission, returns 202, closes the listener, joins its worker and releases boot storage. Persistence and durable flush remain ticket11.
 
 Tests use independent private runtime/project directories, ephemeral ports, bounded readiness pipe/
 HTTP events, and owned monitor process groups, Linux service process handles or joined server threads. Cleanup
@@ -261,7 +300,7 @@ Finite invalid numerical inputs fail execution with `invalid_array_input`, inclu
 the field/value/range; no gain or phase is supplied. Shapes/models/unsupported
 polarization fail admission with 422 `invalid_configuration`. Carrier, geometry,
 far-field, spacing and dimension support bounds are documented in the array contract.
-The job lifecycle remains the existing serial boot-local admission/completion model.
+The job lifecycle uses the shared asynchronous boot-local queue/cancellation contract above.
 
 Each endpoint result distinguishes `element` (local angles degrees, gain dBi),
 `array_factor` (real/imaginary amplitude), and `array_power_gain` (linear power).
@@ -293,7 +332,7 @@ slant_deg = 0
 
 Use the same `sls run --config array.toml` wait behavior, or `--detach` for the
 admitted UUID. The monitor and external HTTP clients inspect the same result.
-Distance sweeps, propagation, queue/cancel, durability and exports remain deferred.
+The numerical definitions here remain antenna-only; operational queue/cancellation is shared above.
 
 ## Implemented angular sweeps (ticket 06)
 
@@ -311,9 +350,8 @@ defines indexed binary64 construction, endpoint rules, unique seam/pole policy,
 zenith/azimuth ranges, maximum 256 points and maximum 65536 phase entries.
 Grid/sizing/shape invalidity returns 422 `invalid_configuration`; a physical point
 failure completes the admitted job as failed with `invalid_sweep_input` and its
-zero-based row index plus numerical cause. Progress is 0/N until the whole table
-is atomically published, then N/N. Failed jobs have no result; `/result` returns
-409 `result_not_available`. No partial rows or future cancellation guarantees.
+zero-based row index plus numerical cause. Progress counts each successfully evaluated point; success atomically publishes the whole table with N/N. Failed jobs have no result; `/result` returns
+409 `result_not_available`. No partial result rows are exposed; the shared cancellation contract above applies.
 
 The immutable configuration resolves the exact `grid.resolved_directions_deg`,
 all fixed inputs and the `angular-count-grid-v1` convention. The existing array
@@ -413,8 +451,7 @@ or `unsupported_link_budget_input` with original numerical message and nested
 is `zero_array_response`; nonzero array power <=1e-22 is
 `unresolved_array_response`; unrepresentable positive powers are
 `unrepresentable_link_budget`. No floor, NaN, Infinity or partial budget is published.
-These additions preserve existing admission/execution/shutdown behavior and add no
-queue, cancel, restart-durability, export, distance sweep or PHY promises.
+This scientific workload retains its accepted admission/execution definitions; the shared queue/cancellation lifecycle above applies. No restart durability, export or PHY behavior is implied.
 
 ### LOS distance sweep
 
@@ -443,7 +480,7 @@ admission. Invalid grids, unknown fields/model/schema and oversize work fail wit
 job as `invalid_distance_point`, with zero-based `error.index`, original
 `error.cause.message` and an indexed message. A defensive execution grid rejection
 uses `invalid_distance_grid`. No rows/results are published on failure; progress
-remains 0/N. Success atomically publishes the entire ordered table with N/N.
+retains successfully completed points. Success atomically publishes the entire ordered table with N/N.
 Nonfinite JSON/TOML cannot enter successful physics; nonfinite grid values fail
 admission, with no fake gain/power floor.
 
@@ -455,4 +492,4 @@ inputs and detailed model provenance in the envelope apply to every row.
 The public HTTP result and CLI wait output contain the whole bounded table;
 detach prints its job ID. The monitor shows eight complete rows per page with
 n/p navigation, including the final page. Angular-sweep navigation is unchanged.
-Queue/cancellation, restart durability, export and PHY remain deferred.
+Queue/cancellation uses the shared lifecycle above. Restart durability, export and PHY remain deferred.

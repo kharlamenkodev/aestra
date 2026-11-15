@@ -1,5 +1,18 @@
 # Initial SLS tickets
 
+Latest ticket10 handoff: **complete and independently Kimi-accepted** at supplied baseline
+`e9c656aaef86181c5d34e943cf999e72eea1c103`. Both mandatory review findings are resolved,
+with zero new mandatory findings. The parent authorized the reviewed feature commit through
+the installed hook. Plain local CI passed 18/18 stages and 816/816 instrumented tests after
+the final source/test/schema edit. Finalization is prose-only; parent integration and a fresh
+main gate remain pending before ticket11. See the [implementation report](10-implementation-report.md),
+[accepted re-review](10-kimi-accepted.txt) and [operational decisions](10-operational-contract.md).
+The final review used two direct passes because parallel reports were unavailable at verdict time;
+a late Spec report corroborated acceptance. Optional deferrals and historical timing uncertainty
+are retained. No main or later-ticket work was performed here.
+
+## Historical ticket09 handoff records
+
 Latest integration status: the second main gate failed after `495f1d2`. The new
 owned-storage/HTTP correction passed its plain 18-stage gate with 750 tests.
 Independent Kimi third follow-up accepted it (Standards 0 hard / Spec 0). The
@@ -22,6 +35,8 @@ milestone is accepted with the documented host timing uncertainty retained.
 Main integration and plain main CI remain the parent's responsibility; tickets
 10–16 were not started or changed here. No full-channel calibration, conformance,
 or reliable-default-timing claim follows from this acceptance.
+
+## Ticket scope
 
 The user approved this breakdown and selected local Markdown tracking. Each ticket is published as
 an individual issue with acceptance criteria and blocking edges. Implementation tickets explicitly

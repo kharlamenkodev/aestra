@@ -1,15 +1,26 @@
 use super::session::HttpSession;
 use super::space::{RuntimeSpace, TemporaryStorage};
 use super::{Boot, OwnedServer, Readiness};
+#[path = "terminal.rs"]
+pub(super) mod terminal;
 use serde_json::{Value, json};
-use sls_server::{Exchange, Failure, HttpService, Service};
+use sls_server::{
+    EvaluationFailure, EvaluationOutcome, EvaluationProgress, Exchange, Failure, HttpService,
+    JobEvaluation, NumericalEvaluation, Service,
+};
+use std::sync::Arc;
 use std::sync::mpsc;
+use terminal::{TerminalJob, TerminalObservation};
 
 pub trait EndpointObservation {
     fn admission(&self) -> Result<(u16, Value), Failure>;
     fn terminal(&self) -> Result<Value, Failure>;
     fn result(&self) -> Result<Value, Failure>;
-    fn replay(&self) -> Result<Value, Failure>;
+    fn replay<T>(
+        &self,
+        field: &str,
+        report: impl FnOnce(&Value, &Value) -> T,
+    ) -> Result<T, Failure>;
 }
 pub struct EndpointCase {
     configuration: Value,
@@ -23,8 +34,14 @@ impl EndpointCase {
         let project = tempfile::tempdir()?;
         let path = runtime.path().to_owned();
         let (sender, receiver) = mpsc::channel();
-        let thread =
-            std::thread::spawn(move || HttpService::new(&path).serve(&mut Readiness::new(sender)));
+        let (complete, completion) = mpsc::channel();
+        let evaluation = Arc::new(NotifiedEvaluation::new(
+            complete,
+            NumericalEvaluation::new(env!("CARGO_PKG_VERSION")),
+        ));
+        let thread = std::thread::spawn(move || {
+            HttpService::with_evaluation(&path, evaluation).serve(&mut Readiness::new(sender))
+        });
         let server = OwnedServer::new(runtime, thread, receiver);
         let agent = ureq::Agent::config_builder()
             .proxy(None)
@@ -46,7 +63,14 @@ impl EndpointCase {
             &path,
             Some(&json!({"configuration":self.configuration})),
         )?;
-        Ok(SubmittedJob::new(server, project, client, path, admission))
+        Ok(SubmittedJob::new(
+            server,
+            project,
+            client,
+            path,
+            admission,
+            Completion::new(completion),
+        ))
     }
 }
 impl EndpointObservation for EndpointCase {
@@ -59,27 +83,38 @@ impl EndpointObservation for EndpointCase {
     fn result(&self) -> Result<Value, Failure> {
         self.submission()?.result()
     }
-    fn replay(&self) -> Result<Value, Failure> {
+    fn replay<T>(
+        &self,
+        field: &str,
+        report: impl FnOnce(&Value, &Value) -> T,
+    ) -> Result<T, Failure> {
         let submitted = self.submission()?;
-        let (_, first) = &submitted.admission;
-        let (_, second) = submitted.client.exchange(
-            "POST",
-            &submitted.path,
-            Some(&json!({"configuration":first["configuration"]})),
-        )?;
-        let id = second["id"].as_str().ok_or("replayed ID missing")?;
-        let (_, repeated) =
-            submitted
-                .client
-                .exchange("GET", &format!("{}/{id}", submitted.path), None)?;
         let terminal = submitted.terminal()?;
-        Ok(
-            json!({"snapshot":first["configuration"] == terminal["configuration"],
-            "provenance":first["provenance"] == terminal["provenance"],
-            "replayed_configuration":terminal["configuration"] == repeated["configuration"],
-            "replayed_provenance":terminal["provenance"] == repeated["provenance"],
-            "replayed_result":terminal["result"] == repeated["result"]}),
-        )
+        let (_, first) = &submitted.admission;
+        let (before, after) = match field {
+            "snapshot" => (&first["configuration"], terminal["configuration"].clone()),
+            "provenance" => (&first["provenance"], terminal["provenance"].clone()),
+            field => {
+                let property = match field {
+                    "replayed_configuration" => "configuration",
+                    "replayed_provenance" => "provenance",
+                    "replayed_result" => "result",
+                    _ => return Err(format!("unknown replay contract {field}").into()),
+                };
+                let (_, second) = submitted.client.exchange(
+                    "POST",
+                    &submitted.path,
+                    Some(&json!({"configuration":first["configuration"]})),
+                )?;
+                let id = second["id"].as_str().ok_or("replayed ID missing")?;
+                submitted.completion.wait_for(id)?;
+                let repeated =
+                    TerminalJob::new(&submitted.client, &format!("{}/{id}", submitted.path))
+                        .terminal()?;
+                (&terminal[property], repeated[property].clone())
+            }
+        };
+        Ok(report(before, &after))
     }
 }
 struct SubmittedJob {
@@ -88,6 +123,7 @@ struct SubmittedJob {
     _project: tempfile::TempDir,
     path: String,
     admission: (u16, Value),
+    completion: Completion,
 }
 impl SubmittedJob {
     fn new(
@@ -96,6 +132,7 @@ impl SubmittedJob {
         client: HttpSession,
         path: String,
         admission: (u16, Value),
+        completion: Completion,
     ) -> Self {
         Self {
             client,
@@ -103,24 +140,87 @@ impl SubmittedJob {
             _project: project,
             path,
             admission,
+            completion,
         }
     }
     fn terminal(&self) -> Result<Value, Failure> {
         let id = self.admission.1["id"]
             .as_str()
             .ok_or("admitted ID missing")?;
-        Ok(self
-            .client
-            .exchange("GET", &format!("{}/{id}", self.path), None)?
-            .1)
+        self.completion.wait_for(id)?;
+        TerminalJob::new(&self.client, &format!("{}/{id}", self.path)).terminal()
     }
     fn result(&self) -> Result<Value, Failure> {
         let id = self.admission.1["id"]
             .as_str()
             .ok_or("admitted ID missing")?;
-        Ok(self
-            .client
-            .exchange("GET", &format!("{}/{id}/result", self.path), None)?
-            .1)
+        self.completion.wait_for(id)?;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        loop {
+            let (status, result) =
+                self.client
+                    .exchange("GET", &format!("{}/{id}/result", self.path), None)?;
+            if status == 200
+                || (status == 409
+                    && result["job_state"] != "queued"
+                    && result["job_state"] != "running")
+            {
+                return Ok(result);
+            }
+            if status != 409 || std::time::Instant::now() >= deadline {
+                return Err(format!("result response {status}: {result}").into());
+            }
+        }
+    }
+}
+
+struct NotifiedEvaluation {
+    complete: mpsc::Sender<String>,
+    numerical: NumericalEvaluation<'static>,
+}
+impl NotifiedEvaluation {
+    fn new(complete: mpsc::Sender<String>, numerical: NumericalEvaluation<'static>) -> Self {
+        Self {
+            complete,
+            numerical,
+        }
+    }
+}
+impl JobEvaluation for NotifiedEvaluation {
+    fn evaluate(
+        &self,
+        job: &Value,
+        progress: &dyn EvaluationProgress,
+    ) -> Result<EvaluationOutcome, EvaluationFailure> {
+        let outcome = self.numerical.evaluate(job, progress);
+        self.complete
+            .send(
+                job["id"]
+                    .as_str()
+                    .ok_or_else(|| EvaluationFailure::Runtime("job ID missing".into()))?
+                    .to_owned(),
+            )
+            .map_err(|cause| EvaluationFailure::Runtime(cause.into()))?;
+        outcome
+    }
+}
+struct Completion {
+    receiver: mpsc::Receiver<String>,
+}
+impl Completion {
+    fn new(receiver: mpsc::Receiver<String>) -> Self {
+        Self { receiver }
+    }
+    fn wait_for(&self, id: &str) -> Result<(), Failure> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        loop {
+            if self
+                .receiver
+                .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))?
+                == id
+            {
+                return Ok(());
+            }
+        }
     }
 }

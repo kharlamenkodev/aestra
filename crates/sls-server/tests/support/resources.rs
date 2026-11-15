@@ -64,11 +64,26 @@ impl Drop for OwnedServer {
         if let Ok(bytes) = std::fs::read(self.directory.path().join("server.json"))
             && let Ok(record) = serde_json::from_slice::<ServiceRecord>(&bytes)
         {
-            let _ = HttpClient::new(record.port).exchange(
+            let obstruction = self
+                .directory
+                .path()
+                .join(format!("projects-{}/jobs", record.server_id));
+            if obstruction.is_file()
+                && let Err(cause) = std::fs::remove_file(&obstruction)
+            {
+                eprintln!("owned storage obstruction cleanup: {cause}");
+            }
+            let deadline = std::time::Instant::now() + Duration::from_secs(1);
+            while let Ok((409, _)) = HttpClient::new(record.port).exchange(
                 "POST",
                 "/v1/server/shutdown",
                 Some(&json!({})),
-            );
+            ) {
+                if std::time::Instant::now() >= deadline {
+                    panic!("owned service did not become idle for teardown");
+                }
+                std::thread::yield_now();
+            }
         }
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();

@@ -1,5 +1,6 @@
 use super::super::{ArrayAntenna, ArrayPattern, SteeringInput};
 use super::{BudgetReference, JsonBudget, Radio, RadioInput, ResolvedRadio};
+use crate::workload::CooperativeEvaluation;
 use crate::workload::{AdmissionError, Evaluation, EvaluationFailure, Model};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -104,10 +105,22 @@ impl Evaluation for DistanceWorkload<'_> {
             "gnb":gnb,"ue":ue,"polarization":"matched-single",
             "radio":Radio::new(self.input.radio.as_ref()).resolved()}))
     }
-    fn observation(&self) -> Result<Value, EvaluationFailure> {
+
+    fn provenance(&self) -> Value {
+        let mut provenance = BudgetReference::new("uma-los-distance-v1").provenance();
+        provenance["grid_convention"] = json!("distance-count-inclusive-v1");
+        provenance["geometry_convention"] = json!("fixed-height-radial-track-v1");
+        provenance
+    }
+}
+impl DistanceWorkload<'_> {
+    fn table(
+        &self,
+        progress: &dyn crate::EvaluationProgress,
+    ) -> Result<Option<Value>, EvaluationFailure> {
         let radio = Radio::new(self.input.radio.as_ref()).resolved();
         let track = &self.input.track;
-        let rows = DistanceSweep::new(
+        let sweep = DistanceSweep::new(
             self.input.grid.core(),
             DistanceTrack::new(track.gnb_position_m, track.ue_height_m, track.azimuth_deg),
             self.input.carrier_hz,
@@ -124,18 +137,43 @@ impl Evaluation for DistanceWorkload<'_> {
                 radio.source_temperature_k,
                 radio.ue_noise_figure_db,
             ),
-        )
-        .rows(&JsonDistance::new(&radio))
-        .map_err(EvaluationFailure::Distance)?;
-        Ok(json!({"rows":rows}))
-    }
-    fn provenance(&self) -> Value {
-        let mut provenance = BudgetReference::new("uma-los-distance-v1").provenance();
-        provenance["grid_convention"] = json!("distance-count-inclusive-v1");
-        provenance["geometry_convention"] = json!("fixed-height-radial-track-v1");
-        provenance
+        );
+        let count = self
+            .input
+            .grid
+            .core()
+            .distances_m()
+            .map_err(|cause| EvaluationFailure::Distance(sls_core::DistanceError::Grid(cause)))?
+            .len();
+        let mut rows = Vec::new();
+        for index in 0..count {
+            if !progress
+                .checkpoint(
+                    u64::try_from(index)
+                        .map_err(|cause| EvaluationFailure::Runtime(cause.into()))?,
+                )
+                .map_err(EvaluationFailure::Runtime)?
+            {
+                return Ok(None);
+            }
+            rows.push(
+                sweep
+                    .row(index, &JsonDistance::new(&radio))
+                    .map_err(EvaluationFailure::Distance)?,
+            );
+        }
+        if !progress
+            .checkpoint(
+                u64::try_from(count).map_err(|cause| EvaluationFailure::Runtime(cause.into()))?,
+            )
+            .map_err(EvaluationFailure::Runtime)?
+        {
+            return Ok(None);
+        }
+        Ok(Some(json!({"rows":rows})))
     }
 }
+
 struct JsonDistance<'a> {
     radio: &'a ResolvedRadio,
 }
@@ -176,5 +214,17 @@ impl DistanceReport for JsonDistance<'_> {
             budget[name]["azimuth_deg"] = json!(phi);
         }
         budget
+    }
+}
+
+impl CooperativeEvaluation for DistanceWorkload<'_> {
+    fn controlled(
+        &self,
+        progress: &dyn crate::EvaluationProgress,
+    ) -> Result<crate::EvaluationOutcome, EvaluationFailure> {
+        self.table(progress).map(|result| match result {
+            Some(result) => crate::EvaluationOutcome::Complete(result),
+            None => crate::EvaluationOutcome::Cancelled,
+        })
     }
 }

@@ -1,4 +1,5 @@
 use super::{ArrayEndpoint, ArrayPattern, ArrayReference, SteeringInput};
+use crate::workload::ScalarObservation;
 use crate::workload::{AdmissionError, Evaluation, EvaluationFailure, Model};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -89,32 +90,6 @@ impl Evaluation for BudgetWorkload<'_> {
             "ue":self.input.ue.resolved(1,&SteeringInput::LocalBoresight {}),
             "radio":Radio::new(self.input.radio.as_ref()).resolved()}))
     }
-    fn observation(&self) -> Result<Value, EvaluationFailure> {
-        let gnb = ArrayPattern::new(self.input.gnb.antenna(), 4, &SteeringInput::Geometric {});
-        let ue = ArrayPattern::new(
-            self.input.ue.antenna(),
-            1,
-            &SteeringInput::LocalBoresight {},
-        );
-        let link = ArrayLink::new(
-            self.input.carrier_hz,
-            gnb.core(self.input.gnb.position_m),
-            ue.core(self.input.ue.position_m),
-        );
-        let radio = Radio::new(self.input.radio.as_ref()).resolved();
-        LinkBudget::new(
-            link,
-            BudgetRadio::new(
-                radio.total_conducted_power_dbm,
-                radio.channel_bandwidth_hz,
-                radio.subcarrier_spacing_hz,
-                radio.source_temperature_k,
-                radio.ue_noise_figure_db,
-            ),
-        )
-        .budget(&JsonBudget::new(&radio))
-        .map_err(EvaluationFailure::Budget)
-    }
 
     fn provenance(&self) -> Value {
         BudgetReference::new("uma-los-budget-v1").provenance()
@@ -190,3 +165,32 @@ impl EndpointBudget {
 
 mod distance;
 pub(in crate::workload) use distance::{DistanceInput, DistanceWorkload};
+
+impl ScalarObservation for BudgetWorkload<'_> {
+    fn observation(&self) -> Result<Value, EvaluationFailure> {
+        let gnb = ArrayPattern::new(self.input.gnb.antenna(), 4, &SteeringInput::Geometric {});
+        let ue = ArrayPattern::new(
+            self.input.ue.antenna(),
+            1,
+            &SteeringInput::LocalBoresight {},
+        );
+        let link = ArrayLink::new(
+            self.input.carrier_hz,
+            gnb.core(self.input.gnb.position_m),
+            ue.core(self.input.ue.position_m),
+        );
+        let radio = Radio::new(self.input.radio.as_ref()).resolved();
+        LinkBudget::new(
+            link,
+            BudgetRadio::new(
+                radio.total_conducted_power_dbm,
+                radio.channel_bandwidth_hz,
+                radio.subcarrier_spacing_hz,
+                radio.source_temperature_k,
+                radio.ue_noise_figure_db,
+            ),
+        )
+        .budget(&JsonBudget::new(&radio))
+        .map_err(EvaluationFailure::Budget)
+    }
+}

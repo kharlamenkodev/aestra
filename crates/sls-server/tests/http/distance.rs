@@ -109,11 +109,11 @@ fn classifies_failed_physical_points() {
 }
 
 #[test]
-fn exposes_no_partial_result() {
+fn counts_only_successful_points_before_failure() {
     assert_eq!(
         Input::new(Some(("/grid/end_m", json!(5001)))).terminal("/progress/completed_points"),
-        json!(0),
-        "distance job must preserve its complete scientific snapshot or causal failure"
+        json!(1),
+        "one successful point must remain counted when the second physical sample fails"
     );
 }
 

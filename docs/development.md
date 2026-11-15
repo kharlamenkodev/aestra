@@ -265,3 +265,10 @@ verification. Coverage is 97.6537% lines / 98.4177% functions /
 94.9253% regions, minimum file lines 90.2439%; scientific fixture bytes are unchanged.
 The six later CLI timeout events retain unresolved individual causality; this
 worktree pass does not establish reliable timing across hosts.
+
+Ticket10 adds event-synchronized global FIFO/cancellation tests through public HTTP,
+including cross-project ordering, commit races, failures/panics, progress and result
+withholding. A real executable monitor workflow cancels through the same API. The
+single numerical worker belongs to the service; scalar and indexed sweep boundaries
+retain the accepted numerical equations and scientific fixtures. Queue/cancellation
+policy is in the implemented API, separately from future persistence/export proposals.

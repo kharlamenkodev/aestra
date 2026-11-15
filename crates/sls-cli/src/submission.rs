@@ -68,9 +68,10 @@ impl Execution for Submission<'_> {
                     println!("{}", serde_json::to_string_pretty(&result)?);
                     return Ok(());
                 }
+                Some("cancelled") => return Err(format!("job {id} cancelled").into()),
                 Some("failed") => return Err(format!("job {id} failed: {}", job["error"]).into()),
-                Some("running") if Instant::now() < deadline => std::thread::yield_now(),
-                Some("running") => {
+                Some("queued" | "running") if Instant::now() < deadline => std::thread::yield_now(),
+                Some("queued" | "running") => {
                     return Err(format!(
                         "job {id} wait deadline exceeded; server retains admitted work"
                     )

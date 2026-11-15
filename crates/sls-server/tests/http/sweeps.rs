@@ -244,28 +244,33 @@ fn withholds_partial_tables_after_a_late_point_failure() {
         "a failed sweep must expose no plausible partial success table"
     );
 }
-macro_rules! replay {
-    ($name:ident,$field:expr) => {
-        #[test]
-        fn $name() {
-            assert_eq!(
-                Input::new(33, None)
-                    .case()
-                    .replay()
-                    .expect("replay sweep snapshot")[$field],
-                true,
-                "resolved sweep replay must preserve {}",
-                $field
-            );
-        }
-    };
+#[test]
+fn reproduces_all_rows_from_the_frozen_sweep_snapshot() {
+    Input::new(33, None)
+        .case()
+        .replay("replayed_result", |before, after| {
+            assert_eq!(after, before, "angular sweep must preserve replayed_result")
+        })
+        .expect("observe both complete replay records");
 }
-replay!(
-    reproduces_all_rows_from_the_frozen_sweep_snapshot,
-    "replayed_result"
-);
-replay!(preserves_the_sweep_snapshot_across_execution, "snapshot");
-replay!(
-    preserves_the_exact_model_provenance_across_replay,
-    "replayed_provenance"
-);
+#[test]
+fn preserves_the_sweep_snapshot_across_execution() {
+    Input::new(33, None)
+        .case()
+        .replay("snapshot", |before, after| {
+            assert_eq!(after, before, "angular sweep must preserve snapshot")
+        })
+        .expect("observe both complete replay records");
+}
+#[test]
+fn preserves_the_exact_model_provenance_across_replay() {
+    Input::new(33, None)
+        .case()
+        .replay("replayed_provenance", |before, after| {
+            assert_eq!(
+                after, before,
+                "angular sweep must preserve replayed_provenance"
+            )
+        })
+        .expect("observe both complete replay records");
+}

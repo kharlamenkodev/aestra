@@ -182,7 +182,7 @@ impl Execution for Monitor<'_> {
             }
             writeln!(
                 output,
-                "SLS project monitor\nProject: {root}\nProject ID: {id}\n\n{table}\nq + Enter: close monitor | r + Enter: refresh | n/p + Enter: next/previous result page\nServer remains running; sls server shutdown stops it."
+                "SLS project monitor\nProject: {root}\nProject ID: {id}\n\n{table}\nq + Enter: close monitor | r + Enter: refresh | n/p + Enter: next/previous result page | c <job UUID> + Enter: cancel\nServer remains running; sls server shutdown stops it."
             )?;
             output.flush()?;
             match receiver.recv_timeout(Duration::from_secs(1)) {
@@ -191,6 +191,18 @@ impl Execution for Monitor<'_> {
                     result_page = result_page.saturating_add(1).min(maximum_page)
                 }
                 Ok(Ok(line)) if line.trim() == "p" => result_page = result_page.saturating_sub(1),
+                Ok(Ok(line)) if line.trim().starts_with("c ") => {
+                    let job = line.trim()[2..].trim();
+                    let job = uuid::Uuid::parse_str(job)?;
+                    let (status, response) = self.client.exchange(
+                        "POST",
+                        &format!("/v1/projects/{id}/jobs/{job}/cancel"),
+                        Some(&serde_json::json!({})),
+                    )?;
+                    if status != 200 && status != 202 {
+                        return Err(format!("cancellation failed ({status}): {response}").into());
+                    }
+                }
                 Ok(Err(error)) => return Err(error.into()),
                 Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
                 _ => {}

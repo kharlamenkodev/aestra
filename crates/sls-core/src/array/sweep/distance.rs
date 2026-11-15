@@ -136,6 +136,12 @@ impl DistanceSweep {
 pub trait DistanceEvaluation {
     /// Return the complete bounded table or an indexed causal error, never partial success.
     fn rows<R: DistanceReport>(&self, report: &R) -> Result<Vec<R::Observation>, DistanceError>;
+    /// Evaluate an indexed row, preserving the complete grid and size contract.
+    fn row<R: DistanceReport>(
+        &self,
+        index: usize,
+        report: &R,
+    ) -> Result<R::Observation, DistanceError>;
 }
 impl DistanceEvaluation for DistanceSweep {
     fn rows<R: DistanceReport>(&self, report: &R) -> Result<Vec<R::Observation>, DistanceError> {
@@ -153,34 +159,56 @@ impl DistanceEvaluation for DistanceSweep {
                 "sweep exceeds 65536 direct-path phase entries",
             )));
         }
-        let mut rows = Vec::new();
-        for (index, distance) in distances.into_iter().enumerate() {
-            let positions = self
-                .track
-                .positions(distance)
-                .map_err(|cause| DistanceError::Point { index, cause })?;
-            let link = ArrayLink::new(
-                self.carrier,
-                self.endpoints[0].positioned(positions[0]),
-                self.endpoints[1].positioned(positions[1]),
-            );
-            let local = link
-                .element_observations()
-                .map_err(|cause| DistanceError::Point {
-                    index,
-                    cause: BudgetError::Antenna(cause),
-                })?;
-            let budget = LinkBudget::new(link, self.radio.clone())
-                .budget(report)
-                .map_err(|cause| DistanceError::Point { index, cause })?;
-            let delta: [f64; 3] = std::array::from_fn(|i| positions[1][i] - positions[0][i]);
-            let global = [
-                delta[0].hypot(delta[1]).atan2(delta[2]).to_degrees(),
-                delta[1].atan2(delta[0]).to_degrees(),
-            ];
-            rows.push(report.row(index, distance, positions, global, local, budget));
+        (0..distances.len())
+            .map(|index| self.row(index, report))
+            .collect()
+    }
+    fn row<R: DistanceReport>(
+        &self,
+        index: usize,
+        report: &R,
+    ) -> Result<R::Observation, DistanceError> {
+        let distances = self.grid.distances_m().map_err(DistanceError::Grid)?;
+        let distance = *distances
+            .get(index)
+            .ok_or_else(|| DistanceError::Grid(GridError::new("row index exceeds grid")))?;
+        let entries =
+            self.endpoints
+                .iter()
+                .fold(u64::from(self.grid.samples), |count, endpoint| {
+                    count
+                        .saturating_mul(u64::from(endpoint.panel.rows))
+                        .saturating_mul(u64::from(endpoint.panel.columns))
+                });
+        if entries > 65536 {
+            return Err(DistanceError::Grid(GridError::new(
+                "sweep exceeds 65536 direct-path phase entries",
+            )));
         }
-        Ok(rows)
+        let positions = self
+            .track
+            .positions(distance)
+            .map_err(|cause| DistanceError::Point { index, cause })?;
+        let link = ArrayLink::new(
+            self.carrier,
+            self.endpoints[0].positioned(positions[0]),
+            self.endpoints[1].positioned(positions[1]),
+        );
+        let local = link
+            .element_observations()
+            .map_err(|cause| DistanceError::Point {
+                index,
+                cause: BudgetError::Antenna(cause),
+            })?;
+        let budget = LinkBudget::new(link, self.radio.clone())
+            .budget(report)
+            .map_err(|cause| DistanceError::Point { index, cause })?;
+        let delta: [f64; 3] = std::array::from_fn(|i| positions[1][i] - positions[0][i]);
+        let global = [
+            delta[0].hypot(delta[1]).atan2(delta[2]).to_degrees(),
+            delta[1].atan2(delta[0]).to_degrees(),
+        ];
+        Ok(report.row(index, distance, positions, global, local, budget))
     }
 }
 /// Grid rejection or a physical point failure retaining its original budget cause.

@@ -441,3 +441,14 @@ mod propagation;
 mod budget;
 
 mod distance;
+
+#[test]
+fn displays_the_actual_monitor_cancellation_outcome() {
+    assert_eq!(
+        Workflow::new("cancel-view")
+            .observe()
+            .expect("observe actual monitor cancellation"),
+        serde_json::json!("cancelled  0/1"),
+        "the actual TUI must show cancellation and truthful zero-point progress"
+    );
+}

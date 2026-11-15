@@ -1,0 +1,809 @@
+#[path = "../support/session.rs"]
+mod session;
+use serde_json::{Value, json};
+use session::HttpSession;
+use sls_server::{
+    EvaluationFailure, EvaluationOutcome, EvaluationProgress, Exchange, Failure, HttpClient,
+    HttpService, JobEvaluation, NumericalEvaluation, Service, ServiceRecord,
+};
+use std::io::Write;
+use std::sync::{Arc, mpsc};
+use std::time::{Duration, Instant};
+
+pub enum Decision {
+    Continue,
+    Fail,
+    Panic,
+    Runtime,
+}
+struct Visit {
+    job: String,
+    completed: u64,
+    phase: &'static str,
+    permit: mpsc::Sender<Decision>,
+}
+impl Visit {
+    fn new(
+        job: String,
+        completed: u64,
+        phase: &'static str,
+        permit: mpsc::Sender<Decision>,
+    ) -> Self {
+        Self {
+            job,
+            completed,
+            phase,
+            permit,
+        }
+    }
+    fn release(&self, decision: Decision) -> Result<(), Failure> {
+        self.permit.send(decision)?;
+        Ok(())
+    }
+}
+impl Drop for Visit {
+    fn drop(&mut self) {
+        let _ = self.permit.send(Decision::Continue);
+    }
+}
+#[derive(Clone)]
+struct BoundaryEvent {
+    job: String,
+    completed: u64,
+    phase: &'static str,
+}
+impl BoundaryEvent {
+    fn new(job: String, completed: u64, phase: &'static str) -> Self {
+        Self {
+            job,
+            completed,
+            phase,
+        }
+    }
+}
+impl Visit {
+    fn event(&self) -> BoundaryEvent {
+        BoundaryEvent::new(self.job.clone(), self.completed, self.phase)
+    }
+}
+struct ObservedGate {
+    gate: Visit,
+    events: Vec<BoundaryEvent>,
+}
+impl ObservedGate {
+    fn new(gate: Visit, events: Vec<BoundaryEvent>) -> Self {
+        Self { gate, events }
+    }
+    fn release(&self, decision: Decision) -> Result<(), Failure> {
+        self.gate.release(decision)
+    }
+}
+struct ControlledEvaluation {
+    visits: mpsc::Sender<Visit>,
+    numerical: NumericalEvaluation<'static>,
+}
+impl ControlledEvaluation {
+    fn new(visits: mpsc::Sender<Visit>, numerical: NumericalEvaluation<'static>) -> Self {
+        Self { visits, numerical }
+    }
+    fn decision(
+        &self,
+        job: &Value,
+        completed: u64,
+        phase: &'static str,
+    ) -> Result<Decision, Failure> {
+        let (permit, receiver) = mpsc::channel();
+        self.visits.send(Visit::new(
+            job["id"].as_str().ok_or("job ID missing")?.to_owned(),
+            completed,
+            phase,
+            permit,
+        ))?;
+        Ok(receiver.recv_timeout(Duration::from_millis(80))?)
+    }
+}
+impl JobEvaluation for ControlledEvaluation {
+    fn evaluate(
+        &self,
+        job: &Value,
+        progress: &dyn EvaluationProgress,
+    ) -> Result<EvaluationOutcome, EvaluationFailure> {
+        match self
+            .decision(job, 0, "start")
+            .map_err(EvaluationFailure::Runtime)?
+        {
+            Decision::Fail => {
+                return Err(EvaluationFailure::Existing(
+                    "controlled evaluator rejection".into(),
+                ));
+            }
+            Decision::Panic => panic!("controlled evaluator panic"),
+            Decision::Runtime => {
+                return Err(EvaluationFailure::Runtime(
+                    "controlled runtime fault".into(),
+                ));
+            }
+            Decision::Continue => {}
+        }
+        let outcome = self
+            .numerical
+            .evaluate(job, &ControlledBoundary::new(self, job, progress));
+        self.decision(
+            job,
+            job["progress"]["total_points"]
+                .as_u64()
+                .ok_or_else(|| EvaluationFailure::Runtime("total missing".into()))?,
+            "commit",
+        )
+        .map_err(EvaluationFailure::Runtime)?;
+        outcome
+    }
+}
+struct ControlledBoundary<'a> {
+    evaluation: &'a ControlledEvaluation,
+    job: &'a Value,
+    progress: &'a dyn EvaluationProgress,
+}
+impl<'a> ControlledBoundary<'a> {
+    fn new(
+        evaluation: &'a ControlledEvaluation,
+        job: &'a Value,
+        progress: &'a dyn EvaluationProgress,
+    ) -> Self {
+        Self {
+            evaluation,
+            job,
+            progress,
+        }
+    }
+}
+impl EvaluationProgress for ControlledBoundary<'_> {
+    fn checkpoint(&self, completed: u64) -> Result<bool, Failure> {
+        let proceed = self.progress.checkpoint(completed)?;
+        self.evaluation.decision(self.job, completed, "point")?;
+        Ok(proceed)
+    }
+}
+struct Readiness {
+    sender: mpsc::Sender<Vec<u8>>,
+}
+impl Readiness {
+    fn new(sender: mpsc::Sender<Vec<u8>>) -> Self {
+        Self { sender }
+    }
+}
+impl Write for Readiness {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.sender
+            .send(bytes.to_vec())
+            .map_err(std::io::Error::other)?;
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+struct ControlledBoot {
+    configuration: Value,
+}
+impl ControlledBoot {
+    pub fn new(configuration: Value) -> Self {
+        Self { configuration }
+    }
+    fn launch(&self) -> Result<ControlledServer, Failure> {
+        let runtime = if let Some(root) = std::env::var_os("SLS_TEST_RUNTIME_ROOT") {
+            tempfile::tempdir_in(root)?
+        } else {
+            tempfile::tempdir()?
+        };
+        let first = tempfile::tempdir()?;
+        let second = tempfile::tempdir()?;
+        let path = runtime.path().to_owned();
+        let (ready, readiness) = mpsc::channel();
+        let (sender, visits) = mpsc::channel();
+        let evaluator = Arc::new(ControlledEvaluation::new(
+            sender,
+            NumericalEvaluation::new(env!("CARGO_PKG_VERSION")),
+        ));
+        let thread = std::thread::spawn(move || {
+            HttpService::with_evaluation(&path, evaluator).serve(&mut Readiness::new(ready))
+        });
+        let lease = ServiceLease::new(runtime, thread, visits);
+        let record: ServiceRecord =
+            serde_json::from_slice(&readiness.recv_timeout(Duration::from_millis(80))?)?;
+        let client = HttpSession::new(
+            record.port,
+            ureq::Agent::config_builder()
+                .proxy(None)
+                .max_redirects(0)
+                .timeout_global(Some(Duration::from_secs(1)))
+                .http_status_as_error(false)
+                .build()
+                .new_agent(),
+        );
+        let mut paths = Vec::new();
+        for root in [&first, &second] {
+            let (status, project) =
+                client.exchange("POST", "/v1/projects", Some(&json!({"root":root.path()})))?;
+            if status != 201 {
+                return Err(format!("project registration {status}: {project}").into());
+            }
+            paths.push(format!(
+                "/v1/projects/{}/jobs",
+                project["id"].as_str().ok_or("project ID missing")?
+            ));
+        }
+        let server = ControlledServer::new(
+            client,
+            lease,
+            [first, second],
+            paths,
+            self.configuration.clone(),
+        );
+        Ok(server)
+    }
+}
+struct ServiceLease {
+    visits: Option<mpsc::Receiver<Visit>>,
+    thread: Option<std::thread::JoinHandle<Result<(), Failure>>>,
+    runtime: tempfile::TempDir,
+}
+impl ServiceLease {
+    fn new(
+        runtime: tempfile::TempDir,
+        thread: std::thread::JoinHandle<Result<(), Failure>>,
+        visits: mpsc::Receiver<Visit>,
+    ) -> Self {
+        Self {
+            visits: Some(visits),
+            thread: Some(thread),
+            runtime,
+        }
+    }
+}
+impl Drop for ServiceLease {
+    fn drop(&mut self) {
+        if let Ok(bytes) = std::fs::read(self.runtime.path().join("server.json"))
+            && let Ok(record) = serde_json::from_slice::<ServiceRecord>(&bytes)
+        {
+            let client = HttpClient::new(record.port);
+            let jobs = self
+                .runtime
+                .path()
+                .join(format!("projects-{}/jobs", record.server_id));
+            if let Ok(entries) = std::fs::read_dir(jobs) {
+                for entry in entries.flatten() {
+                    if entry.path().extension().is_some() {
+                        continue;
+                    }
+                    if let Ok(bytes) = std::fs::read(entry.path())
+                        && let Ok(job) = serde_json::from_slice::<Value>(&bytes)
+                        && let (Some(project), Some(id)) =
+                            (job["project_id"].as_str(), job["id"].as_str())
+                    {
+                        let _ = client.exchange(
+                            "POST",
+                            &format!("/v1/projects/{project}/jobs/{id}/cancel"),
+                            Some(&json!({})),
+                        );
+                    }
+                }
+            }
+            let deadline = Instant::now() + Duration::from_millis(80);
+            loop {
+                if let Some(visits) = &self.visits {
+                    for visit in visits.try_iter() {
+                        let _ = visit.release(Decision::Continue);
+                    }
+                }
+                match client.exchange("POST", "/v1/server/shutdown", Some(&json!({}))) {
+                    Ok((409, _)) if Instant::now() < deadline => {}
+                    _ => break,
+                }
+            }
+        }
+        self.visits.take();
+        if let Some(thread) = self.thread.take() {
+            match thread.join() {
+                Ok(Ok(())) => {}
+                Ok(Err(cause)) => eprintln!("controlled service teardown: {cause}"),
+                Err(_) => eprintln!("controlled service teardown: thread panicked"),
+            }
+        }
+    }
+}
+
+struct ControlledServer {
+    client: HttpSession,
+    lease: ServiceLease,
+    _projects: [tempfile::TempDir; 2],
+    paths: Vec<String>,
+    configuration: Value,
+}
+impl ControlledServer {
+    fn new(
+        client: HttpSession,
+        lease: ServiceLease,
+        projects: [tempfile::TempDir; 2],
+        paths: Vec<String>,
+        configuration: Value,
+    ) -> Self {
+        Self {
+            client,
+            lease,
+            _projects: projects,
+            paths,
+            configuration,
+        }
+    }
+    fn submit(&self, project: usize) -> Result<Value, Failure> {
+        let (status, job) = self.client.exchange(
+            "POST",
+            &self.paths[project],
+            Some(&json!({"configuration":self.configuration})),
+        )?;
+        if status != 202 {
+            return Err(format!("admission {status}: {job}").into());
+        }
+        Ok(job)
+    }
+    fn visit(&self) -> Result<Visit, Failure> {
+        Ok(self
+            .lease
+            .visits
+            .as_ref()
+            .ok_or("visit receiver closed")?
+            .recv_timeout(Duration::from_millis(80))?)
+    }
+    fn terminal(&self, project: usize, job: &Value) -> Result<Value, Failure> {
+        let deadline = Instant::now() + Duration::from_millis(80);
+        loop {
+            let (status, current) = self.exchange(project, job, "GET", "")?;
+            if status != 200 {
+                return Err(format!("inspection {status}: {current}").into());
+            }
+            if current["state"] != "queued" && current["state"] != "running" {
+                return Ok(current);
+            }
+            if Instant::now() >= deadline {
+                return Err(format!("terminal deadline: {current}").into());
+            }
+        }
+    }
+    fn exchange(
+        &self,
+        project: usize,
+        job: &Value,
+        method: &str,
+        suffix: &str,
+    ) -> Result<(u16, Value), Failure> {
+        Ok(self.client.exchange(
+            method,
+            &format!(
+                "{}/{}{}",
+                self.paths[project],
+                job["id"].as_str().ok_or("job ID missing")?,
+                suffix
+            ),
+            (method == "POST").then_some(&json!({})),
+        )?)
+    }
+    fn finish(&self) -> Result<ObservedGate, Failure> {
+        let mut events = Vec::new();
+        loop {
+            let visit = self.visit()?;
+            events.push(visit.event());
+            if visit.phase == "commit" {
+                return Ok(ObservedGate::new(visit, events));
+            }
+            visit.release(Decision::Continue)?;
+        }
+    }
+    fn exit(mut self) -> Result<String, Failure> {
+        self.lease.visits.take();
+        match self
+            .lease
+            .thread
+            .take()
+            .ok_or("worker handle missing")?
+            .join()
+        {
+            Ok(Ok(())) => Ok("success".into()),
+            Ok(Err(cause)) => Ok(cause.to_string()),
+            Err(_) => Err("service panic".into()),
+        }
+    }
+}
+
+pub trait Observation {
+    fn observation(&self) -> Result<Value, Failure>;
+}
+#[derive(Clone, Copy)]
+pub enum CancelMoment {
+    Queued,
+    Running,
+    Point,
+    Completion,
+    Succeeded,
+    Failed,
+}
+pub struct Cancellation {
+    configuration: Value,
+    moment: CancelMoment,
+    pointer: &'static str,
+    repeated: bool,
+}
+impl Cancellation {
+    pub fn new(
+        configuration: Value,
+        moment: CancelMoment,
+        pointer: &'static str,
+        repeated: bool,
+    ) -> Self {
+        Self {
+            configuration,
+            moment,
+            pointer,
+            repeated,
+        }
+    }
+}
+impl Cancellation {
+    fn evidence(&self) -> Result<CancellationEvidence, Failure> {
+        let server = ControlledBoot::new(self.configuration.clone()).launch()?;
+        let first = server.submit(0)?;
+        let start = server.visit()?;
+        let follower = if self.pointer == "continues_after_cancel" {
+            Some(server.submit(1)?)
+        } else {
+            None
+        };
+        let job = if matches!(self.moment, CancelMoment::Queued) {
+            server.submit(1)?
+        } else {
+            first.clone()
+        };
+        let project = usize::from(matches!(self.moment, CancelMoment::Queued));
+        let final_gate = match self.moment {
+            CancelMoment::Succeeded => {
+                start.release(Decision::Continue)?;
+                server.finish()?.release(Decision::Continue)?;
+                server.terminal(0, &first)?;
+                None
+            }
+            CancelMoment::Failed => {
+                start.release(Decision::Fail)?;
+                server.terminal(0, &first)?;
+                None
+            }
+            CancelMoment::Point => {
+                start.release(Decision::Continue)?;
+                loop {
+                    let visit = server.visit()?;
+                    if visit.phase == "point" && visit.completed == 1 {
+                        break Some(ObservedGate::new(visit, Vec::new()));
+                    }
+                    visit.release(Decision::Continue)?;
+                }
+            }
+            CancelMoment::Completion => {
+                start.release(Decision::Continue)?;
+                Some(server.finish()?)
+            }
+            CancelMoment::Queued | CancelMoment::Running => None,
+        };
+        if self.pointer == "invalid_action" {
+            return Ok(CancellationEvidence::Value(json!(
+                server
+                    .client
+                    .exchange(
+                        "POST",
+                        &format!(
+                            "{}/{}/cancel",
+                            server.paths[project],
+                            job["id"].as_str().ok_or("job ID missing")?
+                        ),
+                        Some(&json!({"force":true}))
+                    )?
+                    .0
+            )));
+        }
+        if self.pointer == "foreign_cancel" {
+            return Ok(CancellationEvidence::Value(json!(
+                server.exchange(1 - project, &job, "POST", "/cancel")?.0
+            )));
+        }
+        let before = if self.pointer == "terminal_response" || self.pointer == "terminal_record" {
+            Some(server.exchange(project, &job, "GET", "")?.1)
+        } else {
+            None
+        };
+        let request = server.exchange(project, &job, "POST", "/cancel")?;
+        let first_response = request.1.clone();
+        let repeated = if self.repeated {
+            server.exchange(project, &job, "POST", "/cancel")?
+        } else {
+            request
+        };
+        if matches!(self.moment, CancelMoment::Running | CancelMoment::Queued) {
+            start.release(Decision::Continue)?;
+            server.finish()?.release(Decision::Continue)?;
+        }
+        if let Some(gate) = final_gate {
+            gate.release(Decision::Continue)?;
+            if matches!(self.moment, CancelMoment::Point) {
+                server.finish()?.release(Decision::Continue)?;
+            }
+        }
+        let terminal = server.terminal(project, &job)?;
+        if let Some(before) = before {
+            let after = if self.pointer == "terminal_response" {
+                repeated.1.clone()
+            } else {
+                terminal.clone()
+            };
+            return Ok(CancellationEvidence::Records { before, after });
+        }
+        if self.pointer == "repeat_response" {
+            return Ok(CancellationEvidence::Records {
+                before: first_response,
+                after: repeated.1,
+            });
+        }
+        if let Some(follower) = follower {
+            let next = server.visit()?;
+            let observed = [&first, &follower]
+                .iter()
+                .find(|job| job["id"] == next.job)
+                .map(|job| job["admission_sequence"].clone())
+                .unwrap_or_else(|| json!(next.job));
+            return Ok(CancellationEvidence::Value(observed));
+        }
+        if self.pointer == "status" {
+            return Ok(CancellationEvidence::Value(json!(repeated.0)));
+        }
+        if self.pointer == "response_state" {
+            return Ok(CancellationEvidence::Value(repeated.1["state"].clone()));
+        }
+        if self.pointer == "requested" {
+            return Ok(CancellationEvidence::Value(
+                repeated.1["cancellation_requested"].clone(),
+            ));
+        }
+        if self.pointer == "result_status" {
+            return Ok(CancellationEvidence::Value(json!(
+                server.exchange(project, &job, "GET", "/result")?.0
+            )));
+        }
+        if self.pointer == "queued_execution" {
+            let next = server.submit(1)?;
+            let next_start = server.visit()?;
+            let observed = [&first, &job, &next]
+                .iter()
+                .find(|job| job["id"] == next_start.job)
+                .map(|job| job["admission_sequence"].clone())
+                .unwrap_or_else(|| json!(next_start.job));
+            return Ok(CancellationEvidence::Value(observed));
+        }
+        Ok(CancellationEvidence::Value(
+            terminal
+                .pointer(self.pointer)
+                .cloned()
+                .unwrap_or(Value::Null),
+        ))
+    }
+}
+enum CancellationEvidence {
+    Value(Value),
+    Records { before: Value, after: Value },
+}
+pub trait RecordObservation {
+    fn records<T>(&self, report: impl FnOnce(Value, Value) -> T) -> Result<T, Failure>;
+}
+impl Observation for Cancellation {
+    fn observation(&self) -> Result<Value, Failure> {
+        match self.evidence()? {
+            CancellationEvidence::Value(value) => Ok(value),
+            CancellationEvidence::Records { .. } => {
+                Err("record evidence requires the record report port".into())
+            }
+        }
+    }
+}
+impl RecordObservation for Cancellation {
+    fn records<T>(&self, report: impl FnOnce(Value, Value) -> T) -> Result<T, Failure> {
+        match self.evidence()? {
+            CancellationEvidence::Records { before, after } => Ok(report(before, after)),
+            CancellationEvidence::Value(_) => {
+                Err("scalar evidence requires the scalar observation port".into())
+            }
+        }
+    }
+}
+
+pub struct Ordering {
+    configuration: Value,
+    pointer: &'static str,
+}
+impl Ordering {
+    pub fn new(configuration: Value, pointer: &'static str) -> Self {
+        Self {
+            configuration,
+            pointer,
+        }
+    }
+}
+impl Observation for Ordering {
+    fn observation(&self) -> Result<Value, Failure> {
+        let server = ControlledBoot::new(self.configuration.clone()).launch()?;
+        let first = if self.pointer == "disconnect" {
+            let record: ServiceRecord = serde_json::from_slice(&std::fs::read(
+                server.lease.runtime.path().join("server.json"),
+            )?)?;
+            let (status, job) = HttpClient::new(record.port).exchange(
+                "POST",
+                &server.paths[0],
+                Some(&json!({"configuration":self.configuration})),
+            )?;
+            if status != 202 {
+                return Err(format!("disconnected admission {status}: {job}").into());
+            }
+            job
+        } else {
+            server.submit(0)?
+        };
+        let start = server.visit()?;
+        let second = server.submit(1)?;
+        let third = server.submit(0)?;
+        if self.pointer == "queued" {
+            return Ok(server.exchange(1, &second, "GET", "")?.1["state"].clone());
+        }
+        if self.pointer == "running" {
+            return Ok(server.exchange(0, &first, "GET", "")?.1["state"].clone());
+        }
+        if self.pointer == "project_responsive" {
+            let root = tempfile::tempdir()?;
+            return Ok(json!(
+                server
+                    .client
+                    .exchange("POST", "/v1/projects", Some(&json!({"root":root.path()})))?
+                    .0
+            ));
+        }
+        if self.pointer == "responsive" {
+            return Ok(server.client.exchange("GET", "/v1/health", None)?.1["status"].clone());
+        }
+        if self.pointer == "isolation" {
+            return Ok(json!(server.exchange(0, &second, "GET", "")?.0));
+        }
+        if self.pointer == "sequence" {
+            return Ok(json!([
+                first["admission_sequence"],
+                second["admission_sequence"],
+                third["admission_sequence"]
+            ]));
+        }
+        if self.pointer == "pending_result" {
+            return Ok(server.exchange(0, &first, "GET", "/result")?.1["job_state"].clone());
+        }
+        if self.pointer == "busy" {
+            return Ok(json!(
+                server
+                    .client
+                    .exchange("POST", "/v1/server/shutdown", Some(&json!({})))?
+                    .0
+            ));
+        }
+        if self.pointer == "busy_order" {
+            server
+                .client
+                .exchange("POST", "/v1/server/shutdown", Some(&json!({})))?;
+        }
+        let mut events = vec![start.event()];
+        start.release(Decision::Continue)?;
+        let first_completion = server.finish()?;
+        events.extend(first_completion.events.iter().cloned());
+        first_completion.release(Decision::Continue)?;
+        if self.pointer == "disconnect" {
+            return Ok(server.terminal(0, &first)?["state"].clone());
+        }
+        let second_start = server.visit()?;
+        events.push(second_start.event());
+        second_start.release(Decision::Continue)?;
+        let second_completion = server.finish()?;
+        events.extend(second_completion.events.iter().cloned());
+        second_completion.release(Decision::Continue)?;
+        let third_start = server.visit()?;
+        events.push(third_start.event());
+        third_start.release(Decision::Continue)?;
+        let third_completion = server.finish()?;
+        events.extend(third_completion.events.iter().cloned());
+        third_completion.release(Decision::Continue)?;
+        server.terminal(0, &third)?;
+        let observed = events
+            .iter()
+            .map(|event| {
+                let admission = [&first, &second, &third]
+                    .iter()
+                    .find(|job| job["id"] == event.job)
+                    .map(|job| job["admission_sequence"].to_string())
+                    .unwrap_or_else(|| event.job.clone());
+                format!("{admission}:{}:{}", event.phase, event.completed)
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        Ok(json!(observed))
+    }
+}
+pub struct FailureQueue {
+    configuration: Value,
+    decision: Decision,
+    pointer: &'static str,
+}
+impl FailureQueue {
+    pub fn new(configuration: Value, decision: Decision, pointer: &'static str) -> Self {
+        Self {
+            configuration,
+            decision,
+            pointer,
+        }
+    }
+}
+impl Observation for FailureQueue {
+    fn observation(&self) -> Result<Value, Failure> {
+        let server = ControlledBoot::new(self.configuration.clone()).launch()?;
+        let first = server.submit(0)?;
+        let start = server.visit()?;
+        let second = server.submit(1)?;
+        start.release(match self.decision {
+            Decision::Panic => Decision::Panic,
+            Decision::Runtime => Decision::Runtime,
+            _ => Decision::Fail,
+        })?;
+        if matches!(self.decision, Decision::Runtime) {
+            return Ok(json!(server.exit()?));
+        }
+        let next = server.visit()?;
+        if self.pointer == "continues" {
+            let observed = [&first, &second]
+                .iter()
+                .find(|job| job["id"] == next.job)
+                .map(|job| job["admission_sequence"].clone())
+                .unwrap_or_else(|| json!(next.job));
+            return Ok(observed);
+        }
+        Ok(server
+            .terminal(0, &first)?
+            .pointer(self.pointer)
+            .ok_or("failure pointer missing")?
+            .clone())
+    }
+}
+
+pub trait ErrorContractObservation {
+    fn codes<T>(&self, report: impl FnOnce(Vec<Value>, Value) -> T) -> Result<T, Failure>;
+}
+pub struct PanicContract {
+    configuration: Value,
+}
+impl PanicContract {
+    pub fn new(configuration: Value) -> Self {
+        Self { configuration }
+    }
+}
+impl ErrorContractObservation for PanicContract {
+    fn codes<T>(&self, report: impl FnOnce(Vec<Value>, Value) -> T) -> Result<T, Failure> {
+        let server = ControlledBoot::new(self.configuration.clone()).launch()?;
+        let job = server.submit(0)?;
+        server.visit()?.release(Decision::Panic)?;
+        let terminal = server.terminal(0, &job)?;
+        let (_, schema) = server.client.exchange("GET", "/v1/openapi.json", None)?;
+        let allowed = schema
+            .pointer("/components/schemas/JobError/properties/code/enum")
+            .and_then(Value::as_array)
+            .ok_or("served job error code enum missing")?
+            .clone();
+        Ok(report(allowed, terminal["error"]["code"].clone()))
+    }
+}

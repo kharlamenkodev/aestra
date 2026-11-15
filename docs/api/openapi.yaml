@@ -4,7 +4,7 @@ info:
   version: 0.1.0
   description: "Implemented scalar element, oriented endpoint, bounded array response, angular sweep, deterministic
     UMa attenuation, aggregate link budget and bounded LOS distance sweep slices (tickets 01–09; ticket09 pending
-    independent review). Boot-local atomic job records, no queue, cancellation, restart persistence or export. Mutations
+    independent review). Boot-local atomic jobs with a global FIFO worker and cooperative cancellation; no restart persistence or export. Mutations
     require application/json and Content-Length <=65536. Responses include X-Request-Id and Cache-Control: no-store.
     Unknown routes and methods return 404 route_not_found."
 servers:
@@ -69,7 +69,7 @@ paths:
                 const: no-store
         default:
           $ref: "#/components/responses/Problem"
-      description: "job_submission is true; cancellation, durable_jobs and exports are false. Supported workloads:
+      description: "job_submission is true; cancellation is true; durable_jobs and exports are false. Supported workloads:
         antenna.element.evaluate, antenna.endpoints.evaluate, antenna.array.evaluate and antenna.array.sweep with
         their pinned revisions. Also supports propagation.uma-los.evaluate with model 3gpp-uma-los and revision
         tr38901-19.1.0-uma-los-v1. Also supports link.uma-los.evaluate, model uma-los-link-budget, revision uma-los-budget-v1.
@@ -215,7 +215,7 @@ paths:
         have no fabricated jobs.
     post:
       operationId: submitJob
-      summary: Admit one scalar element evaluation
+      summary: Admit one of the seven supported workloads asynchronously
       parameters:
         - $ref: "#/components/parameters/ProjectId"
       requestBody:
@@ -226,7 +226,7 @@ paths:
               $ref: "#/components/schemas/SubmitJobRequest"
       responses:
         "202":
-          description: Running job and immutable resolved snapshot published atomically before response delivery.
+          description: Queued job with global admission_sequence and immutable resolved snapshot; execution is asynchronous.
           content:
             application/json:
               schema:
@@ -240,6 +240,54 @@ paths:
       description: Unknown schema, kind, model, revision, fields and malformed configuration return 422 invalid_configuration.
         Publication failure returns 500 job_storage_error. Scientific finite/range validation runs in the admitted
         job and can produce a failed job. Client disconnection does not cancel admitted work.
+  /v1/projects/{project_id}/jobs/{job_id}/cancel:
+    post:
+      operationId: cancelJob
+      summary: Request cooperative cancellation
+      tags:
+        - Jobs
+      responses:
+        "202":
+          description: Running job accepted a cancellation request; continue polling.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                format: uuid
+        "200":
+          description: Queued job cancelled, or already terminal; inspect returned state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                format: uuid
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "415":
+          $ref: "#/components/responses/Problem"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/JobId"
+      description: Idempotent. A recorded cancellation wins over a not-yet-committed terminal completion;
+        an already committed terminal result is unchanged. Send an empty JSON object.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyAction"
   /v1/server/shutdown:
     post:
       operationId: shutdownServer
@@ -247,6 +295,8 @@ paths:
       tags:
         - Server
       responses:
+        "409":
+          $ref: "#/components/responses/Problem"
         "202":
           description: No active work; server entered draining and will exit after flushing records.
           content:
@@ -267,8 +317,7 @@ paths:
           $ref: "#/components/responses/Problem"
         "415":
           $ref: "#/components/responses/Problem"
-      description: Accept {}, return 202 and close the listener. Serialized scalar execution completes before the
-        next request, including shutdown. No queue, busy policy or durable flush is implied.
+      description: Accept {}. Return 409 server_busy while any job is queued or running; otherwise enter draining, return 202 and close the listener. Admission and idle shutdown are serialized. No restart durability is promised.
       requestBody:
         required: true
         content:
@@ -730,6 +779,8 @@ components:
           type: string
           format: uuid
           description: Opaque identifier; do not derive filesystem paths from it.
+        job_state:
+          $ref: "#/components/schemas/JobState"
         errors:
           type: array
           items:
@@ -795,7 +846,7 @@ components:
           const: true
         cancellation:
           type: boolean
-          const: false
+          const: true
         durable_jobs:
           type: boolean
           const: false
@@ -1033,6 +1084,7 @@ components:
             - unrepresentable_link_budget
             - invalid_distance_grid
             - invalid_distance_point
+            - worker_panicked
         message:
           type: string
         cause:
@@ -1070,9 +1122,16 @@ components:
           format: uuid
         state:
           enum:
+            - queued
             - running
             - succeeded
             - failed
+            - cancelled
+        admission_sequence:
+          type: integer
+          minimum: 1
+        cancellation_requested:
+          type: boolean
         progress:
           $ref: "#/components/schemas/Progress"
         created_at:
@@ -1099,14 +1158,12 @@ components:
         - state
         - progress
         - created_at
-        - started_at
+        - admission_sequence
+        - cancellation_requested
         - configuration
         - provenance
       additionalProperties: true
-      description: Admission returns running, progress 0/N (N=1 for scalar workloads, 1..256 for sweeps). Completion
-        adds finished_at; succeeded adds the complete result and progress N/N. Failed adds error, keeps progress
-        0/N and exposes no result. Configuration and provenance never change. Boot-local atomic records; no restart
-        durability promise.
+      description: Admission returns queued, progress 0/N. One global FIFO worker executes asynchronously. Progress counts successful points. A recorded cancellation wins over uncommitted completion. Terminal states are stable. Only succeeded exposes the complete result; failed/cancelled retain progress without partial tables. Snapshots are immutable and boot-local.
       allOf:
         - if:
             properties:
@@ -1124,6 +1181,20 @@ components:
             required:
               - finished_at
               - error
+        - if:
+            properties:
+              state:
+                const: cancelled
+          then:
+            required:
+              - finished_at
+        - if:
+            properties:
+              state:
+                enum: [queued, running, failed, cancelled]
+          then:
+            not:
+              required: [result]
     Result:
       type: object
       properties:

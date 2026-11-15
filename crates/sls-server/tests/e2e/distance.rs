@@ -36,8 +36,12 @@ impl Input {
             .expect("terminal field")
             .clone()
     }
-    fn replay(&self, path: &str) -> Value {
-        self.case().replay().expect("immutable distance replay")[path].clone()
+    fn replay<T>(
+        &self,
+        path: &str,
+        report: impl FnOnce(&Value, &Value) -> T,
+    ) -> Result<T, sls_server::Failure> {
+        self.case().replay(path, report)
     }
 }
 struct Comparison {
@@ -350,47 +354,59 @@ fn retains_failed_point_index() {
 
 #[test]
 fn preserves_snapshot_of_the_full_sweep() {
-    assert_eq!(
-        Input::new(None).replay("snapshot"),
-        json!(true),
-        "immutable full distance job must retain replay equivalence"
-    );
+    Input::new(None)
+        .replay("snapshot", |before, after| {
+            assert_eq!(after, before, "full distance sweep must preserve snapshot")
+        })
+        .expect("observe complete 194-row job replay records");
 }
 
 #[test]
 fn preserves_provenance_of_the_full_sweep() {
-    assert_eq!(
-        Input::new(None).replay("provenance"),
-        json!(true),
-        "immutable full distance job must retain replay equivalence"
-    );
+    Input::new(None)
+        .replay("provenance", |before, after| {
+            assert_eq!(
+                after, before,
+                "full distance sweep must preserve provenance"
+            )
+        })
+        .expect("observe complete 194-row job replay records");
 }
 
 #[test]
 fn preserves_replayed_configuration_of_the_full_sweep() {
-    assert_eq!(
-        Input::new(None).replay("replayed_configuration"),
-        json!(true),
-        "immutable full distance job must retain replay equivalence"
-    );
+    Input::new(None)
+        .replay("replayed_configuration", |before, after| {
+            assert_eq!(
+                after, before,
+                "full distance sweep must preserve replayed_configuration"
+            )
+        })
+        .expect("observe complete 194-row job replay records");
 }
 
 #[test]
 fn preserves_replayed_provenance_of_the_full_sweep() {
-    assert_eq!(
-        Input::new(None).replay("replayed_provenance"),
-        json!(true),
-        "immutable full distance job must retain replay equivalence"
-    );
+    Input::new(None)
+        .replay("replayed_provenance", |before, after| {
+            assert_eq!(
+                after, before,
+                "full distance sweep must preserve replayed_provenance"
+            )
+        })
+        .expect("observe complete 194-row job replay records");
 }
 
 #[test]
 fn preserves_replayed_result_of_the_full_sweep() {
-    assert_eq!(
-        Input::new(None).replay("replayed_result"),
-        json!(true),
-        "immutable full distance job must retain replay equivalence"
-    );
+    Input::new(None)
+        .replay("replayed_result", |before, after| {
+            assert_eq!(
+                after, before,
+                "full distance sweep must preserve replayed_result"
+            )
+        })
+        .expect("observe complete 194-row job replay records");
 }
 
 #[test]

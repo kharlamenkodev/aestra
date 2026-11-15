@@ -1,5 +1,6 @@
 use super::{Evaluation, Model};
 use crate::jobs::AdmissionError;
+use crate::workload::ScalarObservation;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sls_core::{Carrier, LosBranch, LosDistance, LosGeometry, Propagation, UmaLos};
@@ -72,6 +73,19 @@ impl Evaluation for LosWorkload<'_> {
                 "bs_height_m":g.bs_height_m,"ut_height_m":g.ut_height_m}}),
         )
     }
+
+    fn provenance(&self) -> Value {
+        json!({"engine_version":env!("CARGO_PKG_VERSION"),"model_id":"3gpp-uma-los",
+            "model_revision":"tr38901-19.1.0-uma-los-v1",
+            "references":[{"document":"3GPP TR 38.901","version":"19.1.0","release":19,
+                "clauses":["7.4.1 Table 7.4.1-1 UMa LOS; notes 1, 2, 6, 7"],"role":"baseline"}],
+            "speed_of_light_m_per_s":300000000.0,"effective_environment_height_m":1.0,
+            "propagation":"deterministic-outdoor-los","shadow_fading":"disabled",
+            "support_contract":"uma-los-deterministic-low-ut-v1"})
+    }
+}
+
+impl ScalarObservation for LosWorkload<'_> {
     fn observation(&self) -> Result<Value, crate::workload::EvaluationFailure> {
         let path = self.path();
         let loss = path.attenuation_db()?;
@@ -81,14 +95,5 @@ impl Evaluation for LosWorkload<'_> {
             "breakpoint_m":path.breakpoint_m()?,"branch":match path.branch()? {
                 LosBranch::BeforeOrAtBreakpoint=>"pl1",LosBranch::AfterBreakpoint=>"pl2"}}),
         )
-    }
-    fn provenance(&self) -> Value {
-        json!({"engine_version":env!("CARGO_PKG_VERSION"),"model_id":"3gpp-uma-los",
-            "model_revision":"tr38901-19.1.0-uma-los-v1",
-            "references":[{"document":"3GPP TR 38.901","version":"19.1.0","release":19,
-                "clauses":["7.4.1 Table 7.4.1-1 UMa LOS; notes 1, 2, 6, 7"],"role":"baseline"}],
-            "speed_of_light_m_per_s":300000000.0,"effective_environment_height_m":1.0,
-            "propagation":"deterministic-outdoor-los","shadow_fading":"disabled",
-            "support_contract":"uma-los-deterministic-low-ut-v1"})
     }
 }

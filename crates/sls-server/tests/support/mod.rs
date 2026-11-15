@@ -1,4 +1,5 @@
 mod resources;
+use endpoints::terminal::{TerminalJob, TerminalObservation};
 mod session;
 mod space;
 use resources::{Boot, OwnedServer, Readiness};
@@ -169,7 +170,7 @@ impl Observation for ApiCase<'_> {
                 )
                 .observe();
             }
-            "content-type" | "json" | "size" | "request-id" | "host" => {
+            "content-type" | "json" | "size" | "request-id" | "host" | "response-length" => {
                 return RawRequest::new(record.port, self.scenario).observe();
             }
             _ => {}
@@ -326,8 +327,14 @@ impl Observation for RawRequest<'_> {
             .http_status_as_error(false)
             .build()
             .new_agent();
-        let url = format!("http://127.0.0.1:{}/v1/projects", self.port);
+        let endpoint = if self.scenario == "response-length" {
+            "/v1/openapi.json"
+        } else {
+            "/v1/projects"
+        };
+        let url = format!("http://127.0.0.1:{}{endpoint}", self.port);
         let mut response = match self.scenario {
+            "response-length" => agent.get(url).call()?,
             "host" => agent.get(url).header("Host", "untrusted.example").call()?,
             "content-type" => agent
                 .post(url)
@@ -345,6 +352,15 @@ impl Observation for RawRequest<'_> {
                 .get(format!("http://127.0.0.1:{}/absent", self.port))
                 .call()?,
         };
+        if self.scenario == "response-length" {
+            let declared = response
+                .headers()
+                .get("Content-Length")
+                .and_then(|header| header.to_str().ok())
+                .and_then(|text| text.parse::<usize>().ok());
+            let bytes = response.body_mut().read_to_vec()?;
+            return Ok(json!({"content_length":declared,"body_bytes":bytes.len()}));
+        }
         let status = response.status().as_u16();
         let id = response
             .headers()
@@ -446,10 +462,12 @@ impl Observation for ElementCase<'_> {
             rustix::net::sockopt::set_socket_linger(reader.get_ref(), Some(Duration::ZERO))?;
             drop(reader);
             let (_, page) = self.client.exchange("GET", self.path, None)?;
-            return Ok(json!([
-                page["items"][0]["state"],
-                page["items"][0]["result"]["gain_dbi"]
-            ]));
+            let id = page["items"][0]["id"]
+                .as_str()
+                .ok_or("disconnected job missing")?;
+            let terminal =
+                TerminalJob::new(self.client, &format!("{}/{id}", self.path)).terminal()?;
+            return Ok(json!([terminal["state"], terminal["result"]["gain_dbi"]]));
         }
         if self.scenario == "element-list-storage" {
             let (status, problem) = self.client.exchange("GET", self.path, None)?;
@@ -478,7 +496,7 @@ impl Observation for ElementCase<'_> {
         }
         let id = admitted["id"].as_str().ok_or("admitted job ID missing")?;
         let path = format!("{}/{id}", self.path);
-        let (_, job) = self.client.exchange("GET", &path, None)?;
+        let job = TerminalJob::new(self.client, &path).terminal()?;
         if self.scenario == "element-range" {
             return Ok(json!([
                 job["state"],
@@ -524,9 +542,8 @@ impl Observation for ElementCase<'_> {
                 Some(&json!({"configuration":job["configuration"]})),
             )?;
             let repeat_id = repeat["id"].as_str().ok_or("repeat job ID missing")?;
-            let (_, repeated) =
-                self.client
-                    .exchange("GET", &format!("{}/{repeat_id}", self.path), None)?;
+            let repeated =
+                TerminalJob::new(self.client, &format!("{}/{repeat_id}", self.path)).terminal()?;
             return Ok(
                 json!({"configuration":job["configuration"] == repeated["configuration"],
                 "provenance":job["provenance"] == repeated["provenance"],"result":job["result"] == repeated["result"]}),

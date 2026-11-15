@@ -1,11 +1,14 @@
 use crate::discovery::{RuntimeDirectory, RuntimeStorage};
-use crate::jobs::{AdmissionError, JobRecords, Jobs};
+use crate::executor::{Queue, Worker, WorkerLifetime, WorkerSession};
+use crate::jobs::{
+    ActiveJobs, AdmissionError, JobActivity, JobLifecycle, JobRecords, JobState, Jobs,
+};
 use crate::{Directory, Failure, LocalRecord, ProjectDirectory, Publish, ServiceRecord};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use tiny_http::{Header, Request, Response};
 use uuid::Uuid;
@@ -19,12 +22,23 @@ pub trait Service {
 /// A service bound to a private runtime directory.
 pub struct HttpService<'a> {
     directory: &'a Path,
+    evaluation: Arc<dyn crate::JobEvaluation>,
 }
 
 impl<'a> HttpService<'a> {
     /// Bind runtime storage without creating it or opening sockets.
     pub fn new(directory: &'a Path) -> Self {
-        Self { directory }
+        Self::with_evaluation(
+            directory,
+            Arc::new(crate::NumericalEvaluation::new(env!("CARGO_PKG_VERSION"))),
+        )
+    }
+    /// Bind an owned evaluation collaborator; it uses the same worker and public API.
+    pub fn with_evaluation(directory: &'a Path, evaluation: Arc<dyn crate::JobEvaluation>) -> Self {
+        Self {
+            directory,
+            evaluation,
+        }
     }
 }
 
@@ -58,23 +72,20 @@ impl Service for HttpService<'_> {
         let pending = self.directory.join("server.pending");
         std::fs::write(&pending, &serialized)?;
         std::fs::rename(pending, &record_path)?;
+        let worker = Worker::new(&projects.join("jobs"), Arc::clone(&self.evaluation)).launch()?;
         readiness.write_all(&serialized)?;
         readiness.write_all(b"\n")?;
         readiness.flush()?;
-        let routes = Routes::new(&record, &projects);
+        let routes = Routes::new(&record, &projects, &worker);
         loop {
-            let mut request = listener.recv()?;
+            worker.healthy()?;
+            let Some(mut request) = listener.recv_timeout(std::time::Duration::from_millis(10))?
+            else {
+                continue;
+            };
             let reply = routes.reply(&mut request);
             let shutdown = reply.shutdown;
-            let admitted = if reply.status == 202 && reply.body["state"] == "running" {
-                reply.body["id"].as_str().map(str::to_owned)
-            } else {
-                None
-            };
             let delivery = reply.send(request);
-            if let Some(id) = admitted {
-                Jobs::new(&projects.join("jobs")).complete(&id)?;
-            }
             match delivery? {
                 Delivery::Accepted => {}
                 Delivery::PeerClosed(error) => eprintln!("HTTP response peer closed: {error}"),
@@ -136,7 +147,7 @@ impl ProjectStore for Projects<'_> {
             if !entry.file_type()?.is_file() {
                 continue;
             }
-            let value: Value = serde_json::from_reader(File::open(entry.path())?)?;
+            let value: Value = serde_json::from_slice(&std::fs::read(entry.path())?)?;
             if value["root"] == root {
                 return Ok((200, value));
             }
@@ -154,7 +165,7 @@ impl ProjectStore for Projects<'_> {
 
     fn project(&self, id: &str) -> Result<Value, Failure> {
         let id = Uuid::parse_str(id)?;
-        Ok(serde_json::from_reader(File::open(
+        Ok(serde_json::from_slice(&std::fs::read(
             self.directory.join(id.to_string()),
         )?)?)
     }
@@ -173,11 +184,16 @@ trait Routing {
 struct Routes<'a> {
     record: &'a ServiceRecord,
     projects: &'a Path,
+    worker: &'a WorkerSession,
 }
 
 impl<'a> Routes<'a> {
-    fn new(record: &'a ServiceRecord, projects: &'a Path) -> Self {
-        Self { record, projects }
+    fn new(record: &'a ServiceRecord, projects: &'a Path, worker: &'a WorkerSession) -> Self {
+        Self {
+            record,
+            projects,
+            worker,
+        }
     }
 }
 
@@ -291,7 +307,7 @@ impl Routing for Routes<'_> {
                 200,
                 json!({"server_id":self.record.server_id,
                 "server_version":env!("CARGO_PKG_VERSION"),"api_major":1,"state":"ready",
-                "features":{"job_submission":true,"cancellation":false,"durable_jobs":false,"exports":false},
+                "features":{"job_submission":true,"cancellation":true,"durable_jobs":false,"exports":false},
                 "supported_workloads":[{"kind":"link.uma-los.evaluate","schema_versions":[1]},{"kind":"antenna.element.evaluate","schema_versions":[1]},{"kind":"antenna.endpoints.evaluate","schema_versions":[1]},{"kind":"antenna.array.evaluate","schema_versions":[1]},{"kind":"antenna.array.sweep","schema_versions":[1]},{"kind":"propagation.uma-los.evaluate","schema_versions":[1]},{"kind":"link.uma-los.sweep","schema_versions":[1]}],"model_revisions":[{"model_id":"uma-los-link-budget","revision":"uma-los-budget-v1"},{"model_id":"3gpp-element","revision":"tr38901-19.1.0-v1"},{"model_id":"3gpp-element","revision":"tr38901-19.1.0-orientation-v1"},{"model_id":"3gpp-array","revision":"tr38901-19.1.0-array-v1"},{"model_id":"3gpp-uma-los","revision":"tr38901-19.1.0-uma-los-v1"},{"model_id":"uma-los-link-budget","revision":"uma-los-distance-v1"}]}),
                 false,
             ),
@@ -304,6 +320,20 @@ impl Routing for Routes<'_> {
             ("POST", "/v1/server/shutdown") => {
                 if body != Some(json!({})) {
                     return Problem::new(400, "invalid_action", "Expected an empty object").reply();
+                }
+                let busy = match ActiveJobs::new(&self.projects.join("jobs")).busy() {
+                    Ok(busy) => busy,
+                    Err(error) => {
+                        return Problem::new(500, "job_storage_error", &error.to_string()).reply();
+                    }
+                };
+                if busy {
+                    return Problem::new(
+                        409,
+                        "server_busy",
+                        "Cancel or wait for queued/running work before shutdown",
+                    )
+                    .reply();
                 }
                 Reply::new(
                     202,
@@ -386,13 +416,49 @@ impl Routing for Routes<'_> {
                                 self.record.server_id,
                                 body.unwrap_or(Value::Null),
                             ) {
-                                Ok(job) => Reply::new(202, job, false),
+                                Ok(job) => {
+                                    let delivery = job["id"]
+                                        .as_str()
+                                        .ok_or("admitted ID missing")
+                                        .map_err(Failure::from)
+                                        .and_then(|id| self.worker.enqueue(id.to_owned()));
+                                    match delivery {
+                                        Ok(()) => Reply::new(202, job, false),
+                                        Err(error) => Problem::new(
+                                            500,
+                                            "worker_unavailable",
+                                            &error.to_string(),
+                                        )
+                                        .reply(),
+                                    }
+                                }
                                 Err(AdmissionError::Storage(error)) => {
                                     Problem::new(500, "job_storage_error", &error.to_string())
                                         .reply()
                                 }
                                 Err(error) => {
                                     Problem::new(422, "invalid_configuration", &error.to_string())
+                                        .reply()
+                                }
+                            };
+                        }
+                        if method == "POST" && parts.len() == 7 && parts[6] == "cancel" {
+                            if body != Some(json!({})) {
+                                return Problem::new(
+                                    400,
+                                    "invalid_action",
+                                    "Expected an empty object",
+                                )
+                                .reply();
+                            }
+                            if let Err(error) = jobs.job(project_id, parts[5]) {
+                                return Problem::new(404, "job_not_found", &error.to_string())
+                                    .reply();
+                            }
+                            return match JobState::new(&directory).cancel(project_id, parts[5]) {
+                                Ok((status, job)) => Reply::new(status, job, false),
+                                Err(error) => {
+                                    Problem::new(500, "job_storage_error", &error.to_string())
                                         .reply()
                                 }
                             };
@@ -425,12 +491,16 @@ impl Routing for Routes<'_> {
                                         false,
                                     )
                                 }
-                                Ok(_) => Problem::new(
-                                    409,
-                                    "result_not_available",
-                                    "Job has no successful result",
-                                )
-                                .reply(),
+                                Ok(job) => {
+                                    let mut reply = Problem::new(
+                                        409,
+                                        "result_not_available",
+                                        "Job has no successful result",
+                                    )
+                                    .reply();
+                                    reply.body["job_state"] = job["state"].clone();
+                                    reply
+                                }
                                 Err(error) => {
                                     Problem::new(404, "job_not_found", &error.to_string()).reply()
                                 }
@@ -511,8 +581,9 @@ impl SendReply for Reply {
         } else {
             "application/json"
         };
-        let mut response =
-            Response::from_data(serde_json::to_vec(&body)?).with_status_code(self.status);
+        let mut response = Response::from_data(serde_json::to_vec(&body)?)
+            .with_status_code(self.status)
+            .with_chunked_threshold(usize::MAX);
         for (name, value) in [
             ("Content-Type", content_type),
             ("Cache-Control", "no-store"),
