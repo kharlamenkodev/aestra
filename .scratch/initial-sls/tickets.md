@@ -1,6 +1,12 @@
 # Initial SLS tickets
 
-Current ticket09 follow-up: scientific acceptance of `d87a387` is retained, but the
+Latest integration status: the second main gate failed after `495f1d2`. The new
+owned-storage/HTTP correction passed its plain 18-stage gate with 750 tests.
+Independent Kimi third follow-up accepted it (Standards 0 hard / Spec 0). The
+parent authorized its corrective commit and retains fresh main verification.
+Ticket10 remains held; see [timing evidence](09-timing-followup.md).
+
+Historical pooling follow-up: scientific acceptance of `d87a387` is retained, but the
 parent's first plain main gate failed at coverage. The scoped profiler correction
 passed its 18-stage plain gate and independent Kimi review (Standards 0 / Spec 0);
 the parent authorized its corrective commit and retains main verification; see the

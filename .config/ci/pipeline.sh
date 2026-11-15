@@ -14,6 +14,22 @@ export MISE_AUTO_INSTALL=false
 export MISE_EXEC_AUTO_INSTALL=false
 export MISE_LOCKED=true
 
+# Own only bounded HTTP fixture files here; compiled artifacts and profiles stay on disk.
+pipeline_temp_parent=${TMPDIR:-/tmp}
+if [ "$(uname -s)" = Linux ] && [ -d /dev/shm ] &&
+  [ "$(stat -f -c %T /dev/shm)" = tmpfs ] &&
+  [ "$(df -Pk /dev/shm | awk 'NR == 2 { print $4 }')" -ge 131072 ]; then
+  pipeline_temp_parent=/dev/shm
+fi
+pipeline_temp_parent=$(CDPATH='' cd -- "$pipeline_temp_parent" && pwd)
+SLS_TEST_RUNTIME_ROOT=$(mktemp -d "$pipeline_temp_parent/sls-ci-runtimes.XXXXXXXX")
+export SLS_TEST_RUNTIME_ROOT
+trap 'rm -rf -- "$SLS_TEST_RUNTIME_ROOT"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+printf '[local-ci] Private HTTP runtime storage: %s\n' "$SLS_TEST_RUNTIME_ROOT"
+
 mkdir -p target/ci
 printf 'stage\tstatus\tduration_seconds\n' >target/ci/stages.tsv
 

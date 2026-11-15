@@ -189,3 +189,9 @@ use resources::{Boot, OwnedServer, Readiness};
 mod distance;
 #[path = "support/endpoints.rs"]
 mod endpoints;
+
+#[path = "support/space.rs"]
+mod space;
+
+#[path = "support/session.rs"]
+mod session;

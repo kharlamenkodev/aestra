@@ -149,3 +149,51 @@ Linux GitHub Actions invokes the same `mise run ci` entry point after installing
 It checks out complete history for commit-message validation and uploads available test/coverage
 artifacts. A separate macOS job exercises the test suite. Hosted execution does not satisfy the
 requirement that agents run the pipeline locally after changes.
+
+### Private HTTP fixture storage
+
+The outer pipeline owns `SLS_TEST_RUNTIME_ROOT`, a fresh private directory. On
+Linux it prefers `/dev/shm` only when that path is tmpfs and reports at least
+128 MiB free; otherwise it uses `${TMPDIR:-/tmp}`. The printed path identifies
+the choice. The two server HTTP fixture actors create separate `TempDir` children
+there. Standalone tests without this variable retain the standard system-temp
+behavior. Failure to create a selected directory remains an error.
+
+This isolates bounded, fixed-input HTTP job files from contended disk writeback.
+All production file operations still execute against a real filesystem, including
+atomic publication, locks, permission checks, replay and removal. Dedicated record
+filesystem tests, project inputs, executable fixtures, compiled artifacts, raw
+profiles and reports retain their existing locations. Workers, test deadlines,
+assertions and suite selection are unchanged. The pipeline removes its owned root
+on exit, including failed stages and handled HUP/INT/TERM; each test still owns its
+private child. SIGKILL cannot run shell traps and may require removal of that run's
+printed private root after confirming its processes have stopped.
+
+RAM use is limited to the finite HTTP fixture sequences and accepted row/phase
+bounds, not a build tree, log stream or arbitrary product workload. A diagnostic
+sampled a 1,997,642-byte peak across the full 749-test run on the six-worker host.
+The 128 MiB admission headroom is not a hard quota or a measured worst-case bound;
+future fixture growth must reassess this budget. Unsupported or pressured hosts
+use the portable fallback, where filesystem delays can still fail the unchanged
+100 ms gate. No universally reliable host timing is promised.
+
+The coverage collector separately owns a fresh private raw-profile directory,
+using the same tmpfs/headroom preference and portable fallback. Only six fixed
+counter slots per compiled binary signature live there; counters are determined
+by compiled instrumentation, not by an unbounded input stream. A controlled full
+run used about 3.47 MB. Build products remain in the repository's normal
+`target/llvm-cov-target` location, or explicit `CARGO_LLVM_COV_TARGET_DIR`.
+The collector sets a temporary absolute `LLVM_PROFILE_FILE_NAME` using the pinned
+0.9.1 path-join behavior, waits for nextest, then copies **all** raw profiles into
+that instrumented target before any of the five unchanged report commands.
+Ordinary failed test runs also copy available profiles, preserve nextest's failure
+status and skip reports. Copy/report/empty-profile failures remain fatal. Exit and
+handled signals remove the owned staging directory. Abruptly killed writers cannot
+provide complete coverage; an interrupted/crashed run is never accepted.
+
+The signature/slot names, compiler flags, clean-before-collection, complete test
+selection and every report threshold remain unchanged. Staging avoids raw-profile
+writes in the fast test process against the contended persistent filesystem; the
+copy and reports occur after timed tests. This removes a measured I/O path, not a
+claim that every historical timeout was a profile close. The 128 MiB free-space
+admission check and SIGKILL limitations above also apply to this owned directory.

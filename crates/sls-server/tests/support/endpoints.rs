@@ -1,6 +1,8 @@
+use super::session::HttpSession;
+use super::space::{RuntimeSpace, TemporaryStorage};
 use super::{Boot, OwnedServer, Readiness};
 use serde_json::{Value, json};
-use sls_server::{Exchange, Failure, HttpClient, HttpService, Service};
+use sls_server::{Exchange, Failure, HttpService, Service};
 use std::sync::mpsc;
 
 pub trait EndpointObservation {
@@ -17,14 +19,21 @@ impl EndpointCase {
         Self { configuration }
     }
     fn submission(&self) -> Result<SubmittedJob, Failure> {
-        let runtime = tempfile::tempdir()?;
+        let runtime = RuntimeSpace::new("sls endpoint runtime ").directory()?;
         let project = tempfile::tempdir()?;
         let path = runtime.path().to_owned();
         let (sender, receiver) = mpsc::channel();
         let thread =
             std::thread::spawn(move || HttpService::new(&path).serve(&mut Readiness::new(sender)));
         let server = OwnedServer::new(runtime, thread, receiver);
-        let client = HttpClient::new(server.record()?.port);
+        let agent = ureq::Agent::config_builder()
+            .proxy(None)
+            .max_redirects(0)
+            .timeout_global(Some(std::time::Duration::from_secs(1)))
+            .http_status_as_error(false)
+            .build()
+            .new_agent();
+        let client = HttpSession::new(server.record()?.port, agent);
         let (_, opened) = client.exchange(
             "POST",
             "/v1/projects",
@@ -74,9 +83,9 @@ impl EndpointObservation for EndpointCase {
     }
 }
 struct SubmittedJob {
+    client: HttpSession,
     _server: OwnedServer,
     _project: tempfile::TempDir,
-    client: HttpClient,
     path: String,
     admission: (u16, Value),
 }
@@ -84,14 +93,14 @@ impl SubmittedJob {
     fn new(
         server: OwnedServer,
         project: tempfile::TempDir,
-        client: HttpClient,
+        client: HttpSession,
         path: String,
         admission: (u16, Value),
     ) -> Self {
         Self {
+            client,
             _server: server,
             _project: project,
-            client,
             path,
             admission,
         }

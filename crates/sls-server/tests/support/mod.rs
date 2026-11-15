@@ -1,5 +1,8 @@
 mod resources;
+mod session;
+mod space;
 use resources::{Boot, OwnedServer, Readiness};
+use space::{RuntimeSpace, TemporaryStorage};
 pub mod endpoints;
 use serde_json::{Value, json};
 use sls_server::{
@@ -24,9 +27,7 @@ impl<'a> ApiCase<'a> {
 
 impl Observation for ApiCase<'_> {
     fn observe(&self) -> Result<Value, Failure> {
-        let runtime = tempfile::Builder::new()
-            .prefix("sls HTTP runtime ")
-            .tempdir()?;
+        let runtime = RuntimeSpace::new("sls HTTP runtime ").directory()?;
         let old = runtime
             .path()
             .join("projects-c3a7c8a5-fbd6-40db-b3ec-08498b2686dc");

@@ -13,10 +13,10 @@ uuid.workspace = true
 time = { workspace = true, features = ["parsing"] }
 tiny_http.workspace = true
 ureq.workspace = true
+rustix.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
-rustix.workspace = true
 
 [lints]
 workspace = true

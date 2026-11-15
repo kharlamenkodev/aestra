@@ -35,7 +35,9 @@ impl Service for HttpService<'_> {
         let lease = runtime.lock("service.lock")?;
         lease.try_lock()?;
         runtime.reclaim()?;
-        let listener = tiny_http::Server::http("127.0.0.1:0")?;
+        let socket = std::net::TcpListener::bind("127.0.0.1:0")?;
+        rustix::net::sockopt::set_tcp_nodelay(&socket, true)?;
+        let listener = tiny_http::Server::from_listener(socket, None)?;
         let record = ServiceRecord {
             api_major: 1,
             pid: Some(std::process::id()),
@@ -400,11 +402,29 @@ impl Routing for Routes<'_> {
                         {
                             return match jobs.job(project_id, parts[5]) {
                                 Ok(job) if parts.len() == 6 => Reply::new(200, job, false),
-                                Ok(job) if job["state"] == "succeeded" => Reply::new(
-                                    200,
-                                    json!({"job_id":job["id"],"configuration":job["configuration"],"provenance":job["provenance"],"observation":job["result"]}),
-                                    false,
-                                ),
+                                Ok(Value::Object(job))
+                                    if job.get("state").and_then(Value::as_str)
+                                        == Some("succeeded") =>
+                                {
+                                    Reply::new(
+                                        200,
+                                        Value::Object(
+                                            job.into_iter()
+                                                .filter_map(|(name, value)| match name.as_str() {
+                                                    "id" => Some(("job_id".to_owned(), value)),
+                                                    "result" => {
+                                                        Some(("observation".to_owned(), value))
+                                                    }
+                                                    "configuration" | "provenance" => {
+                                                        Some((name, value))
+                                                    }
+                                                    _ => None,
+                                                })
+                                                .collect(),
+                                        ),
+                                        false,
+                                    )
+                                }
                                 Ok(_) => Problem::new(
                                     409,
                                     "result_not_available",

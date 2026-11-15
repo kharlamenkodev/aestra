@@ -24,6 +24,16 @@ impl Input {
     fn case(&self) -> EndpointCase {
         EndpointCase::new(self.configuration())
     }
+    fn envelope_fields(&self) -> Vec<String> {
+        self.case()
+            .result()
+            .expect("complete sweep HTTP job")
+            .as_object()
+            .expect("result envelope")
+            .keys()
+            .cloned()
+            .collect()
+    }
     fn field(&self, path: &str) -> Value {
         self.case()
             .result()
@@ -58,6 +68,14 @@ macro_rules! assert_powers {
             "expected HTTP powers {expected:?}, observed {actual:?}; tolerance 1e-9 linear"
         );
     }};
+}
+#[test]
+fn preserves_the_complete_success_result_envelope() {
+    assert_eq!(
+        Input::new(3, None).envelope_fields(),
+        ["configuration", "job_id", "observation", "provenance"],
+        "success projection must retain exactly the four public result-envelope fields"
+    );
 }
 #[test]
 fn returns_independent_analytic_array_beam_powers_in_order() {

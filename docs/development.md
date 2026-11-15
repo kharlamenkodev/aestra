@@ -229,3 +229,39 @@ The corrective worktree's plain `mise run ci` then passed all 18 stages and
 is `/tmp/sls09-followup-pooled-plain-ci.log`. Independent Kimi follow-up review accepted the correction with zero Standards/Spec
 findings; the parent authorized its commit and retains main verification. Exact
 original-timeout causality and reliable host-wide timing remain unproven.
+
+The second parent main verification after pooling also failed at coverage
+(740/749 passed, nine fast timeouts; `/tmp/sls-main-ticket09-pooled-ci.log`).
+Main did use pooled counters. Profile-only tmpfs isolation still reproduced
+job-record rename and cleanup waits longer than 100 ms. The new pipeline-owned
+HTTP fixture root isolates these finite runtime files, with a verified Linux
+tmpfs preference, portable fallback and outer cleanup on failed stages. All
+production behavior and gates remain unchanged; see the updated timing handoff
+for the fixed storage comparisons, resource bounds and final gate/review status.
+
+The owned-root-only plain gate subsequently failed one 65-row integration check
+at 102 ms. The retained follow-up also reuses one fixture-owned endpoint HTTP
+agent, enables loopback TCP_NODELAY, and moves result-envelope fields without
+deep-copying the observation. Fixed process comparisons measured lower medians
+without changing tables, assertions, deadlines or workers. These are scoped
+resource/ownership improvements, not a guarantee against host scheduling delays.
+The updated timing report distinguishes each failed gate from diagnostics and
+the final gate after all retained edits.
+
+A further plain run passed those HTTP suites but failed six tiny CLI cases during
+coverage at 184–210 ms. Separate disk/RAM diagnostics did not reproduce those six
+events, so their individual cause remains unproven. The collector now stages
+fixed-size raw counters in its own temporary directory and copies all files back
+before the unchanged reports, isolating the independently measured profile-write
+path. The latest timing handoff records failed inferences, cleanup/status tests
+and the final full gate; no blanket timing-reliability claim follows.
+
+The final retained candidate passed plain `mise run ci`: 18/18 stages,
+750/750 instrumented tests, coverage 21 s, E2E 10 s, no worker override. The actual
+passing log is `/tmp/sls09-third-staged-plain-ci.log`; both owned staging roots
+were removed. Independent Kimi third follow-up accepted it with zero hard Standards findings
+and zero Spec findings; the parent authorized its commit and retains fresh main
+verification. Coverage is 97.6537% lines / 98.4177% functions /
+94.9253% regions, minimum file lines 90.2439%; scientific fixture bytes are unchanged.
+The six later CLI timeout events retain unresolved individual causality; this
+worktree pass does not establish reliable timing across hosts.

@@ -1,6 +1,15 @@
 # Ticket 09 implementation report
 
-Current follow-up: parent main integration failed its first plain coverage gate after
+Current integration follow-up: the parent main gate failed again after the accepted
+pooling commit `495f1d2`. New captured waits identify actual job-record rename and
+cleanup on ext4 even with profiles isolated. The retained owned runtime/profile storage, fixture HTTP ownership and mechanical
+wire-projection corrections passed a final plain 18-stage gate with 750 tests;
+independent Kimi third follow-up accepted them (Standards 0 hard / Spec 0), and
+the parent authorized their corrective commit. Fresh main verification is pending. See
+[the updated timing evidence](09-timing-followup.md). Earlier acceptance below
+remains historical scientific/feature evidence, not current integration verification.
+
+Historical pooling follow-up: parent main integration failed its first plain coverage gate after
 `d87a387`; the measured profiling-I/O correction passed the 18-stage plain gate
 and independent Kimi follow-up review (Standards 0 / Spec 0). The parent authorized
 the corrective commit; main integration and its new plain gate remain pending. See the

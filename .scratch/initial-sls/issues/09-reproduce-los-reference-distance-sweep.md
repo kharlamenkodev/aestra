@@ -4,7 +4,9 @@
 
 **Blocked by:** [06: Run validated antenna angular sweeps](06-run-validated-antenna-angular-sweeps.md), [08: Evaluate received power, noise, and SNR](08-evaluate-received-power-noise-and-snr.md).
 
-**Status:** scientific feature accepted and committed as `d87a387`; parent main integration failed its first plain coverage gate. The profiling-I/O correction passed all 18 plain CI stages and independent Kimi follow-up review (Standards 0 / Spec 0); the parent authorized its corrective commit and retains main verification. See the [timing handoff](../09-timing-followup.md).
+**Latest integration status:** second main gate failed after accepted pooling; the new owned-storage/HTTP correction passed its plain 18-stage gate with 750 tests. Independent Kimi third follow-up accepted it (Standards 0 hard / Spec 0). The parent authorized the corrective commit and retains fresh main verification. Ticket10 remains held.
+
+**Historical feature status:** scientific feature accepted and committed as `d87a387`; parent main integration failed its first plain coverage gate. The profiling-I/O correction passed all 18 plain CI stages and independent Kimi follow-up review (Standards 0 / Spec 0); the parent authorized its corrective commit and retains main verification. See the [timing handoff](../09-timing-followup.md).
 
 - [x] Resolve the distance grid, positions, steering at each elevation, antenna defaults, and all propagation/noise conventions explicitly.
 - [x] The same submitted sweep can be followed and inspected through CLI/API/TUI, with stable row ordering and complete per-point metadata.
