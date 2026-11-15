@@ -1,0 +1,33 @@
+All evidence is verified. Final report:
+
+# Independent Kimi follow-up review — ticket 09 main-gate correction
+
+Reviewed the uncommitted diff against `d87a387` (accepted, committed ticket09) plus untracked `09-timing-followup.md`. Retained diff is exactly 6 files / +41 lines: `mise.toml` (2 lines: comment + task env), `docs/local-pipeline.md`, `docs/development.md`, 3 status docs. No Rust/source/test/dependency changes remain — verified against the full diff. Final gate log SHA matches the documented `79ac8e88…`; main-failure log SHA matches `74753a9f…`; scientific fixture blob in the commit is byte-identical (`f7052469…`).
+
+## Standards (EO > Angry Tests > Rust)
+
+**No findings.** No production entity, constructor, trait, test body, assertion, fixture, or error path changes exist in this diff; there is nothing for EO/Angry rules to attach to. The sole mechanism is a mise task `env` entry configuring an existing external tool's resource (raw-counter pool) — no utility namespace, cache, getter, sentinel, swallowed failure, or test-only seam added. The added comment states what the setting does, accurately (verified against primary sources below). The experimental Rust/dependency edits were genuinely discarded (the diff contains none). Infrastructure rules (CONTRIBUTING applies standards to dev infrastructure): the change keeps checks mechanical and visible, does not weaken a rule or suppress a failing test, and is documented in `docs/local-pipeline.md:91-99` with primary-source links that I verified to be correct and live.
+
+## Spec (pipeline contract / prior findings)
+
+**Prior finding — required plain `mise run ci` gate — corrected, with honestly disclosed residual uncertainty.** Verified from `/tmp/sls09-followup-pooled-plain-ci.log`: plain `mise run ci` (`pipeline.sh`), zero `NEXTEST_TEST_THREADS`/trace/sampler occurrences, all stages `--retries 0 --flaky-result fail`, 18/18 PASS (`stages.tsv` matches), 15/23/595/116 suite counts, full instrumented **749/749**, coverage 2939/3011 lines (97.6088 %), 310/315 functions (98.4127 %), 4623/4870 regions (94.9281 %), min per-file 90.2439 % (lib.rs: (41−4)/41) — all unchanged thresholds pass. The gate ran **after** the final tooling edit (mise.toml 12:16:20 → gate 12:19:19); only prose followed (08:10-style prose check exists: `sls09-correction-prose.log` analog). The one intervening failure (12:07, 7 timeouts at 110–449 ms, deadline-only) is preserved and disclosed, not hidden.
+
+**Technical claims — all verified against primary sources:**
+- cargo-llvm-cov **v0.9.1 `src/main.rs`**: `LLVM_PROFILE_FILE_NAME` is an officially supported override (`.profraw` extension enforced); the default nextest name is `<ws>-%p-%Nm.profraw` with N = available parallelism — so the change fixes N=6 (the observed default on this 6-vCPU host) and drops `%p`, exactly as documented. Path ownership stays with cargo-llvm-cov's target dir (`target_dir.join(name)`); it sets `LLVM_PROFILE_FILE` for children.
+- **LLVM official docs**: `%Nm` = signature-selected pool of N files for online merging; "the runtime takes care of selecting a raw profile from the pool, locking it, and updating it before the program exits"; `%p`/`%Nm` are the documented patterns "to avoid corruption due to concurrency" for tools that invoke programs — this is the intended use. N=6 is within the documented 1–9 range. The short exit-time merge lock does not serialize test bodies; nextest workers/concurrency untouched.
+- **No lost/stale counters**: `clean.rs` — `clean --workspace` plus `clean_partial` before the nextest subcommand remove profraw/profdata/old reports ("avoid false positives/false negatives"); `report.rs:201` globs `target_dir/*.profraw` name-agnostically, so pool files are consumed. Controlled experiment: pooled vs PID summaries on the same experimental source are **byte-identical in every per-file and total metric** (verified from the two preserved summary JSONs).
+- **Measured mechanism evidence**: fixed-order pooled-first comparison — pooled 749 pass, 126 files/3.41 MB vs PID 745+4 timeouts, 957 files/41.5 MB; host I/O wait 0.12 % vs 2.05 %, write-ms 17.6 k vs 66.4 k; sampled `close(3)`/`rq_qos_wait` on profraw closes and `unlinkat`/`folio_wait_bit_common` on job-file cleanup, matching the claimed mechanism.
+- **Per-file baseline comparison** (PID r2-era run vs pooled final run, same tree): 26/27 files identical; only `sls-cli/src/monitor.rs` differs by 1 line/1 region missed (8→9 of 254). The newly-uncovered-zero lines are error branches and timing edges (shutdown/page/refresh paths) — ordinary concurrency jitter, not counter loss, corroborated by the byte-exact same-source experiment above. Both runs pass all thresholds with slack.
+- **Causal-claim accuracy**: the doc states the exact cause of the parent's original 4 timeouts (143/146/223/228 ms, verified in the preserved log) is unproven, that the measured mechanism does not prove per-event causation, and that host-wide reliability is not claimed. Accurate — no overclaim.
+
+**No new mandatory findings.** Scope is exactly what was asked: profiler resource configuration only; workers, deadlines, classifications, thresholds, retries all unchanged (verified in the diff).
+
+## Optional observations (low)
+
+1. Trade-off worth recording: without `%p`, a *crashing* test could corrupt its binary signature's whole 6-file pool (vs one PID file before). Moot for the gate — a crash fails the stage and the next run starts from `clean` — but `docs/local-pipeline.md` could note it.
+2. Per-file coverage of concurrency-heavy process tests has inherent ±1-line jitter (demonstrated above); future cross-run per-file comparisons should tolerate this.
+3. The 12:07 failing gate and 12:16 mise.toml touch are close in time; a one-line note in the follow-up doc stating what the 12:16 edit was (comment/wording only) would close a small audit gap.
+
+## Limits, counts, readiness
+
+**Counts:** 7 files inspected in the retained change; 4 primary sources fetched/read (cargo-llvm-cov v0.9.1 `main.rs`, `clean.rs`, `report.rs`, official LLVM coverage docs); 6 preserved logs + 3 summary JSONs examined; 27-file per-file metric comparison computed. **Limits:** no full-gate rerun (per instruction); sampler scripts and experimental traces taken as recorded (their fixed-run-counts claim is consistent with file evidence); I did not re-execute the pool experiment. **Worst open severity:** none. **Readiness: ACCEPTED.** The correction is minimal, mechanism-verified against primary sources, honestly framed, and the required plain gate passed after the final edit. Parent can proceed with the follow-up fix commit, its own main verification, and ticket 10.

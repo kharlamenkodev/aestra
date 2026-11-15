@@ -68,6 +68,8 @@ run = [
 
 [tasks.coverage]
 description = "Generate HTML, LCOV, and Cobertura coverage reports"
+# Bound raw counter files per binary; LLVM locks and merges each pool member.
+env = { LLVM_PROFILE_FILE_NAME = "system-level-simulator-%6m.profraw" }
 run = [
   "cargo llvm-cov clean --workspace",
   "cargo llvm-cov nextest --workspace --all-features --locked --no-report --no-tests=fail --retries 0 --flaky-result fail",

@@ -1,6 +1,13 @@
 # Ticket 09 implementation report
 
-Status: **completed and accepted by independent Kimi re-review; parent authorized
+Current follow-up: parent main integration failed its first plain coverage gate after
+`d87a387`; the measured profiling-I/O correction passed the 18-stage plain gate
+and independent Kimi follow-up review (Standards 0 / Spec 0). The parent authorized
+the corrective commit; main integration and its new plain gate remain pending. See the
+[timing follow-up and exact evidence](09-timing-followup.md). The accepted report
+below is historical evidence for the feature commit, not current integration acceptance.
+
+Feature status: **completed and accepted by independent Kimi re-review; parent authorized
 the feature commit**. Both required corrections are resolved, with no mandatory
 Standards or Spec findings remaining. The accepted milestone is the documented
 bounded deterministic single-link LOS/link-budget slice and reference evidence;

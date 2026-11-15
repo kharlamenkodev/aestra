@@ -88,6 +88,16 @@ Coverage limits are enforced by cargo-llvm-cov in the coverage task; timeout lim
 is not the gate: termination is configured to fail. Fast-test wall time includes test-process costs;
 this is not a microbenchmark and must not be presented as simulator throughput.
 
+The coverage task uses `LLVM_PROFILE_FILE_NAME=system-level-simulator-%6m.profraw`.
+LLVM selects, locks and merges into at most six raw counter files per binary signature,
+avoiding a separate allocation and close for every nextest process. Six bounds profiler
+storage; it does not configure test workers or serialize test execution. All tests,
+coverage thresholds, report formats and cleanup remain required. This uses the pinned
+[cargo-llvm-cov 0.9.1 filename option](https://github.com/taiki-e/cargo-llvm-cov/blob/v0.9.1/README.md)
+and LLVM's documented [online merge pool](https://clang.llvm.org/docs/SourceBasedCodeCoverage.html#running-the-instrumented-program).
+The pool improves measured profiling I/O on the recorded development host; it does not
+guarantee a 100 ms wall-clock bound on every filesystem or machine.
+
 Stage durations include child command/build/network work and are machine/cache dependent. Record
 cold and warm baselines before setting per-build or overall local performance caps. Hosted jobs
 retain their existing 20-minute outer timeout. Numerical error tolerances, throughput, memory,

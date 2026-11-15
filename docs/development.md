@@ -212,3 +212,20 @@ Captured filesystem/QoS waits are correlation, not proof of causation; reliable
 default timing and a fixed root cause are **not** claimed. This is an observed
 machine baseline, not a performance guarantee or policy exemption: the normal
 plain pipeline, concurrency, deadlines, zero retries and thresholds still apply.
+
+The parent's subsequent first plain main integration gate failed at coverage
+(745/749 passed, four fast timeouts; `/tmp/sls-main-ticket09-ci.log`). A fixed
+follow-up comparison reproduced filesystem waits during job-file removal and LLVM
+profile close; pooled raw counters passed 749/749 with 3.41 MB in 126 files, while
+PID-separated counters failed four tests with 41.54 MB in 957 files. The coverage
+task now uses LLVM's bounded merge pool; workers, deadlines and checks are unchanged.
+This addresses measured profile allocation pressure, without claiming the exact
+cause of each earlier event or reliable timing on every host. Final gate/review
+status and raw diagnostic paths are in the
+[ticket09 timing handoff](../.scratch/initial-sls/09-timing-followup.md).
+
+The corrective worktree's plain `mise run ci` then passed all 18 stages and
+749/749 instrumented tests, with coverage 21 s and E2E 10 s. Its actual passing log
+is `/tmp/sls09-followup-pooled-plain-ci.log`. Independent Kimi follow-up review accepted the correction with zero Standards/Spec
+findings; the parent authorized its commit and retains main verification. Exact
+original-timeout causality and reliable host-wide timing remain unproven.

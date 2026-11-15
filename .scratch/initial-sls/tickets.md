@@ -1,5 +1,11 @@
 # Initial SLS tickets
 
+Current ticket09 follow-up: scientific acceptance of `d87a387` is retained, but the
+parent's first plain main gate failed at coverage. The scoped profiler correction
+passed its 18-stage plain gate and independent Kimi review (Standards 0 / Spec 0);
+the parent authorized its corrective commit and retains main verification; see the
+[timing handoff](09-timing-followup.md). No later ticket starts here.
+
 Status: tickets 01–08 are integrated and accepted on main at the supplied baseline
 `5388741ee4de171c548069201e91ea740187b504`, with full main CI confirmed before
 ticket09 launched. Ticket09 is completed and accepted by independent Kimi
