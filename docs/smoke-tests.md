@@ -21,7 +21,7 @@ larger contract. Passing smoke does not prove numerical correctness or complete 
 mise run test:smoke
 ```
 
-Eleven tests launch the actual Cargo-built executable with independently owned runtime and project
+The smoke tests launch the actual Cargo-built executable with independently owned runtime and project
 folders:
 
 1. Plain invocation starts/discovers a ready server and renders the selected project's empty table.
@@ -108,3 +108,9 @@ TOML/CLI/HTTP execution. It retrieves a finite SNR rounding to 60 dB and waits f
 the monitor to display `SNR 60.117595263 dB`. The same line labels received signal
 and noise in dBm and watts; detailed scientific/component tests remain separate.
 The fixture retains private runtime/project directories and owned process cleanup.
+
+Ticket 09 adds one two-row LOS distance smoke: the actual executable submits
+35/1000 m through TOML/HTTP, waits for success, and displays the final indexed row
+in the monitor. Full 194-row scientific/reference acceptance belongs to the core
+and HTTP integration suites; all-page wait/detach/snapshot/navigation and failure
+behavior belongs to E2E. Existing process ownership and readiness bounds apply.

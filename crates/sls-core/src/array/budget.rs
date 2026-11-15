@@ -2,6 +2,7 @@ use super::{ArrayLink, ArrayResponse};
 use crate::{InvalidInput, LosBranch, LosError, Propagation};
 
 /// Aggregate radio assumptions; bandwidth is the common rectangular signal/noise passband.
+#[derive(Clone)]
 pub struct BudgetRadio {
     power: f64,
     bandwidth: f64,

@@ -241,3 +241,8 @@ pub use sweep::{
 
 mod budget;
 pub use budget::{BudgetError, BudgetEvaluation, BudgetRadio, BudgetReport, LinkBudget};
+
+pub use sweep::{
+    DistanceError, DistanceEvaluation, DistanceGrid, DistanceReport, DistanceResolution,
+    DistanceSweep, DistanceTrack,
+};

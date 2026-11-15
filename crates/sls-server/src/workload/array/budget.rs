@@ -117,8 +117,19 @@ impl Evaluation for BudgetWorkload<'_> {
     }
 
     fn provenance(&self) -> Value {
+        BudgetReference::new("uma-los-budget-v1").provenance()
+    }
+}
+struct BudgetReference {
+    revision: &'static str,
+}
+impl BudgetReference {
+    fn new(revision: &'static str) -> Self {
+        Self { revision }
+    }
+    fn provenance(&self) -> Value {
         json!({"engine_version":env!("CARGO_PKG_VERSION"),"model_id":"uma-los-link-budget",
-            "model_revision":"uma-los-budget-v1",
+            "model_revision":self.revision,
             "antenna":ArrayReference::new("tr38901-19.1.0-array-v1").provenance(),
             "propagation":{"model_revision":"tr38901-19.1.0-uma-los-v1",
                 "speed_of_light_m_per_s":300000000,"effective_environment_height_m":1,
@@ -176,3 +187,6 @@ impl EndpointBudget {
         json!({"element_gain_dbi":element,"array_power_gain_linear":array,"total_gain_dbi":total})
     }
 }
+
+mod distance;
+pub(in crate::workload) use distance::{DistanceInput, DistanceWorkload};

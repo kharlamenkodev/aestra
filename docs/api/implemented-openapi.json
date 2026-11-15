@@ -3,7 +3,7 @@
   "info": {
     "title": "SLS implemented local server API",
     "version": "0.1.0",
-    "description": "Ticket 07 scalar element, oriented endpoint, bounded array response, angular sweep and deterministic UMa LOS attenuation slices. Boot-local atomic job records, no queue, cancellation, restart persistence or export. Mutations require application/json and Content-Length <=65536. Responses include X-Request-Id and Cache-Control: no-store. Unknown routes and methods return 404 route_not_found."
+    "description": "Implemented scalar element, oriented endpoint, bounded array response, angular sweep, deterministic UMa attenuation, aggregate link budget and bounded LOS distance sweep slices (tickets 01\u201309; ticket09 pending independent review). Boot-local atomic job records, no queue, cancellation, restart persistence or export. Mutations require application/json and Content-Length <=65536. Responses include X-Request-Id and Cache-Control: no-store. Unknown routes and methods return 404 route_not_found."
   },
   "servers": [
     {
@@ -108,7 +108,7 @@
             "$ref": "#/components/responses/Problem"
           }
         },
-        "description": "job_submission is true; cancellation, durable_jobs and exports are false. Supported workloads: antenna.element.evaluate, antenna.endpoints.evaluate, antenna.array.evaluate and antenna.array.sweep with their pinned revisions. Also supports propagation.uma-los.evaluate with model 3gpp-uma-los and revision tr38901-19.1.0-uma-los-v1. Also supports link.uma-los.evaluate, model uma-los-link-budget, revision uma-los-budget-v1."
+        "description": "job_submission is true; cancellation, durable_jobs and exports are false. Supported workloads: antenna.element.evaluate, antenna.endpoints.evaluate, antenna.array.evaluate and antenna.array.sweep with their pinned revisions. Also supports propagation.uma-los.evaluate with model 3gpp-uma-los and revision tr38901-19.1.0-uma-los-v1. Also supports link.uma-los.evaluate, model uma-los-link-budget, revision uma-los-budget-v1. Also supports link.uma-los.sweep, model uma-los-link-budget, revision uma-los-distance-v1."
       }
     },
     "/v1/openapi.json": {
@@ -1242,7 +1242,8 @@
                     "antenna.array.evaluate",
                     "antenna.array.sweep",
                     "propagation.uma-los.evaluate",
-                    "link.uma-los.evaluate"
+                    "link.uma-los.evaluate",
+                    "link.uma-los.sweep"
                   ]
                 },
                 "schema_versions": {
@@ -1277,7 +1278,8 @@
                     "tr38901-19.1.0-orientation-v1",
                     "tr38901-19.1.0-array-v1",
                     "tr38901-19.1.0-uma-los-v1",
-                    "uma-los-budget-v1"
+                    "uma-los-budget-v1",
+                    "uma-los-distance-v1"
                   ]
                 }
               },
@@ -1506,7 +1508,9 @@
               "unsupported_link_budget_input",
               "zero_array_response",
               "unresolved_array_response",
-              "unrepresentable_link_budget"
+              "unrepresentable_link_budget",
+              "invalid_distance_grid",
+              "invalid_distance_point"
             ]
           },
           "message": {
@@ -1523,6 +1527,11 @@
               "message"
             ],
             "additionalProperties": false
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
           }
         },
         "required": [
@@ -1538,6 +1547,9 @@
           },
           {
             "$ref": "#/components/schemas/BudgetProvenance"
+          },
+          {
+            "$ref": "#/components/schemas/DistanceProvenance"
           }
         ]
       },
@@ -1715,6 +1727,9 @@
           },
           {
             "$ref": "#/components/schemas/BudgetConfiguration"
+          },
+          {
+            "$ref": "#/components/schemas/DistanceConfiguration"
           }
         ]
       },
@@ -1778,6 +1793,9 @@
           },
           {
             "$ref": "#/components/schemas/BudgetResolvedConfiguration"
+          },
+          {
+            "$ref": "#/components/schemas/DistanceResolvedConfiguration"
           }
         ]
       },
@@ -1820,6 +1838,9 @@
           },
           {
             "$ref": "#/components/schemas/BudgetObservation"
+          },
+          {
+            "$ref": "#/components/schemas/DistanceObservation"
           }
         ]
       },
@@ -2066,7 +2087,7 @@
           "vertical_spacing_wavelengths"
         ],
         "additionalProperties": false,
-        "description": "Execution supports rows/columns 1–8 and spacing ratios [0.1,1]. Defaults: gNodeB 4x4, UE 1x1, both 0.5 wavelengths. Finite range errors are admitted and fail execution."
+        "description": "Execution supports rows/columns 1\u20138 and spacing ratios [0.1,1]. Defaults: gNodeB 4x4, UE 1x1, both 0.5 wavelengths. Finite range errors are admitted and fail execution."
       },
       "ArraySteering": {
         "oneOf": [
@@ -2413,7 +2434,7 @@
           "coefficient"
         ],
         "additionalProperties": false,
-        "description": "Phase matrix [UE element][gNodeB element] in principal radians [-pi,pi), row-major centered y–z panels, columns fastest. Positive time, negative distance phase. Coefficient includes element amplitudes, normalized array factors and center phase; no attenuation, conducted-power value, noise or SNR. c=299792458 m/s."
+        "description": "Phase matrix [UE element][gNodeB element] in principal radians [-pi,pi), row-major centered y\u2013z panels, columns fastest. Positive time, negative distance phase. Coefficient includes element amplitudes, normalized array factors and center phase; no attenuation, conducted-power value, noise or SNR. c=299792458 m/s."
       },
       "SweepEndpoint": {
         "type": "object",
@@ -2961,6 +2982,453 @@
         ],
         "additionalProperties": false,
         "description": "Positive propagation power loss dB, distances metres. PL1 includes breakpoint equality. Source-rounded c=300000000 m/s, effective environment height 1 m. Antenna gains remain separate; no received power/noise/SNR."
+      },
+      "DistanceConfiguration": {
+        "type": "object",
+        "properties": {
+          "schema_version": {
+            "const": 1
+          },
+          "kind": {
+            "const": "link.uma-los.sweep"
+          },
+          "model": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "const": "uma-los-link-budget"
+              },
+              "revision": {
+                "anyOf": [
+                  {
+                    "const": "uma-los-distance-v1"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "carrier_hz": {
+            "type": "number"
+          },
+          "gnb": {
+            "$ref": "#/components/schemas/SweepEndpoint"
+          },
+          "ue": {
+            "$ref": "#/components/schemas/SweepEndpoint"
+          },
+          "polarization": {
+            "anyOf": [
+              {
+                "const": "matched-single"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "radio": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BudgetRadio"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "track": {
+            "$ref": "#/components/schemas/DistanceTrack"
+          },
+          "grid": {
+            "$ref": "#/components/schemas/DistanceGrid"
+          }
+        },
+        "required": [
+          "schema_version",
+          "kind",
+          "model",
+          "carrier_hz",
+          "gnb",
+          "ue",
+          "track",
+          "grid"
+        ],
+        "additionalProperties": false,
+        "description": "Bounded independent outdoor LOS budgets along a fixed-height radial track. Inclusive count grid, ascending, exact endpoints, at most 256 rows and 65536 endpoint phase entries. Same antenna/radio support and defaults as BudgetConfiguration. Grid failures return 422 invalid_configuration; any failed physical point fails the complete job with invalid_distance_point, index and original cause; no partial table. See distance-contract.md."
+      },
+      "DistanceResolvedConfiguration": {
+        "type": "object",
+        "properties": {
+          "schema_version": {
+            "const": 1
+          },
+          "kind": {
+            "const": "link.uma-los.sweep"
+          },
+          "model": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "const": "uma-los-link-budget"
+              },
+              "revision": {
+                "const": "uma-los-distance-v1"
+              }
+            },
+            "required": [
+              "id",
+              "revision"
+            ],
+            "additionalProperties": false
+          },
+          "carrier_hz": {
+            "type": "number"
+          },
+          "gnb": {
+            "$ref": "#/components/schemas/ResolvedSweepEndpoint"
+          },
+          "ue": {
+            "$ref": "#/components/schemas/ResolvedSweepEndpoint"
+          },
+          "polarization": {
+            "const": "matched-single"
+          },
+          "radio": {
+            "$ref": "#/components/schemas/ResolvedBudgetRadio"
+          },
+          "track": {
+            "$ref": "#/components/schemas/DistanceTrack"
+          },
+          "grid": {
+            "$ref": "#/components/schemas/DistanceResolvedGrid"
+          }
+        },
+        "required": [
+          "schema_version",
+          "kind",
+          "model",
+          "carrier_hz",
+          "gnb",
+          "ue",
+          "radio",
+          "polarization",
+          "track",
+          "grid"
+        ],
+        "additionalProperties": false,
+        "description": "Bounded independent outdoor LOS budgets along a fixed-height radial track. Inclusive count grid, ascending, exact endpoints, at most 256 rows and 65536 endpoint phase entries. Same antenna/radio support and defaults as BudgetConfiguration. Grid failures return 422 invalid_configuration; any failed physical point fails the complete job with invalid_distance_point, index and original cause; no partial table. See distance-contract.md."
+      },
+      "DistanceTrack": {
+        "type": "object",
+        "properties": {
+          "gnb_position_m": {
+            "$ref": "#/components/schemas/PositionMeters"
+          },
+          "ue_height_m": {
+            "type": "number"
+          },
+          "azimuth_deg": {
+            "type": "number",
+            "minimum": -180,
+            "exclusiveMaximum": 180
+          }
+        },
+        "required": [
+          "gnb_position_m",
+          "ue_height_m",
+          "azimuth_deg"
+        ],
+        "additionalProperties": false,
+        "description": "Common flat z=0 ground; positions and heights metres. UE xy = gNodeB xy + horizontal distance times [cos(azimuth),sin(azimuth)]. Fixed mechanical orientations; geometric steering recomputes per point, no hidden UE steering. Finite unsupported physical values fail execution."
+      },
+      "DistanceGrid": {
+        "type": "object",
+        "properties": {
+          "start_m": {
+            "type": "number",
+            "minimum": 0
+          },
+          "end_m": {
+            "type": "number",
+            "minimum": 0
+          },
+          "samples": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 256
+          },
+          "convention": {
+            "anyOf": [
+              {
+                "const": "distance-count-inclusive-v1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resolved_distances_m": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 1,
+                "maxItems": 256
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "start_m",
+          "end_m",
+          "samples"
+        ],
+        "additionalProperties": false,
+        "description": "Included singleton needs equal bounds; otherwise strictly increasing. Count interpolation start+(end-start)*(i/(samples-1)), endpoints assigned exactly. Reject collapsed samples. Replay resolved distances must equal canonical values exactly; no silently altered order."
+      },
+      "DistanceResolvedGrid": {
+        "type": "object",
+        "properties": {
+          "start_m": {
+            "type": "number",
+            "minimum": 0
+          },
+          "end_m": {
+            "type": "number",
+            "minimum": 0
+          },
+          "samples": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 256
+          },
+          "convention": {
+            "const": "distance-count-inclusive-v1"
+          },
+          "resolved_distances_m": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 1,
+            "maxItems": 256
+          }
+        },
+        "required": [
+          "start_m",
+          "end_m",
+          "samples",
+          "convention",
+          "resolved_distances_m"
+        ],
+        "additionalProperties": false,
+        "description": "Included singleton needs equal bounds; otherwise strictly increasing. Count interpolation start+(end-start)*(i/(samples-1)), endpoints assigned exactly. Reject collapsed samples. Replay resolved distances must equal canonical values exactly; no silently altered order."
+      },
+      "DistanceEndpointObservation": {
+        "type": "object",
+        "properties": {
+          "element_gain_dbi": {
+            "type": "number"
+          },
+          "array_power_gain_linear": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "total_gain_dbi": {
+            "type": "number"
+          },
+          "zenith_deg": {
+            "type": "number"
+          },
+          "azimuth_deg": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "element_gain_dbi",
+          "array_power_gain_linear",
+          "total_gain_dbi",
+          "zenith_deg",
+          "azimuth_deg"
+        ],
+        "additionalProperties": false,
+        "description": "Endpoint local element power gain dBi, squared unit-norm array factor dimensionless, sum in dBi. No additional N factor."
+      },
+      "DistanceRow": {
+        "type": "object",
+        "properties": {
+          "gnb": {
+            "$ref": "#/components/schemas/DistanceEndpointObservation"
+          },
+          "ue": {
+            "$ref": "#/components/schemas/DistanceEndpointObservation"
+          },
+          "propagation": {
+            "$ref": "#/components/schemas/LosObservation"
+          },
+          "received_signal_w": {
+            "type": "number"
+          },
+          "received_signal_dbm": {
+            "type": "number"
+          },
+          "noise_w": {
+            "type": "number"
+          },
+          "noise_dbm": {
+            "type": "number"
+          },
+          "snr_db": {
+            "type": "number"
+          },
+          "signal_integration_bandwidth_hz": {
+            "type": "number"
+          },
+          "noise_equivalent_bandwidth_hz": {
+            "type": "number"
+          },
+          "bandwidth_convention": {
+            "const": "matched-rectangular-channel-v1"
+          },
+          "noise_convention": {
+            "const": "source-plus-fixed-receiver-temperature-v1"
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "sample_distance_m": {
+            "type": "number"
+          },
+          "gnb_position_m": {
+            "$ref": "#/components/schemas/PositionMeters"
+          },
+          "ue_position_m": {
+            "$ref": "#/components/schemas/PositionMeters"
+          },
+          "global_direction": {
+            "$ref": "#/components/schemas/Direction"
+          }
+        },
+        "required": [
+          "gnb",
+          "ue",
+          "propagation",
+          "received_signal_w",
+          "received_signal_dbm",
+          "noise_w",
+          "noise_dbm",
+          "snr_db",
+          "signal_integration_bandwidth_hz",
+          "noise_equivalent_bandwidth_hz",
+          "bandwidth_convention",
+          "noise_convention",
+          "index",
+          "sample_distance_m",
+          "gnb_position_m",
+          "ue_position_m",
+          "global_direction"
+        ],
+        "additionalProperties": false,
+        "description": "One ordered complete budget, actual endpoint centers metres, global departure and local endpoint look angles degrees. Heights are the third position components; fixed antenna and radio details and model provenance are retained in the envelope for every row."
+      },
+      "DistanceObservation": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 256,
+            "items": {
+              "$ref": "#/components/schemas/DistanceRow"
+            }
+          }
+        },
+        "required": [
+          "rows"
+        ],
+        "additionalProperties": false,
+        "description": "Entire successful table in grid order; no partial success or HTTP row pagination. TUI display windows contain eight rows."
+      },
+      "DistanceProvenance": {
+        "type": "object",
+        "properties": {
+          "engine_version": {
+            "type": "string"
+          },
+          "model_id": {
+            "const": "uma-los-link-budget"
+          },
+          "model_revision": {
+            "const": "uma-los-distance-v1"
+          },
+          "antenna": {
+            "$ref": "#/components/schemas/ModelProvenance"
+          },
+          "propagation": {
+            "$ref": "#/components/schemas/BudgetPropagationProvenance"
+          },
+          "boltzmann_j_per_k": {
+            "const": 1.380649e-23
+          },
+          "noise_figure_reference_temperature_k": {
+            "const": 290
+          },
+          "power_convention": {
+            "const": "total-conducted-unit-norm-v1"
+          },
+          "bandwidth_convention": {
+            "const": "matched-rectangular-channel-v1"
+          },
+          "noise_convention": {
+            "const": "source-plus-fixed-receiver-temperature-v1"
+          },
+          "subcarrier_spacing_role": {
+            "const": "validated-metadata-only"
+          },
+          "references": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "grid_convention": {
+            "const": "distance-count-inclusive-v1"
+          },
+          "geometry_convention": {
+            "const": "fixed-height-radial-track-v1"
+          }
+        },
+        "required": [
+          "engine_version",
+          "model_id",
+          "model_revision",
+          "antenna",
+          "propagation",
+          "boltzmann_j_per_k",
+          "noise_figure_reference_temperature_k",
+          "power_convention",
+          "bandwidth_convention",
+          "noise_convention",
+          "subcarrier_spacing_role",
+          "references",
+          "grid_convention",
+          "geometry_convention"
+        ],
+        "additionalProperties": false
       }
     },
     "responses": {

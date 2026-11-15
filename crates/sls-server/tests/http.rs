@@ -585,7 +585,8 @@ fn reports_job_listing_storage_failures() {
     );
 }
 
-use support::endpoints::{ConfigurationInput, EndpointCase, EndpointObservation, OrientedInput};
+use support::endpoints::{EndpointCase, EndpointObservation};
+use support::oriented::{ConfigurationInput, OrientedInput};
 
 macro_rules! assert_endpoint {
     ($input:expr, $endpoint:expr, $expected:expr) => {{
@@ -852,3 +853,64 @@ mod propagation;
 
 #[path = "http/budget.rs"]
 mod budget;
+
+#[path = "http/distance.rs"]
+mod distance;
+
+#[test]
+fn advertises_all_supported_workloads_including_the_los_distance_sweep() {
+    assert_eq!(
+        ApiCase::new("capabilities")
+            .observe()
+            .expect("read public capabilities")["supported_workloads"],
+        json!([{"kind":"link.uma-los.evaluate","schema_versions":[1]},{"kind":"antenna.element.evaluate","schema_versions":[1]},{"kind":"antenna.endpoints.evaluate","schema_versions":[1]},{"kind":"antenna.array.evaluate","schema_versions":[1]},{"kind":"antenna.array.sweep","schema_versions":[1]},{"kind":"propagation.uma-los.evaluate","schema_versions":[1]},{"kind":"link.uma-los.sweep","schema_versions":[1]}]),
+        "public discovery must retain prior workloads and advertise the distance sweep schema"
+    );
+}
+#[test]
+fn advertises_all_model_revisions_including_the_los_distance_sweep() {
+    assert_eq!(
+        ApiCase::new("capabilities")
+            .observe()
+            .expect("read public capabilities")["model_revisions"],
+        json!([{"model_id":"uma-los-link-budget","revision":"uma-los-budget-v1"},{"model_id":"3gpp-element","revision":"tr38901-19.1.0-v1"},{"model_id":"3gpp-element","revision":"tr38901-19.1.0-orientation-v1"},{"model_id":"3gpp-array","revision":"tr38901-19.1.0-array-v1"},{"model_id":"3gpp-uma-los","revision":"tr38901-19.1.0-uma-los-v1"},{"model_id":"uma-los-link-budget","revision":"uma-los-distance-v1"}]),
+        "public discovery must retain prior model selections and advertise the distance revision"
+    );
+}
+struct CapabilitySchema {
+    pointer: &'static str,
+}
+impl CapabilitySchema {
+    fn new(pointer: &'static str) -> Self {
+        Self { pointer }
+    }
+    fn agreement(&self, expected: &str) -> Result<(), String> {
+        let schema = ApiCase::new("server-schema")
+            .observe()
+            .map_err(|e| e.to_string())?;
+        let actual = schema
+            .pointer(self.pointer)
+            .ok_or("required capability enum")?;
+        let expected = serde_json::Value::Array(
+            expected
+                .split_whitespace()
+                .map(serde_json::Value::from)
+                .collect(),
+        );
+        if *actual == expected {
+            Ok(())
+        } else {
+            Err(format!(
+                "expected capability enum {expected}, observed {actual}"
+            ))
+        }
+    }
+}
+#[test]
+fn documents_the_distance_sweep_in_the_served_server_workload_enum() {
+    assert_eq!(CapabilitySchema::new("/properties/supported_workloads/items/properties/kind/enum").agreement("antenna.element.evaluate antenna.endpoints.evaluate antenna.array.evaluate antenna.array.sweep propagation.uma-los.evaluate link.uma-los.evaluate link.uma-los.sweep"),Ok(()),"served capability schema must retain every supported workload including distance sweeps");
+}
+#[test]
+fn documents_the_distance_revision_in_the_served_server_revision_enum() {
+    assert_eq!(CapabilitySchema::new("/properties/model_revisions/items/properties/revision/enum").agreement("tr38901-19.1.0-v1 tr38901-19.1.0-orientation-v1 tr38901-19.1.0-array-v1 tr38901-19.1.0-uma-los-v1 uma-los-budget-v1 uma-los-distance-v1"),Ok(()),"served capability schema must retain every implemented revision including the distance revision");
+}

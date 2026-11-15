@@ -1,3 +1,5 @@
+mod distance;
+use distance::DistanceWorkflow;
 mod budget;
 use budget::BudgetWorkflow;
 mod propagation;
@@ -103,6 +105,10 @@ impl Observation for Workflow<'_> {
             ServiceCleanup::new(&record, handle)
         };
 
+        if self.scenario.starts_with("distance-") {
+            return DistanceWorkflow::new(&runtime, &project, &client, &first, self.scenario)
+                .observe();
+        }
         if self.scenario.starts_with("budget-") {
             return BudgetWorkflow::new(&runtime, &project, &client, &first, self.scenario)
                 .observe();

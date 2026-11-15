@@ -181,3 +181,11 @@ fn preserves_draining_health_state_without_replacement_startup() {
         "uncertain service ownership must preserve its failure instead of attempting a replacement"
     );
 }
+
+#[path = "support/resources.rs"]
+mod resources;
+use resources::{Boot, OwnedServer, Readiness};
+#[path = "e2e/distance.rs"]
+mod distance;
+#[path = "support/endpoints.rs"]
+mod endpoints;

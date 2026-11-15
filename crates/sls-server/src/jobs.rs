@@ -36,7 +36,7 @@ impl JobRecords for Jobs<'_> {
             .map_err(|error| AdmissionError::Storage(error.into()))?;
         let id = Uuid::new_v4();
         let job = json!({"id":id,"project_id":project,"submitted_server_id":boot,
-            "state":"running","progress":{"completed_points":0,"total_points":resolved["grid"]["resolved_directions_deg"].as_array().map_or(1, Vec::len)},
+            "state":"running","progress":{"completed_points":0,"total_points":resolved["grid"]["resolved_directions_deg"].as_array().or_else(|| resolved["grid"]["resolved_distances_m"].as_array()).map_or(1, Vec::len)},
             "created_at":now,"started_at":now,"configuration":resolved,
             "provenance":workload.provenance()});
         std::fs::create_dir_all(self.directory)
@@ -97,7 +97,16 @@ impl JobRecords for Jobs<'_> {
             }
             Err(error) => {
                 job["state"] = json!("failed");
-                let code = if job["configuration"]["kind"] == "link.uma-los.evaluate" {
+                let code = if let crate::workload::EvaluationFailure::Distance(error) = &error {
+                    match error {
+                        sls_core::DistanceError::Grid(_) => "invalid_distance_grid",
+                        sls_core::DistanceError::Point { index, cause } => {
+                            job["error"] =
+                                json!({"index":index,"cause":{"message":cause.to_string()}});
+                            "invalid_distance_point"
+                        }
+                    }
+                } else if job["configuration"]["kind"] == "link.uma-los.evaluate" {
                     match &error {
                         crate::workload::EvaluationFailure::Budget(
                             sls_core::BudgetError::Propagation(sls_core::LosError::Unsupported(..)),
@@ -127,7 +136,8 @@ impl JobRecords for Jobs<'_> {
                 } else {
                     "invalid_element_input"
                 };
-                job["error"] = json!({"code":code,"message":error.to_string()});
+                job["error"]["code"] = json!(code);
+                job["error"]["message"] = json!(error.to_string());
                 if let crate::workload::EvaluationFailure::Budget(cause) = &error
                     && let Some(source) = std::error::Error::source(cause)
                 {

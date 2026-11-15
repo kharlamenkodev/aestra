@@ -1,7 +1,10 @@
 mod array;
 mod propagation;
 use crate::jobs::AdmissionError;
-use array::{ArrayInput, ArrayWorkload, BudgetInput, BudgetWorkload, SweepInput, SweepWorkload};
+use array::{
+    ArrayInput, ArrayWorkload, BudgetInput, BudgetWorkload, DistanceInput, DistanceWorkload,
+    SweepInput, SweepWorkload,
+};
 use propagation::{LosInput, LosWorkload};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -13,6 +16,8 @@ use sls_core::{
 #[derive(Deserialize)]
 #[serde(tag = "kind")]
 pub(crate) enum Configuration {
+    #[serde(rename = "link.uma-los.sweep")]
+    Distance(DistanceInput),
     #[serde(rename = "link.uma-los.evaluate")]
     Budget(BudgetInput),
     #[serde(rename = "propagation.uma-los.evaluate")]
@@ -94,6 +99,12 @@ impl Workload {
 
     fn selection(&self) -> (&Model, u32, &'static str, &'static str) {
         match &self.input {
+            Configuration::Distance(input) => (
+                &input.model,
+                input.schema_version,
+                "uma-los-link-budget",
+                "uma-los-distance-v1",
+            ),
             Configuration::Budget(input) => (
                 &input.model,
                 input.schema_version,
@@ -150,6 +161,7 @@ impl Evaluation for Workload {
             ));
         }
         let mut resolved = match &self.input {
+            Configuration::Distance(input) => return DistanceWorkload::new(input).resolved(),
             Configuration::Budget(input) => return BudgetWorkload::new(input).resolved(),
             Configuration::Los(input) => return LosWorkload::new(input).resolved(),
             Configuration::Sweep(input) => return SweepWorkload::new(input).resolved(),
@@ -179,6 +191,7 @@ impl Evaluation for Workload {
 
     fn observation(&self) -> Result<Value, crate::workload::EvaluationFailure> {
         match &self.input {
+            Configuration::Distance(input) => DistanceWorkload::new(input).observation(),
             Configuration::Budget(input) => BudgetWorkload::new(input).observation(),
             Configuration::Los(input) => LosWorkload::new(input).observation(),
             Configuration::Sweep(input) => SweepWorkload::new(input).observation(),
@@ -206,6 +219,9 @@ impl Evaluation for Workload {
     }
 
     fn provenance(&self) -> Value {
+        if let Configuration::Distance(input) = &self.input {
+            return DistanceWorkload::new(input).provenance();
+        }
         if let Configuration::Budget(input) = &self.input {
             return BudgetWorkload::new(input).provenance();
         }
@@ -303,6 +319,7 @@ impl EndpointPatternResponse for EndpointPattern<'_> {
 
 #[derive(Debug)]
 pub(crate) enum EvaluationFailure {
+    Distance(sls_core::DistanceError),
     Budget(sls_core::BudgetError),
     Existing(crate::Failure),
     Propagation(sls_core::LosError),
@@ -325,6 +342,7 @@ impl From<sls_core::LosError> for EvaluationFailure {
 impl std::fmt::Display for EvaluationFailure {
     fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Distance(error) => std::fmt::Display::fmt(error, output),
             Self::Budget(error) => std::fmt::Display::fmt(error, output),
             Self::Existing(error) => std::fmt::Display::fmt(error, output),
             Self::Propagation(error) => std::fmt::Display::fmt(error, output),

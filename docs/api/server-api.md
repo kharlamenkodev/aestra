@@ -1,12 +1,12 @@
 # SLS local server API v1
 
-Status: tickets 01–07 are integrated and accepted on main at supplied baseline
-`848f4d34c152931897f00c8fba1c705ad14c2ff1`. Ticket 08 is implemented in its
-separate worktree and accepted by independent Kimi re-review; parent main
-integration and verification remain pending. The [OpenAPI contract](openapi.yaml) and identical [runtime JSON
-artifact](implemented-openapi.json) describe this build. The [future API
-proposal](future-server-api.md) and [future schemas](future-openapi.yaml) retain
-deferred designs and do not supersede implemented operations.
+Status: tickets 01–08 are integrated and accepted at supplied baseline
+`5388741ee4de171c548069201e91ea740187b504`. Ticket 09 is implemented in its
+separate worktree and accepted by independent Kimi re-review; parent integration
+and main verification remain pending. The [OpenAPI contract](openapi.yaml)
+and identical [runtime JSON artifact](implemented-openapi.json) describe this build.
+The [future API proposal](future-server-api.md) and [future schemas](future-openapi.yaml)
+retain deferred designs and do not supersede implemented operations.
 
 ## Implemented operations
 
@@ -30,6 +30,10 @@ persistence belong to ticket 11. This build writes no project configuration and 
 Project read/list through an unknown identity returns 404 `project_not_found`.
 
 `job_submission` is true. Cancellation, durable jobs and exports remain false.
+`GET /v1/server` advertises all seven implemented workload kinds, including
+`link.uma-los.sweep` with schema 1, and its `uma-los-link-budget` /
+`uma-los-distance-v1` model selection. Previously supported workloads and model
+revisions remain advertised alongside it.
 Standalone workload: `antenna.element.evaluate`, schema 1; model: `3gpp-element`, revision
 `tr38901-19.1.0-v1`. [The scientific contract](../science/element-contract.md) pins the baseline,
 local conventions, defaults, configurable envelope, independent constants and numerical tolerance.
@@ -411,3 +415,44 @@ is `zero_array_response`; nonzero array power <=1e-22 is
 `unrepresentable_link_budget`. No floor, NaN, Infinity or partial budget is published.
 These additions preserve existing admission/execution/shutdown behavior and add no
 queue, cancel, restart-durability, export, distance sweep or PHY promises.
+
+### LOS distance sweep
+
+`link.uma-los.sweep`, schema 1, model `uma-los-link-budget`, revision
+`uma-los-distance-v1` composes the accepted link budget independently at each
+horizontal sample. The [distance contract](../science/distance-contract.md) and
+[executed reference evidence](../science/reference/distance/README.md) pin all
+geometry, scientific versions, adapters and tolerance budgets. No other workload
+schema or model revision changes.
+
+Required inputs: carrier Hz, `track` with `gnb_position_m`, `ue_height_m` and
+`azimuth_deg`, `grid` with `start_m`, `end_m`, `samples`, and antenna-only `gnb`/`ue`
+blocks using the angular sweep endpoint schema. Optional radio and polarization
+follow the accepted budget schema/defaults. The inclusive count grid has 1–256
+rows, equal singleton or increasing bounds, exact supplied endpoints and strict
+ordering; phase entries across the sweep remain bounded to 65536. The reference
+TOML uses 194 points, 35–1000 m at 5 m spacing, [0,0,25] m gNodeB and 1.5 m UE,
+azimuth zero. UE local boresight/orientation stay fixed; gNodeB geometric steering
+updates for each point's elevation. No hidden UE steering.
+
+Resolved configuration retains the full antennas/radio/track and
+`grid.resolved_distances_m`, convention `distance-count-inclusive-v1`. Resubmitting
+that snapshot must reproduce exactly; altered resolved samples/conventions fail
+admission. Invalid grids, unknown fields/model/schema and oversize work fail with
+422 `invalid_configuration`. Invalid finite physical samples fail the admitted
+job as `invalid_distance_point`, with zero-based `error.index`, original
+`error.cause.message` and an indexed message. A defensive execution grid rejection
+uses `invalid_distance_grid`. No rows/results are published on failure; progress
+remains 0/N. Success atomically publishes the entire ordered table with N/N.
+Nonfinite JSON/TOML cannot enter successful physics; nonfinite grid values fail
+admission, with no fake gain/power floor.
+
+Every row includes sample/index, actual centers/heights metres, global departure
+and local endpoint look angles degrees, component/total gains dBi and linear
+array powers, complete UMa loss/distances/breakpoint/branch, signal/noise watts and
+dBm, SNR dB, common signal/noise bandwidths and conventions. Fixed antenna/radio
+inputs and detailed model provenance in the envelope apply to every row.
+The public HTTP result and CLI wait output contain the whole bounded table;
+detach prints its job ID. The monitor shows eight complete rows per page with
+n/p navigation, including the final page. Angular-sweep navigation is unchanged.
+Queue/cancellation, restart durability, export and PHY remain deferred.

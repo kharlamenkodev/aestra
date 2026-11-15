@@ -108,3 +108,8 @@ pub use propagation::{
 };
 
 pub use array::{BudgetError, BudgetEvaluation, BudgetRadio, BudgetReport, LinkBudget};
+
+pub use array::{
+    DistanceError, DistanceEvaluation, DistanceGrid, DistanceReport, DistanceResolution,
+    DistanceSweep, DistanceTrack,
+};

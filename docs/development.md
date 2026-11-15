@@ -186,3 +186,29 @@ replay and causal errors, actual TOML CLI wait/detach and monitor observations,
 plus one tiny coherent budget smoke. The [budget contract](science/link-budget-contract.md)
 and [reference provenance](science/reference/link-budget/README.md) distinguish the
 engineering bandwidth/noise assumptions from future NR resource allocation.
+
+Ticket 09 composes bounded horizontal LOS distance sweeps through the standalone
+core, real HTTP jobs, TOML wait/detach and complete monitor paging. Scientific
+acceptance uses a pinned full-grid high-precision fixture plus executed Sionna
+adapters, with supplemental explicit independent one-link geometries. See the
+[distance contract](science/distance-contract.md) and
+[reproduction guide](science/reference/distance/README.md). Runtime and normal
+Rust tests remain offline; optional Python generation is isolated from the gate.
+
+### Recorded ticket09 host baseline (2026-11-15)
+
+The accepted worktree run used Linux 6.8.0-149-generic x86_64 under KVM,
+6 available AMD EPYC-Rome vCPUs, MemTotal 10,183,160 kB, Rust 1.94.0 and
+mise 2026.11.8. Plain `mise run ci` passed all 18 stages and 749 instrumented
+tests, with no worker override; the actual passing log is
+`/tmp/sls09-correction-plain-ci-captured.log` (coverage 22 s, E2E 11 s in this
+cached development run). `/tmp/sls09-correction-plain-ci-final.log` is a failed
+run despite its name and must not be cited as passing evidence.
+
+Earlier coverage runs hit the unchanged 100 ms fast deadline, including accepted
+HTTP tests reported at 750–770 ms. A measured fixture decode improvement removed
+avoidable setup work, but did not establish the cause of those timing events.
+Captured filesystem/QoS waits are correlation, not proof of causation; reliable
+default timing and a fixed root cause are **not** claimed. This is an observed
+machine baseline, not a performance guarantee or policy exemption: the normal
+plain pipeline, concurrency, deadlines, zero retries and thresholds still apply.

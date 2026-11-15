@@ -1,11 +1,11 @@
+mod resources;
+use resources::{Boot, OwnedServer, Readiness};
 pub mod endpoints;
 use serde_json::{Value, json};
 use sls_server::{
     Exchange, Failure, HttpClient, HttpService, Registration, Service, ServiceRecord,
 };
-use std::io::Write;
-use std::sync::mpsc::{self, Receiver, Sender};
-use std::thread::JoinHandle;
+use std::sync::mpsc;
 use std::time::Duration;
 
 pub trait Observation {
@@ -36,17 +36,19 @@ impl Observation for ApiCase<'_> {
             std::fs::write(runtime.path().join("server.pending"), "partial")?;
             std::fs::create_dir(runtime.path().join("projects-unowned"))?;
         }
-        let path = runtime.path().to_owned();
+        let runtime_path = runtime.path().to_owned();
+        let service_path = runtime_path.clone();
         let (sender, receiver) = mpsc::channel();
-        let thread =
-            std::thread::spawn(move || HttpService::new(&path).serve(&mut Readiness::new(sender)));
+        let thread = std::thread::spawn(move || {
+            HttpService::new(&service_path).serve(&mut Readiness::new(sender))
+        });
         let server = OwnedServer::new(runtime, thread, receiver);
         let record = server.record()?;
         let client = HttpClient::new(record.port);
         match self.scenario {
             "artifacts" => {
                 return Ok(
-                    json!({"old_boot":old.exists(),"pending":server.directory.path().join("server.pending").exists(),"unowned":server.directory.path().join("projects-unowned").exists()}),
+                    json!({"old_boot":old.exists(),"pending":runtime_path.join("server.pending").exists(),"unowned":runtime_path.join("projects-unowned").exists()}),
                 );
             }
             "abort" => {
@@ -79,19 +81,18 @@ impl Observation for ApiCase<'_> {
                 drop(stream);
                 let (status, health) = client.exchange("GET", "/v1/health", None)?;
                 std::fs::write(
-                    server.directory.path().join("selected.json"),
+                    runtime_path.join("selected.json"),
                     serde_json::to_vec(&record)?,
                 )?;
-                let retained =
-                    sls_server::Discovery::new(&server.directory.path().join("selected.json"))
-                        .live_record()?;
+                let retained = sls_server::Discovery::new(&runtime_path.join("selected.json"))
+                    .live_record()?;
                 return Ok(
                     json!({"status":status,"same_boot":health["server_id"] == record.server_id.to_string(),"reusable":retained == Some(record)}),
                 );
             }
             "mismatch" => {
                 use sls_server::{Discovery, Registration};
-                let path = server.directory.path().join("other.json");
+                let path = runtime_path.join("other.json");
                 std::fs::write(
                     &path,
                     serde_json::to_vec(&ServiceRecord {
@@ -104,6 +105,8 @@ impl Observation for ApiCase<'_> {
                 return Ok(json!(Discovery::new(&path).is_live()?));
             }
             "health" => return Ok(client.exchange("GET", "/v1/health", None)?.1["status"].clone()),
+            "capabilities" => return Ok(client.exchange("GET", "/v1/server", None)?.1),
+            "server-schema" => return Ok(client.exchange("GET", "/v1/openapi.json", None)?.1["components"]["schemas"]["Server"].clone()),
             "features" => {
                 return Ok(client.exchange("GET", "/v1/server", None)?.1["features"].clone());
             }
@@ -143,7 +146,7 @@ impl Observation for ApiCase<'_> {
                     &client,
                     "POST",
                     "/v1/projects",
-                    Some(json!({"root":server.directory.path().join("missing")})),
+                    Some(json!({"root":runtime_path.join("missing")})),
                 )
                 .observe();
             }
@@ -170,13 +173,10 @@ impl Observation for ApiCase<'_> {
             }
             _ => {}
         }
-        let root = server.directory.path().join("project");
+        let root = runtime_path.join("project");
         std::fs::create_dir(&root)?;
         if self.scenario == "pending" {
-            let store = server
-                .directory
-                .path()
-                .join(format!("projects-{}", record.server_id));
+            let store = runtime_path.join(format!("projects-{}", record.server_id));
             std::fs::write(store.join("abandoned.pending"), "{")?;
         }
         let (_, project) = client.exchange("POST", "/v1/projects", Some(&json!({"root":root})))?;
@@ -186,18 +186,12 @@ impl Observation for ApiCase<'_> {
         );
         if matches!(self.scenario, "element-storage" | "element-list-storage") {
             std::fs::write(
-                server
-                    .directory
-                    .path()
-                    .join(format!("projects-{}/jobs", record.server_id)),
+                runtime_path.join(format!("projects-{}/jobs", record.server_id)),
                 "blocks job storage",
             )?;
         }
         if self.scenario == "element-pending" {
-            let jobs = server
-                .directory
-                .path()
-                .join(format!("projects-{}/jobs", record.server_id));
+            let jobs = runtime_path.join(format!("projects-{}/jobs", record.server_id));
             std::fs::create_dir(&jobs)?;
             std::fs::write(jobs.join("abandoned.pending"), "{")?;
         }
@@ -281,77 +275,6 @@ impl Observation for ApiCase<'_> {
                 Problem::new(&client, "GET", &format!("{path}/jobs?unexpected=1"), None).observe()
             }
             _ => Err("unknown HTTP scenario".into()),
-        }
-    }
-}
-
-struct Readiness {
-    sender: Sender<Vec<u8>>,
-}
-
-impl Readiness {
-    fn new(sender: Sender<Vec<u8>>) -> Self {
-        Self { sender }
-    }
-}
-
-impl Write for Readiness {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.sender
-            .send(bytes.to_vec())
-            .map_err(std::io::Error::other)?;
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-struct OwnedServer {
-    directory: tempfile::TempDir,
-    thread: Option<JoinHandle<Result<(), Failure>>>,
-    readiness: Receiver<Vec<u8>>,
-}
-
-impl OwnedServer {
-    fn new(
-        directory: tempfile::TempDir,
-        thread: JoinHandle<Result<(), Failure>>,
-        readiness: Receiver<Vec<u8>>,
-    ) -> Self {
-        Self {
-            directory,
-            thread: Some(thread),
-            readiness,
-        }
-    }
-}
-
-trait Boot {
-    fn record(&self) -> Result<ServiceRecord, Failure>;
-}
-
-impl Boot for OwnedServer {
-    fn record(&self) -> Result<ServiceRecord, Failure> {
-        Ok(serde_json::from_slice(
-            &self.readiness.recv_timeout(Duration::from_millis(50))?,
-        )?)
-    }
-}
-
-impl Drop for OwnedServer {
-    fn drop(&mut self) {
-        if let Ok(bytes) = std::fs::read(self.directory.path().join("server.json"))
-            && let Ok(record) = serde_json::from_slice::<ServiceRecord>(&bytes)
-        {
-            let _ = HttpClient::new(record.port).exchange(
-                "POST",
-                "/v1/server/shutdown",
-                Some(&json!({})),
-            );
-        }
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
         }
     }
 }
@@ -639,3 +562,5 @@ impl Observation for ElementCase<'_> {
         Err("unknown element scenario".into())
     }
 }
+
+pub mod oriented;

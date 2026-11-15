@@ -1,0 +1,23 @@
+schema_version = 1
+kind = "link.uma-los.sweep"
+carrier_hz = 3500000000
+polarization = "matched-single"
+[model]
+id = "uma-los-link-budget"
+revision = "uma-los-distance-v1"
+[grid]
+start_m = 35
+end_m = 1000
+samples = 2
+[track]
+gnb_position_m = [0, 0, 25]
+ue_height_m = 1.5
+azimuth_deg = 0
+[gnb]
+[ue]
+[radio]
+total_conducted_power_dbm = 46
+channel_bandwidth_hz = 20000000
+subcarrier_spacing_hz = 30000
+source_temperature_k = 290
+ue_noise_figure_db = 7

@@ -331,3 +331,9 @@ impl std::error::Error for SweepError {
         })
     }
 }
+
+mod distance;
+pub use distance::{
+    DistanceError, DistanceEvaluation, DistanceGrid, DistanceReport, DistanceResolution,
+    DistanceSweep, DistanceTrack,
+};

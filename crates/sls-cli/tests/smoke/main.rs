@@ -177,3 +177,14 @@ fn completes_one_tiny_aggregate_link_budget() {
         "tiny budget must produce expected rounded SNR 60 dB and render the bounded monitor"
     );
 }
+
+#[test]
+fn completes_and_displays_a_tiny_two_point_distance_sweep() {
+    assert_eq!(
+        Workflow::new("distance-smoke")
+            .observe()
+            .expect("tiny distance workflow"),
+        serde_json::json!(1),
+        "tiny distance job must complete and expose its last ordered row in the monitor"
+    );
+}

@@ -148,13 +148,19 @@ impl Execution for Monitor<'_> {
                     if status != 200 {
                         return Err(format!("result inspection failed ({status}): {result}").into());
                     }
-                    let rendered = if result["configuration"]["kind"] == "antenna.array.sweep" {
+                    let rendered = if result["configuration"]["kind"] == "antenna.array.sweep"
+                        || result["configuration"]["kind"] == "link.uma-los.sweep"
+                    {
                         let count = result["observation"]["rows"]
                             .as_array()
                             .ok_or("sweep rows missing")?
                             .len();
                         maximum_page = maximum_page.max(count.saturating_sub(1) / 8);
-                        crate::sweep::SweepTable::new(&result, result_page).text()?
+                        if result["configuration"]["kind"] == "link.uma-los.sweep" {
+                            crate::distance::DistanceTable::new(&result, result_page).text()?
+                        } else {
+                            crate::sweep::SweepTable::new(&result, result_page).text()?
+                        }
                     } else {
                         ResultTable::new(&result).text()?
                     };
@@ -300,6 +306,9 @@ impl<'a> ResultTable<'a> {
 impl Table for ResultTable<'_> {
     fn text(&self) -> Result<String, Failure> {
         let observation = &self.result["observation"];
+        if self.result["configuration"]["kind"] == "link.uma-los.sweep" {
+            return crate::distance::DistanceTable::new(self.result, 0).text();
+        }
         if self.result["configuration"]["kind"] == "link.uma-los.evaluate" {
             return crate::budget::BudgetTable::new(self.result).text();
         }

@@ -1,15 +1,15 @@
 # Initial SLS tickets
 
-Status: tickets 01–07 are integrated and accepted on main. The coordinator supplied
-baseline `848f4d34c152931897f00c8fba1c705ad14c2ff1` and confirmed full main CI
-passed before ticket 08 launched. Ticket 08 is completed and accepted by independent
-Kimi re-review in its separate Codex worktree. The mandatory stored-getter finding
-is resolved, with no mandatory Standards or Spec findings remaining. The parent
-authorized its feature commit and owns main integration and verification. See the
-[ticket-08 report](08-implementation-report.md) and
-[accepted re-review](08-kimi-accepted.txt). Tickets 09–16 are not
-started here. These bounded antenna/LOS/budget capabilities make no full-channel
-calibration or conformance claim.
+Status: tickets 01–08 are integrated and accepted on main at the supplied baseline
+`5388741ee4de171c548069201e91ea740187b504`, with full main CI confirmed before
+ticket09 launched. Ticket09 is completed and accepted by independent Kimi
+re-review in its separate Codex worktree; the parent authorized its feature commit.
+See the [implementation/handoff](09-implementation-report.md) and
+[accepted re-review](09-kimi-accepted.txt). The bounded deterministic LOS/link-budget
+milestone is accepted with the documented host timing uncertainty retained.
+Main integration and plain main CI remain the parent's responsibility; tickets
+10–16 were not started or changed here. No full-channel calibration, conformance,
+or reliable-default-timing claim follows from this acceptance.
 
 The user approved this breakdown and selected local Markdown tracking. Each ticket is published as
 an individual issue with acceptance criteria and blocking edges. Implementation tickets explicitly
@@ -58,3 +58,9 @@ proposed: ticket 01 records the confirmation rather than pretending it already h
 The decision gate in ticket 13 must settle the explicitly deferred PHY assumptions. Queue/persistence
 contracts also record cancellation races, partial-result behavior, and restart outcomes before durable
 implementation. These are not silently chosen by this breakdown.
+
+Ticket09 acceptance closes the documented deterministic LOS/link-budget slice,
+including independent scientific reference acceptance and the passing plain local
+gate. Host-level timing uncertainty and optional observations remain recorded in
+the [handoff](09-implementation-report.md). The parent integrates and runs plain
+CI on main before further tickets; no later ticket was implemented here.
