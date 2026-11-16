@@ -281,3 +281,11 @@ checks remain fast integration tests. The actual TUI restart smoke removes the o
 TOML before reopening a completed result. The numerical engine and its report ports,
 all seven workloads, revisions and independent scientific fixtures remain unchanged.
 See [implemented recovery](api/server-api.md#persisted-run-schema-and-recovery).
+
+Ticket12 adds read-only JSON/CSV export for succeeded runs. Unit tests pin per-workload columns,
+phase-matrix sizing, RFC 4180 quoting, round-trip binary64 cells and configuration fingerprints.
+Integration tests exercise `/manifest` and both `/export` representations for scalar and sweep jobs
+through the public HTTP API, compare them with `/result`, and reject unsupported states. One real
+`sls export` process smoke and one monitor `e <job-id>` E2E workflow cover the first-party clients.
+The numerical engine, all seven workloads, revisions and scientific fixtures remain unchanged; PHY
+and PDSCH work remains deferred.

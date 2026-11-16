@@ -1,4 +1,5 @@
-use crate::Action;
+use crate::export::{Export, ExportFiles, Selection};
+use crate::{Action, ExportFormat};
 use serde::Deserialize;
 use sls_server::{
     Exchange, Failure, HttpClient, HttpService, LocalService, Service, ServiceLocation,
@@ -45,6 +46,27 @@ impl Execution for Application {
                     &self.project,
                     config,
                     *detach,
+                )
+                .execute()
+            }
+            Action::Export {
+                job_id,
+                format,
+                output,
+            } => {
+                let record = location.connect()?;
+                let client = HttpClient::new(record.port);
+                let selection = match format {
+                    ExportFormat::Json => Selection::Json,
+                    ExportFormat::Csv => Selection::Csv,
+                };
+                Export::new(
+                    &client,
+                    &client,
+                    &self.project,
+                    job_id,
+                    selection,
+                    output.as_deref().unwrap_or(self.project.as_path()),
                 )
                 .execute()
             }
@@ -102,6 +124,7 @@ impl Execution for Monitor<'_> {
             }
         });
         let mut result_page = 0_usize;
+        let mut notice: Option<String> = None;
         loop {
             let (status, mut jobs) =
                 self.client
@@ -182,7 +205,8 @@ impl Execution for Monitor<'_> {
             }
             writeln!(
                 output,
-                "SLS project monitor\nProject: {root}\nProject ID: {id}\n\n{table}\nq + Enter: close monitor | r + Enter: refresh | n/p + Enter: next/previous result page | c <job UUID> + Enter: cancel\nServer remains running; sls server shutdown stops it."
+                "SLS project monitor\nProject: {root}\nProject ID: {id}\n\n{table}\n{}\nq + Enter: close monitor | r + Enter: refresh | n/p + Enter: next/previous result page | c <job UUID> + Enter: cancel | e <job UUID> + Enter: export\nServer remains running; sls server shutdown stops it.",
+                notice.as_deref().unwrap_or("")
             )?;
             output.flush()?;
             match receiver.recv_timeout(Duration::from_secs(1)) {
@@ -202,6 +226,35 @@ impl Execution for Monitor<'_> {
                     if status != 200 && status != 202 {
                         return Err(format!("cancellation failed ({status}): {response}").into());
                     }
+                }
+                Ok(Ok(line)) if line.trim().starts_with("e ") => {
+                    let requested = line.trim()[2..].trim();
+                    notice = match uuid::Uuid::parse_str(requested) {
+                        Ok(job) => {
+                            let job = job.to_string();
+                            match Export::new(
+                                &self.client,
+                                &self.client,
+                                Path::new(&root),
+                                &job,
+                                Selection::All,
+                                Path::new(&root),
+                            )
+                            .files()
+                            {
+                                Ok(paths) => Some(format!(
+                                    "Exported: {}",
+                                    paths
+                                        .iter()
+                                        .map(|path| path.display().to_string())
+                                        .collect::<Vec<_>>()
+                                        .join(", ")
+                                )),
+                                Err(error) => Some(format!("Export failed: {error}")),
+                            }
+                        }
+                        Err(error) => Some(format!("Export failed: {error}")),
+                    };
                 }
                 Ok(Err(error)) => return Err(error.into()),
                 Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),

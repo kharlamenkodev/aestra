@@ -534,6 +534,51 @@ impl Observation for ElementWorkflow<'_> {
             .exchange("GET", &format!("/v1/projects/{id}/jobs"), None)?;
         let job = &jobs["items"][0];
         let job_id = job["id"].as_str().ok_or("job ID missing")?;
+        if self.scenario == "element-result-export-smoke" {
+            let output = self.project.join("exports");
+            let destination = output.to_str().ok_or("UTF-8 export directory")?;
+            let args = ["export", job_id, "--format", "csv", "--output", destination];
+            let export = Process::new(self.runtime, self.project, &args).launch()?;
+            let code = export.exit()?;
+            let read = |name: &str| -> Result<Vec<u8>, Failure> {
+                let path = output.join(format!("{job_id}.{name}"));
+                std::fs::read(&path).map_err(|error| {
+                    format!("read {} after export {code}: {error}", path.display()).into()
+                })
+            };
+            let csv = String::from_utf8(read("csv")?)?;
+            let manifest: serde_json::Value = serde_json::from_slice(&read("manifest.json")?)?;
+            (&self.monitor.stdin).write_all(b"r\n")?;
+            let view = self.monitor.view()?;
+            self.monitor.close()?;
+            return Ok(serde_json::json!({
+                "exit":code,
+                "view":view,
+                "csv":csv,
+                "manifest":manifest
+            }));
+        }
+        if self.scenario == "element-result-export" {
+            let command = format!("e {job_id}\n");
+            (&self.monitor.stdin).write_all(command.as_bytes())?;
+            let view = self.monitor.view()?;
+            self.monitor.close()?;
+            let read = |name: &str| -> Result<Vec<u8>, Failure> {
+                let path = self.project.join(format!("{job_id}.{name}"));
+                std::fs::read(&path)
+                    .map_err(|error| format!("read {}: {error}", path.display()).into())
+            };
+            let csv = String::from_utf8(read("csv")?)?;
+            let json: serde_json::Value = serde_json::from_slice(&read("json")?)?;
+            let manifest: serde_json::Value = serde_json::from_slice(&read("manifest.json")?)?;
+            return Ok(serde_json::json!({
+                "exit":code,
+                "view":view,
+                "csv":csv,
+                "json":json,
+                "manifest":manifest
+            }));
+        }
         if self.scenario == "element-detach" {
             return Ok(
                 serde_json::json!({"exit":code,"identifier":output == job_id,"state":job["state"]}),
@@ -548,16 +593,6 @@ impl Observation for ElementWorkflow<'_> {
         if self.scenario == "element-equivalence" {
             return Ok(serde_json::json!(result == external));
         }
-        std::fs::write(
-            self.project.join("sls.toml"),
-            "configuration changed after submission",
-        )?;
-        (&self.monitor.stdin).write_all(b"r\n")?;
-        let view = self.monitor.view()?;
-        self.monitor.close()?;
-        Ok(
-            serde_json::json!({"exit":code,"gain_dbi":result["observation"]["gain_dbi"],
-            "monitor":view.contains("gain 2 dBi at local zenith 122.5 deg, azimuth 32.5 deg")}),
-        )
+        Err("unknown element scenario".into())
     }
 }

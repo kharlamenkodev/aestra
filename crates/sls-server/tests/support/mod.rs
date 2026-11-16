@@ -1,7 +1,7 @@
-mod resources;
+pub(crate) mod resources;
 use endpoints::terminal::{TerminalJob, TerminalObservation};
 mod session;
-mod space;
+pub(crate) mod space;
 use resources::{Boot, OwnedServer, Readiness};
 use space::{RuntimeSpace, TemporaryStorage};
 pub mod endpoints;

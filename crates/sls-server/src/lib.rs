@@ -4,6 +4,7 @@ mod archive;
 mod discovery;
 mod evaluation;
 mod executor;
+mod export;
 mod jobs;
 mod project;
 mod record;
@@ -38,6 +39,12 @@ pub trait Exchange {
         path: &str,
         body: Option<&Value>,
     ) -> Result<(u16, Value), HttpFailure>;
+}
+
+/// Requests whose response body is not JSON, such as a CSV export.
+pub trait Raw {
+    /// Perform a bounded GET and return its status and exact response bytes.
+    fn raw(&self, path: &str) -> Result<(u16, Vec<u8>), HttpFailure>;
 }
 
 /// A client bound to a discovered loopback port.
@@ -82,6 +89,26 @@ impl Exchange for HttpClient {
                 .read_json()
                 .map_err(HttpFailure::Transport)?,
         ))
+    }
+}
+
+impl Raw for HttpClient {
+    fn raw(&self, path: &str) -> Result<(u16, Vec<u8>), HttpFailure> {
+        let agent = ureq::Agent::config_builder()
+            .proxy(None)
+            .max_redirects(0)
+            .timeout_global(Some(Duration::from_secs(1)))
+            .http_status_as_error(false)
+            .build()
+            .new_agent();
+        let url = format!("http://127.0.0.1:{}{path}", self.port);
+        let mut response = agent.get(url).call().map_err(HttpFailure::Transport)?;
+        let status = response.status().as_u16();
+        let body = response
+            .body_mut()
+            .read_to_vec()
+            .map_err(HttpFailure::Transport)?;
+        Ok((status, body))
     }
 }
 

@@ -100,13 +100,25 @@ fn redraws_the_monitor_on_a_real_terminal() {
 }
 
 #[test]
-fn completes_a_real_element_job_and_inspects_its_result_in_the_monitor() {
+fn exports_readable_csv_with_the_real_executable() {
+    let observed = Workflow::new("element-result-export-smoke")
+        .observe()
+        .expect("complete and export a supported scalar job");
     assert_eq!(
-        Workflow::new("element-result")
-            .observe()
-            .expect("complete supported scalar job"),
-        serde_json::json!({"exit":0,"gain_dbi":2.0,"monitor":true}),
-        "CLI and monitor must expose the real completed element observation"
+        observed["csv"], "gain_dbi [dBi],zenith_deg [deg],azimuth_deg [deg]\r\n2,122.5,32.5\r\n",
+        "the real export command must write a readable unit-bearing CSV row"
+    );
+}
+
+#[test]
+fn exports_a_unit_manifest_with_the_real_executable() {
+    let observed = Workflow::new("element-result-export-smoke")
+        .observe()
+        .expect("complete and export a supported scalar job");
+    let expected = serde_json::from_str::<serde_json::Value>(r#"[{"key":"gain_dbi","unit":"dBi","kind":"number"},{"key":"zenith_deg","unit":"deg","kind":"number"},{"key":"azimuth_deg","unit":"deg","kind":"number"}]"#).expect("decode independent manifest reference");
+    assert_eq!(
+        observed["manifest"]["columns"], expected,
+        "the real export command must write a manifest naming every column and unit"
     );
 }
 

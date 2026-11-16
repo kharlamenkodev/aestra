@@ -132,3 +132,9 @@ frames and process exit are bounded; output readers are drained/joined and child
 are killed/reaped on unwind. The project is a normal owned temporary filesystem
 folder, outside the pipeline's optional runtime/profile staging roots. Detailed
 crash, recovery, corruption and isolation checks remain deep process tests.
+
+Ticket12 adds one real `sls export` smoke: a tiny completed scalar result is written as CSV plus its
+manifest through the compiled executable, and the test checks the unit-bearing header, value row and
+manifest columns. The monitor `e <job UUID>` JSON/CSV/manifest workflow remains an E2E check because
+it exercises a live interactive frame; detailed column, quoting, precision and error contracts stay in
+unit and HTTP integration tests.

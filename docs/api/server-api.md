@@ -2,10 +2,11 @@
 
 Status: ticket10 is accepted and integrated at baseline
 `e4c9b19ec395a88b14e8af99297fca65c5b58cea`; the parent reported a passing plain main gate before launch.
-Ticket11 project persistence is implemented in its separate worktree, pending independent review.
+Ticket11 project persistence is integrated at `6e72fef`. Ticket12 JSON/CSV export is implemented in
+its separate worktree, pending independent review.
 The [OpenAPI contract](openapi.yaml) and identical [runtime JSON artifact](implemented-openapi.json)
 describe this build. The [future proposal](future-server-api.md) remains a separate design;
-only the recorded persistence/recovery subset is adopted. Testing boundaries are confirmed.
+only the recorded persistence/recovery and export subset is adopted. Testing boundaries are confirmed.
 
 ## Implemented operations
 
@@ -26,7 +27,7 @@ restart. Moving/copying an initialized store to a different canonical root fails
 `invalid_project_root`; no migration/import policy is implied. Opening does not read/edit TOML.
 Unknown/unopened project IDs return 404 `project_not_found`.
 
-`job_submission`, `cancellation` and `durable_jobs` are true; `exports` remains false.
+`job_submission`, `cancellation`, `durable_jobs` and `exports` are true.
 `GET /v1/server` advertises all seven implemented workload kinds, including
 `link.uma-los.sweep` with schema 1, and its `uma-los-link-budget` /
 `uma-los-distance-v1` model selection. Previously supported workloads and model
@@ -45,8 +46,10 @@ field/value/range; no gain is fabricated. Range validation happens during execut
 out-of-range observations are admitted and then fail. Malformed shapes, unknown fields, unsupported
 schema/workload/model/revision return 422 invalid_configuration before admission. Storage publication
 failure returns 500 job_storage_error. Missing jobs return 404 job_not_found; an unsuccessful
-job's result returns 409 result_not_available. Manifest/export remain 501 feature_not_available. Cancellation is described below.
-These are implemented routes; the separately linked future proposal is not adopted wholesale.
+job's result returns 409 result_not_available. A succeeded job also serves `/manifest` and `/export`
+with JSON or CSV; failed, cancelled or unfinished jobs return the same 409 there. Cancellation is
+described below. These are implemented routes; the separately linked future proposal is not adopted
+wholesale.
 
 ### Persisted run schema and recovery
 
@@ -91,6 +94,47 @@ or wrong-project job IDs remain 404. Damaged project metadata/records or recover
 failures return 422 `invalid_project_root` with a preserved `causes` chain. Unknown files
 are neither migrated nor deleted. Opened projects with unreadable job state can make
 shutdown fail with 500 `job_storage_error`; it never fabricates an idle/successful outcome.
+
+### JSON and CSV export
+
+Only a succeeded job exports. `GET /v1/projects/{project_id}/jobs/{job_id}/manifest` returns the
+manifest, `GET .../export` returns `{manifest, rows}` as JSON by default, and
+`GET .../export?format=csv` returns the same rows as `text/csv`. A queued, running, failed or
+cancelled job returns 409 `result_not_available` with `job_state`; unknown or wrong-project jobs
+return 404 `job_not_found`; an unrecognized nonempty `format` value returns 400 `invalid_query`.
+Missing/empty `format` and unknown query parameters select JSON. Malformed or incomplete stored export data, including a result that cannot be
+flattened, returns 500 `invalid_run_record` with its preserved cause chain. No partial sweep,
+failed-run table or fabricated row is exported.
+
+Both representations use one canonical flattened table. Stored object paths join with `_`
+(`gnb.element.gain_dbi` becomes `gnb_element_gain_dbi`), a position vector becomes `_x`, `_y`, `_z`,
+a complex value becomes `_real`, `_imaginary`, and the direct-path phase matrix becomes
+`direct_path_phases_rad_<r>_<c>` with `r` over UE elements and `c` over gNodeB elements (columns
+fastest). A scalar result is one row; a sweep is one row per stored point in index order. Angular
+sweep wavelength/spacing constants repeat as constant columns so one column list describes the whole
+table. Every column has a stable key, an explicit unit (`dBi`, `dB`, `dBm`, `deg`, `m`, `W`, `Hz`,
+`rad`, or `1`) and kind `number` or `string`; `branch` is the textual cell without a unit.
+Bandwidth/noise convention identifiers and other pure metadata stay in the manifest configuration or
+provenance instead of becoming columns.
+
+The manifest carries `schema_version: 1`, `job_id`, `configuration_hash`, `row_count`, the ordered
+`{key, unit, kind}` columns, the immutable resolved configuration and provenance.
+`configuration_hash` is SHA-256 over the sorted-key JSON serialization of the resolved
+configuration; it is a deterministic input fingerprint, not RFC 8785 canonicalization.
+
+JSON numbers use round-trip binary64 precision. CSV follows RFC 4180 with `,` separators, `\r\n`
+rows, a `.` decimal point, a `key [unit]` header (`branch` has no bracket) and quoting of fields
+containing a comma, quote or line break. A CSV response adds
+`Content-Disposition: attachment; filename="<job_id>.csv"` and
+`Link: </v1/projects/{project_id}/jobs/{job_id}/manifest>; rel="describedby"`. Both representations
+keep `Cache-Control: no-store` and `X-Request-Id`.
+
+`sls export <job-id> [--format json|csv] [--output <directory>]` discovers/starts the shared service,
+opens the current project, and writes `<job_id>.json` or `<job_id>.csv` plus
+`<job_id>.manifest.json`. It exits nonzero with the structured error for any non-200 response. In the
+monitor, `e <job UUID>` plus Enter writes `<job_id>.json`, `<job_id>.csv` and
+`<job_id>.manifest.json` into the selected project directory and reports the paths. Filenames are
+chosen only by clients.
 
 ### Queue, cancellation and owned execution
 
@@ -303,7 +347,7 @@ The monitor renders the selected root, project ID and an ID/state/progress
 table. Rows are rendered from the received `items`, validating UUID identities, known state values,
 progress counts and the page envelope. `No jobs` is rendered only for an empty array; malformed pages
 fail visibly. A non-null `next_cursor` is displayed as a first-page limitation, not silently ignored.
-`c <job UUID>` plus Enter requests cancellation through the public cancel route. The next refresh shows the actual terminal outcome. `r` plus Enter refreshes immediately; it also refreshes once per second. `q` plus Enter or
+`c <job UUID>` plus Enter requests cancellation through the public cancel route. The next refresh shows the actual terminal outcome. `e <job UUID>` plus Enter exports the selected completed job into the project directory and reports the written paths; unknown or unsuccessful jobs show the public error without changing refresh, close or cancel behavior. `r` plus Enter refreshes immediately; it also refreshes once per second. `q` plus Enter or
 input EOF closes the monitor. On a terminal the screen redraws in place; redirected output remains
 readable for controlled automation. Refreshes use the same public project/job-list routes as external
 HTTP clients. A service failure is reported rather than shown as a successful refresh.
@@ -490,7 +534,7 @@ or `unsupported_link_budget_input` with original numerical message and nested
 is `zero_array_response`; nonzero array power <=1e-22 is
 `unresolved_array_response`; unrepresentable positive powers are
 `unrepresentable_link_budget`. No floor, NaN, Infinity or partial budget is published.
-This scientific workload retains its accepted admission/execution definitions; the shared queue/cancellation lifecycle above applies. The shared persistence contract applies; export and PHY remain deferred.
+This scientific workload retains its accepted admission/execution definitions; the shared queue/cancellation lifecycle above applies. The shared persistence and JSON/CSV export contracts apply; PHY remains deferred.
 
 ### LOS distance sweep
 
@@ -531,4 +575,4 @@ inputs and detailed model provenance in the envelope apply to every row.
 The public HTTP result and CLI wait output contain the whole bounded table;
 detach prints its job ID. The monitor shows eight complete rows per page with
 n/p navigation, including the final page. Angular-sweep navigation is unchanged.
-Queue/cancellation uses the shared lifecycle above. The shared persistence contract applies; export and PHY remain deferred.
+Queue/cancellation uses the shared lifecycle above. The shared persistence and JSON/CSV export contracts apply; PHY remains deferred.

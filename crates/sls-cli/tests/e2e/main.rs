@@ -248,14 +248,76 @@ fn rejects_a_malformed_job_page_in_the_real_monitor() {
     );
 }
 
-#[test]
-fn completes_a_real_element_job_and_inspects_its_result_in_the_monitor() {
-    assert_eq!(
-        Workflow::new("element-result")
+struct MonitorExportExpectation {
+    csv: &'static str,
+    json_gain: f64,
+    manifest_rows: u64,
+    view_tokens: [&'static str; 4],
+}
+impl MonitorExportExpectation {
+    fn new() -> Self {
+        Self {
+            csv: "gain_dbi [dBi],zenith_deg [deg],azimuth_deg [deg]\r\n2,122.5,32.5\r\n",
+            json_gain: 2.0,
+            manifest_rows: 1,
+            view_tokens: [
+                "gain 2 dBi at local zenith 122.5 deg, azimuth 32.5 deg",
+                ".csv",
+                ".json",
+                ".manifest.json",
+            ],
+        }
+    }
+    fn observation(&self) -> serde_json::Value {
+        Workflow::new("element-result-export")
             .observe()
-            .expect("complete supported scalar job"),
-        serde_json::json!({"exit":0,"gain_dbi":2.0,"monitor":true}),
-        "CLI and monitor must expose the real completed element observation"
+            .expect("complete and export a scalar job through the actual TUI")
+    }
+    fn files(&self, observed: &serde_json::Value) -> serde_json::Value {
+        serde_json::json!({
+            "exit": observed["exit"],
+            "csv": observed["csv"],
+            "json_gain": observed["json"]["rows"][0]["gain_dbi"],
+            "manifest_rows": observed["manifest"]["row_count"]
+        })
+    }
+    fn expected_files(&self) -> serde_json::Value {
+        serde_json::json!({
+            "exit":0,
+            "csv":self.csv,
+            "json_gain":self.json_gain,
+            "manifest_rows":self.manifest_rows
+        })
+    }
+    fn missing_tokens(&self, view: &str) -> Vec<String> {
+        self.view_tokens
+            .iter()
+            .filter(|token| !view.contains(**token))
+            .map(|token| (*token).to_owned())
+            .collect()
+    }
+}
+
+#[test]
+fn completes_a_real_element_job_and_exports_it_from_the_monitor() {
+    let expectation = MonitorExportExpectation::new();
+    let observed = expectation.observation();
+    assert_eq!(
+        expectation.files(&observed),
+        expectation.expected_files(),
+        "the monitor e interaction must write complete JSON, CSV and manifest files"
+    );
+}
+
+#[test]
+fn renders_the_result_and_export_paths_after_the_monitor_export() {
+    let expectation = MonitorExportExpectation::new();
+    let observed = expectation.observation();
+    let view = observed["view"].as_str().expect("monitor view text");
+    assert_eq!(
+        expectation.missing_tokens(view),
+        Vec::<String>::new(),
+        "expected monitor result and all export paths, observed {view}"
     );
 }
 

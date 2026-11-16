@@ -1,4 +1,6 @@
 //! Public HTTP contracts exercised against owned loopback resources.
+#[path = "support/export.rs"]
+mod export_support;
 mod support;
 use serde_json::json;
 use support::{ApiCase, Observation};
@@ -30,7 +32,7 @@ fn advertises_only_supported_capabilities() {
         ApiCase::new("features")
             .observe()
             .expect("query capabilities"),
-        json!({"job_submission":true,"cancellation":true,"durable_jobs":true,"exports":false}),
+        json!({"job_submission":true,"cancellation":true,"durable_jobs":true,"exports":true}),
         "the skeleton must advertise only implemented capabilities"
     );
 }
@@ -900,6 +902,9 @@ mod budget;
 
 #[path = "http/distance.rs"]
 mod distance;
+
+#[path = "http/export.rs"]
+mod export;
 
 #[test]
 fn advertises_all_supported_workloads_including_the_los_distance_sweep() {

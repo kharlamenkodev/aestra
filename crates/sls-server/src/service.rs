@@ -1,6 +1,7 @@
 use crate::archive::{ProjectStore, Projects};
 use crate::discovery::{BootCleanup, BootDirectory, RuntimeDirectory, RuntimeStorage};
 use crate::executor::{Queue, Worker, WorkerLifetime, WorkerSession};
+use crate::export::{Exporting, Selecting};
 use crate::jobs::{AdmissionError, JobLifecycle, JobReadError, JobRecords, JobState, Jobs};
 use crate::record_schema::ObservationSchemas;
 use crate::{Failure, ServiceRecord};
@@ -233,6 +234,43 @@ impl JobListing for EmptyJobs<'_> {
     }
 }
 
+enum ExportFormat {
+    Json,
+    Csv,
+}
+struct ExportQuery<'a> {
+    query: &'a str,
+}
+impl<'a> ExportQuery<'a> {
+    fn new(query: &'a str) -> Self {
+        Self { query }
+    }
+    fn format(&self) -> Result<ExportFormat, Reply> {
+        let mut format = ExportFormat::Json;
+        for item in self.query.split('&').filter(|item| !item.is_empty()) {
+            let Some((key, value)) = item.split_once('=') else {
+                continue;
+            };
+            if key != "format" {
+                continue;
+            }
+            format = match value {
+                "" | "json" => ExportFormat::Json,
+                "csv" => ExportFormat::Csv,
+                _ => {
+                    return Err(Problem::new(
+                        400,
+                        "invalid_query",
+                        "Export format must be json or csv",
+                    )
+                    .reply());
+                }
+            };
+        }
+        Ok(format)
+    }
+}
+
 impl Routing for Routes<'_> {
     fn reply(&mut self, request: &mut Request) -> Reply {
         let host = request
@@ -267,7 +305,7 @@ impl Routing for Routes<'_> {
                 200,
                 json!({"server_id":self.record.server_id,
                 "server_version":env!("CARGO_PKG_VERSION"),"api_major":1,"state":"ready",
-                "features":{"job_submission":true,"cancellation":true,"durable_jobs":true,"exports":false},
+                "features":{"job_submission":true,"cancellation":true,"durable_jobs":true,"exports":true},
                 "supported_workloads":[{"kind":"link.uma-los.evaluate","schema_versions":[1]},{"kind":"antenna.element.evaluate","schema_versions":[1]},{"kind":"antenna.endpoints.evaluate","schema_versions":[1]},{"kind":"antenna.array.evaluate","schema_versions":[1]},{"kind":"antenna.array.sweep","schema_versions":[1]},{"kind":"propagation.uma-los.evaluate","schema_versions":[1]},{"kind":"link.uma-los.sweep","schema_versions":[1]}],"model_revisions":[{"model_id":"uma-los-link-budget","revision":"uma-los-budget-v1"},{"model_id":"3gpp-element","revision":"tr38901-19.1.0-v1"},{"model_id":"3gpp-element","revision":"tr38901-19.1.0-orientation-v1"},{"model_id":"3gpp-array","revision":"tr38901-19.1.0-array-v1"},{"model_id":"3gpp-uma-los","revision":"tr38901-19.1.0-uma-los-v1"},{"model_id":"uma-los-link-budget","revision":"uma-los-distance-v1"}]}),
                 false,
             ),
@@ -444,6 +482,122 @@ impl Routing for Routes<'_> {
                             };
                         }
                         if method == "GET"
+                            && parts.len() == 7
+                            && ["manifest", "export"].contains(&parts[6])
+                        {
+                            let job = match jobs.job(project_id, parts[5]) {
+                                Ok(job) => job,
+                                Err(error) => return StoredProblem::new(error).reply(),
+                            };
+                            if job["state"] != "succeeded" {
+                                let mut reply = Problem::new(
+                                    409,
+                                    "result_not_available",
+                                    "Job has no successful result",
+                                )
+                                .reply();
+                                reply.body["job_state"] = job["state"].clone();
+                                return reply;
+                            }
+                            let Some(job_id) = job["id"].as_str() else {
+                                let cause: Failure = "Successful job has no identifier".into();
+                                return FailureProblem::new(
+                                    500,
+                                    "invalid_run_record",
+                                    cause.as_ref(),
+                                )
+                                .reply();
+                            };
+                            let Some(configuration) = job.get("configuration") else {
+                                let cause: Failure = "Successful job has no configuration".into();
+                                return FailureProblem::new(
+                                    500,
+                                    "invalid_run_record",
+                                    cause.as_ref(),
+                                )
+                                .reply();
+                            };
+                            let Some(result) = job.get("result") else {
+                                let cause: Failure = "Successful job has no result".into();
+                                return FailureProblem::new(
+                                    500,
+                                    "invalid_run_record",
+                                    cause.as_ref(),
+                                )
+                                .reply();
+                            };
+                            let selected =
+                                match crate::export::Flattened::new(configuration, result)
+                                    .selection()
+                                {
+                                    Ok(selected) => selected,
+                                    Err(error) => {
+                                        return FailureProblem::new(
+                                            500,
+                                            "invalid_run_record",
+                                            error.as_ref(),
+                                        )
+                                        .reply();
+                                    }
+                                };
+                            let export = crate::export::Export::new(
+                                job_id,
+                                configuration,
+                                &job["provenance"],
+                                selected.as_ref(),
+                            );
+                            if parts[6] == "manifest" {
+                                return match export.manifest() {
+                                    Ok(manifest) => Reply::new(200, manifest, false),
+                                    Err(error) => FailureProblem::new(
+                                        500,
+                                        "invalid_run_record",
+                                        error.as_ref(),
+                                    )
+                                    .reply(),
+                                };
+                            }
+                            let format = match ExportQuery::new(query).format() {
+                                Ok(format) => format,
+                                Err(reply) => return reply,
+                            };
+                            return match format {
+                                ExportFormat::Json => match export.json() {
+                                    Ok(document) => Reply::new(200, document, false),
+                                    Err(error) => FailureProblem::new(
+                                        500,
+                                        "invalid_run_record",
+                                        error.as_ref(),
+                                    )
+                                    .reply(),
+                                },
+                                ExportFormat::Csv => match export.csv() {
+                                    Ok(bytes) => Reply::attachment(
+                                        bytes,
+                                        "text/csv",
+                                        vec![
+                                            (
+                                                "Content-Disposition",
+                                                format!("attachment; filename=\"{job_id}.csv\""),
+                                            ),
+                                            (
+                                                "Link",
+                                                format!(
+                                                    "</v1/projects/{project_id}/jobs/{job_id}/manifest>; rel=\"describedby\""
+                                                ),
+                                            ),
+                                        ],
+                                    ),
+                                    Err(error) => FailureProblem::new(
+                                        500,
+                                        "invalid_run_record",
+                                        error.as_ref(),
+                                    )
+                                    .reply(),
+                                },
+                            };
+                        }
+                        if method == "GET"
                             && (parts.len() == 6 || (parts.len() == 7 && parts[6] == "result"))
                         {
                             return match jobs.job(project_id, parts[5]) {
@@ -484,12 +638,6 @@ impl Routing for Routes<'_> {
                                 Err(error) => StoredProblem::new(error).reply(),
                             };
                         }
-                        return Problem::new(
-                            501,
-                            "feature_not_available",
-                            "Job operations are not implemented",
-                        )
-                        .reply();
                     }
                 }
                 Problem::new(404, "route_not_found", "Unknown API route").reply()
@@ -502,6 +650,12 @@ struct Reply {
     status: u16,
     body: Value,
     shutdown: bool,
+    attachment: Option<Attachment>,
+}
+struct Attachment {
+    bytes: Vec<u8>,
+    content_type: &'static str,
+    headers: Vec<(&'static str, String)>,
 }
 
 impl Reply {
@@ -510,6 +664,23 @@ impl Reply {
             status,
             body,
             shutdown,
+            attachment: None,
+        }
+    }
+    fn attachment(
+        bytes: Vec<u8>,
+        content_type: &'static str,
+        headers: Vec<(&'static str, String)>,
+    ) -> Self {
+        Self {
+            status: 200,
+            body: Value::Null,
+            shutdown: false,
+            attachment: Some(Attachment {
+                bytes,
+                content_type,
+                headers,
+            }),
         }
     }
 }
@@ -552,14 +723,24 @@ trait SendReply {
 impl SendReply for Reply {
     fn send(self, request: Request) -> Result<Delivery, Failure> {
         let id = Uuid::new_v4().to_string();
-        let mut body = self.body;
-        let content_type = if self.status >= 400 {
-            body["request_id"] = json!(id);
-            "application/problem+json"
-        } else {
-            "application/json"
+        let (bytes, content_type, extra) = match self.attachment {
+            Some(attachment) => (
+                attachment.bytes,
+                attachment.content_type,
+                attachment.headers,
+            ),
+            None => {
+                let mut body = self.body;
+                let content_type = if self.status >= 400 {
+                    body["request_id"] = json!(id);
+                    "application/problem+json"
+                } else {
+                    "application/json"
+                };
+                (serde_json::to_vec(&body)?, content_type, Vec::new())
+            }
         };
-        let mut response = Response::from_data(serde_json::to_vec(&body)?)
+        let mut response = Response::from_data(bytes)
             .with_status_code(self.status)
             .with_chunked_threshold(usize::MAX);
         for (name, value) in [
@@ -567,6 +748,11 @@ impl SendReply for Reply {
             ("Cache-Control", "no-store"),
             ("X-Request-Id", &id),
         ] {
+            response.add_header(
+                Header::from_bytes(name, value).map_err(|_| "invalid response header")?,
+            );
+        }
+        for (name, value) in extra {
             response.add_header(
                 Header::from_bytes(name, value).map_err(|_| "invalid response header")?,
             );
