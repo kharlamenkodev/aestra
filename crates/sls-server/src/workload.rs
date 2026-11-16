@@ -1,4 +1,4 @@
-mod array;
+pub(in crate::workload) mod array;
 mod propagation;
 mod timeline;
 use crate::jobs::AdmissionError;
@@ -372,10 +372,8 @@ impl CooperativeEvaluation for Workload {
         progress: &dyn crate::EvaluationProgress,
     ) -> Result<crate::EvaluationOutcome, EvaluationFailure> {
         let scalar: Box<dyn ScalarObservation + '_> = match &self.input {
-            Configuration::Timeline(_) => {
-                return Err(EvaluationFailure::Runtime(
-                    "timeline execution lands in ticket 14".into(),
-                ));
+            Configuration::Timeline(input) => {
+                return TimelineWorkload::new(input).controlled(progress);
             }
             Configuration::Distance(input) => {
                 return DistanceWorkload::new(input).controlled(progress);

@@ -61,7 +61,7 @@ pub(in crate::workload) struct PanelInput {
 }
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(tag = "mode", rename_all = "kebab-case", deny_unknown_fields)]
-enum SteeringInput {
+pub(in crate::workload) enum SteeringInput {
     Geometric {},
     LocalBoresight {},
     GlobalDirection { zenith_deg: f64, azimuth_deg: f64 },
@@ -117,7 +117,7 @@ impl ArrayReference {
     }
 }
 
-struct ArrayPattern<'a> {
+pub(in crate::workload) struct ArrayPattern<'a> {
     input: ArrayAntenna,
     dimension: u32,
     default_steering: &'a SteeringInput,
@@ -129,6 +129,24 @@ impl<'a> ArrayPattern<'a> {
             dimension,
             default_steering,
         }
+    }
+    pub(in crate::workload) fn from_parts(
+        orientation: Option<Orientation>,
+        element_parameters: Option<ElementParameters>,
+        panel: Option<PanelInput>,
+        dimension: u32,
+        default_steering: &'a SteeringInput,
+    ) -> Self {
+        Self::new(
+            ArrayAntenna {
+                orientation,
+                element_parameters,
+                panel,
+                steering: None,
+            },
+            dimension,
+            default_steering,
+        )
     }
     fn endpoint(&self) -> Endpoint {
         Endpoint {
@@ -179,7 +197,7 @@ impl<'a> ArrayPattern<'a> {
             steering,
         )
     }
-    fn core(&self, position: [f64; 3]) -> PositionedArray {
+    pub(in crate::workload) fn core(&self, position: [f64; 3]) -> PositionedArray {
         let (antenna, panel, steering) = self.components();
         PositionedArray::new(position, antenna, panel, steering)
     }
@@ -220,7 +238,9 @@ pub(super) use sweep::{SweepInput, SweepWorkload};
 
 mod budget;
 pub(super) use budget::{BudgetInput, BudgetWorkload, DistanceInput, DistanceWorkload};
-pub(in crate::workload) use budget::{BudgetReference, Radio, RadioInput};
+pub(in crate::workload) use budget::{
+    BudgetReference, JsonBudget, Radio, RadioInput, ResolvedRadio,
+};
 
 impl ScalarObservation for ArrayWorkload<'_> {
     fn observation(&self) -> Result<Value, crate::workload::EvaluationFailure> {

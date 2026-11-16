@@ -212,6 +212,17 @@ fn cancels_one_controlled_job_from_the_real_monitor() {
     );
 }
 
+#[test]
+fn completes_a_tiny_timeline_scenario() {
+    assert_eq!(
+        Workflow::new("timeline-smoke")
+            .observe()
+            .expect("complete a tiny timeline scenario through the real executable"),
+        serde_json::json!({"exit": 0, "ticks": 2, "finite": true, "ordered": true}),
+        "a two-tick scenario must complete with a finite SNR and two ordered rows in the monitor"
+    );
+}
+
 #[path = "../support/persistence.rs"]
 mod persistence;
 use persistence::{ReopenedMonitor, RestartObservation};

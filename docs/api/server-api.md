@@ -606,11 +606,39 @@ re-resolution yields identical bytes and persisted replay matches. Provenance
 reuses the accepted link-budget provenance and adds
 `time_convention: "slot-aligned-ticks-v1"`; tick time derives from the tick
 index and the slot duration implied by `subcarrier_spacing_hz`, and no
-timestamp is stored. Tick execution, streaming and per-tick results are not
-implemented yet: an admitted scenario is validated and queued only, and its
-worker evaluation is a temporary stub that fails until the execution ticket
-lands. The shared admission snapshot/provenance and persistence contracts
-apply; no result, export or PHY work exists for this kind yet.
+timestamp is stored. The shared admission snapshot/provenance and persistence
+contracts apply.
+
+### Timeline execution and result
+
+An admitted scenario runs on the shared worker: each tick is evaluated with the
+accepted UMa LOS link-budget model, resolving both endpoints' antenna/panel
+state from the effective per-tick node state (static node values from `nodes`,
+dynamic node values from the tick frame) and running the accepted
+`ArrayLink` + `LinkBudget` + `BudgetRadio` composition. gNodeB steering is
+automatic geometric tracking toward the effective UE position; the UE stays
+`local-boresight`. Progress is `completed_ticks/total_ticks`: the worker checks
+cooperative cancellation before each tick and once after the final tick, so a
+tick already in flight finishes before cooperation; a cancellation at any tick
+boundary publishes no partial result and `/result` returns 409
+`result_not_available` with `job_state: "cancelled"`. A tick whose geometry or
+radio fails the accepted model fails the job with the link-budget error codes
+and no result. Success atomically publishes the whole ordered table with N/N
+progress.
+
+Each `observation.rows` entry is one tick: `tick` (zero-based), `t_s`
+(tick index times the slot duration: 15/30/60/120/240 kHz SCS give
+1/0.5/0.25/0.125/0.0625 ms), the effective `gnb_position_m`/`ue_position_m`
+centres metres and `gnb_orientation`/`ue_orientation` angle triples degrees,
+then the complete budget observation exactly as the distance sweep rows
+(endpoint element/array/total gains, propagation loss/distances/breakpoint/branch,
+received signal/noise in W and dBm, SNR dB, common bandwidths and conventions).
+The public HTTP result and CLI wait output contain the whole table; detach
+prints the admitted job ID. JSON/CSV export uses the flattened column table
+(`tick`, `t_s`, per-axis positions, per-angle orientations, then the budget
+columns). The monitor renders eight rows per page with `n`/`p` navigation and
+explicit row/page counts. Queue/cancellation uses the shared lifecycle above;
+streaming and incremental results remain separate future tickets.
 
 ```json
 {

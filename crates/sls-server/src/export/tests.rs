@@ -650,3 +650,37 @@ fn encodes_the_angular_sweep_csv_header_and_row() {
         "sweep CSV must use the same columns, units and CRLF row contract"
     );
 }
+
+struct RejectsATimelinePositionWithoutThreeComponentsCase;
+impl RejectsATimelinePositionWithoutThreeComponentsCase {
+    fn observation(&self) -> (serde_json::Value, serde_json::Value) {
+        (
+            json!(
+                FlattenFixture::new(
+                    serde_json::from_str::<Value>(r#"{"kind":"link.uma-los.timeline"}"#)
+                        .expect("decode independent JSON reference"),
+                    serde_json::from_str::<Value>(
+                        r#"{"rows":[{"tick":0,"t_s":0.0,"gnb_position_m":[0,0],
+                            "ue_position_m":[100,0,1.5],
+                            "gnb_orientation":{"bearing_deg":0,"downtilt_deg":0,"slant_deg":0},
+                            "ue_orientation":{"bearing_deg":180,"downtilt_deg":0,"slant_deg":0}}]}"#
+                    )
+                    .expect("decode independent JSON reference"),
+                )
+                .records()
+                .expect_err("reject a two-component position")
+                .to_string()
+            ),
+            json!("gnb_position_m must contain three components"),
+        )
+    }
+}
+
+#[test]
+fn rejects_a_timeline_position_without_three_components() {
+    let (observed, expected) = RejectsATimelinePositionWithoutThreeComponentsCase.observation();
+    assert_eq!(
+        observed, expected,
+        "a stored timeline position without three components must fail with its field named"
+    );
+}

@@ -12,6 +12,7 @@ mod arrays;
 use arrays::ArrayWorkflow;
 mod endpoints;
 use endpoints::EndpointWorkflow;
+mod timeline;
 use sls_server::{Exchange, Failure, HttpClient, ServiceRecord};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::process::CommandExt;
@@ -19,6 +20,7 @@ use std::path::Path;
 use std::process::{ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
+use timeline::TimelineWorkflow;
 
 pub trait Observation {
     fn observe(&self) -> Result<serde_json::Value, Failure>;
@@ -135,6 +137,9 @@ impl Observation for Workflow<'_> {
         if self.scenario.starts_with("endpoints-") {
             return EndpointWorkflow::new(&runtime, &project, &client, &first, self.scenario)
                 .observe();
+        }
+        if self.scenario.starts_with("timeline-") {
+            return TimelineWorkflow::new(&runtime, &project, &first).observe();
         }
         if self.scenario.starts_with("element-") {
             return ElementWorkflow::new(&runtime, &project, &client, &first, self.scenario)

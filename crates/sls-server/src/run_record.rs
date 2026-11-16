@@ -94,6 +94,7 @@ impl StoredRun<'_> {
         let total = record.configuration["grid"]["resolved_directions_deg"]
             .as_array()
             .or_else(|| record.configuration["grid"]["resolved_distances_m"].as_array())
+            .or_else(|| record.configuration["ticks"].as_array())
             .map_or(1, Vec::len);
         if record.progress.total_points != u64::try_from(total)? {
             return Err("persisted progress total differs from snapshot".into());
@@ -262,9 +263,26 @@ impl<'a> StoredResult<'a> {
             "propagation.uma-los.evaluate" => "LosObservation",
             "link.uma-los.evaluate" => "BudgetObservation",
             "link.uma-los.sweep" => "DistanceObservation",
+            "link.uma-los.timeline" => "TimelineObservation",
             _ => return Err("unsupported persisted result workload".into()),
         };
         self.schema.validate(name, self.result)?;
+        if kind == "link.uma-los.timeline" {
+            let rows = self.result["rows"]
+                .as_array()
+                .ok_or("persisted timeline result has no rows")?;
+            let ticks = self.configuration["ticks"]
+                .as_array()
+                .ok_or("persisted timeline has no ticks")?;
+            if rows.len() != ticks.len() {
+                return Err("persisted result row count differs from snapshot".into());
+            }
+            for (index, row) in rows.iter().enumerate() {
+                if row["tick"].as_u64() != Some(u64::try_from(index)?) {
+                    return Err("persisted result row tick mismatch".into());
+                }
+            }
+        }
         if kind.ends_with(".sweep") {
             let rows = self.result["rows"]
                 .as_array()

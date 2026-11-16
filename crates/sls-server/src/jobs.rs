@@ -52,7 +52,7 @@ impl JobRecords for Jobs<'_> {
             .map_err(|error| AdmissionError::Storage(error.into()))?;
         let id = Uuid::new_v4();
         let job = json!({"id":id,"project_id":project,"submitted_server_id":boot,
-            "record_version":1,"state":"queued","cancellation_requested":false,"admission_sequence":sequence,"progress":{"completed_points":0,"total_points":resolved["grid"]["resolved_directions_deg"].as_array().or_else(|| resolved["grid"]["resolved_distances_m"].as_array()).map_or(1, Vec::len)},
+            "record_version":1,"state":"queued","cancellation_requested":false,"admission_sequence":sequence,"progress":{"completed_points":0,"total_points":resolved["grid"]["resolved_directions_deg"].as_array().or_else(|| resolved["grid"]["resolved_distances_m"].as_array()).or_else(|| resolved["ticks"].as_array()).map_or(1, Vec::len)},
             "created_at":now,"configuration":resolved,
             "provenance":workload.provenance()});
         std::fs::create_dir_all(self.directory)
@@ -319,7 +319,10 @@ impl JobLifecycle for JobState<'_> {
                                 "invalid_distance_point"
                             }
                         }
-                    } else if job["configuration"]["kind"] == "link.uma-los.evaluate" {
+                    } else if matches!(
+                        job["configuration"]["kind"].as_str(),
+                        Some("link.uma-los.evaluate" | "link.uma-los.timeline")
+                    ) {
                         match &error {
                             crate::workload::EvaluationFailure::Budget(
                                 sls_core::BudgetError::Propagation(

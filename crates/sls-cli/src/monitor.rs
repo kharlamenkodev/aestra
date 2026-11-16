@@ -173,14 +173,17 @@ impl Execution for Monitor<'_> {
                     }
                     let rendered = if result["configuration"]["kind"] == "antenna.array.sweep"
                         || result["configuration"]["kind"] == "link.uma-los.sweep"
+                        || result["configuration"]["kind"] == "link.uma-los.timeline"
                     {
                         let count = result["observation"]["rows"]
                             .as_array()
-                            .ok_or("sweep rows missing")?
+                            .ok_or("result rows missing")?
                             .len();
                         maximum_page = maximum_page.max(count.saturating_sub(1) / 8);
                         if result["configuration"]["kind"] == "link.uma-los.sweep" {
                             crate::distance::DistanceTable::new(&result, result_page).text()?
+                        } else if result["configuration"]["kind"] == "link.uma-los.timeline" {
+                            crate::timeline::TimelineTable::new(&result, result_page).text()?
                         } else {
                             crate::sweep::SweepTable::new(&result, result_page).text()?
                         }
@@ -382,6 +385,9 @@ impl Table for ResultTable<'_> {
         }
         if self.result["configuration"]["kind"] == "antenna.array.sweep" {
             return crate::sweep::SweepTable::new(self.result, 0).text();
+        }
+        if self.result["configuration"]["kind"] == "link.uma-los.timeline" {
+            return crate::timeline::TimelineTable::new(self.result, 0).text();
         }
         if self.result["configuration"]["kind"] == "antenna.array.evaluate" {
             return ArrayTable::new(self.result).text();

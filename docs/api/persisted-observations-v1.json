@@ -501,6 +501,127 @@
         "additionalProperties": false,
         "description": "Endpoint local element power gain dBi, squared unit-norm array factor dimensionless, sum in dBi. No additional N factor."
       },
+      "TimelineObservation": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/TimelineRow"
+            }
+          }
+        },
+        "required": [
+          "rows"
+        ],
+        "additionalProperties": false,
+        "description": "Complete per-tick time series in tick order; no partial success and no row pagination. Failures and cancellations expose no result. Job-list cursors are separate."
+      },
+      "TimelineRow": {
+        "type": "object",
+        "properties": {
+          "tick": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "t_s": {
+            "type": "number",
+            "minimum": 0
+          },
+          "gnb_position_m": {
+            "$ref": "#/components/schemas/PositionMeters"
+          },
+          "ue_position_m": {
+            "$ref": "#/components/schemas/PositionMeters"
+          },
+          "gnb_orientation": {
+            "$ref": "#/components/schemas/OrientationAngles"
+          },
+          "ue_orientation": {
+            "$ref": "#/components/schemas/OrientationAngles"
+          },
+          "gnb": {
+            "$ref": "#/components/schemas/BudgetEndpointObservation"
+          },
+          "ue": {
+            "$ref": "#/components/schemas/BudgetEndpointObservation"
+          },
+          "propagation": {
+            "$ref": "#/components/schemas/LosObservation"
+          },
+          "received_signal_w": {
+            "type": "number"
+          },
+          "received_signal_dbm": {
+            "type": "number"
+          },
+          "noise_w": {
+            "type": "number"
+          },
+          "noise_dbm": {
+            "type": "number"
+          },
+          "snr_db": {
+            "type": "number"
+          },
+          "signal_integration_bandwidth_hz": {
+            "type": "number"
+          },
+          "noise_equivalent_bandwidth_hz": {
+            "type": "number"
+          },
+          "bandwidth_convention": {
+            "const": "matched-rectangular-channel-v1"
+          },
+          "noise_convention": {
+            "const": "source-plus-fixed-receiver-temperature-v1"
+          }
+        },
+        "required": [
+          "tick",
+          "t_s",
+          "gnb_position_m",
+          "ue_position_m",
+          "gnb_orientation",
+          "ue_orientation",
+          "gnb",
+          "ue",
+          "propagation",
+          "received_signal_w",
+          "received_signal_dbm",
+          "noise_w",
+          "noise_dbm",
+          "snr_db",
+          "signal_integration_bandwidth_hz",
+          "noise_equivalent_bandwidth_hz",
+          "bandwidth_convention",
+          "noise_convention"
+        ],
+        "additionalProperties": false,
+        "description": "One ordered slot-aligned tick: zero-based tick index, tick time seconds (tick index times the slot duration derived from subcarrier_spacing_hz), effective endpoint centers metres and mechanical orientations degrees, then the complete accepted link-budget observation. gNodeB steering is geometric tracking toward the UE per tick; the UE stays local-boresight."
+      },
+      "OrientationAngles": {
+        "type": "object",
+        "properties": {
+          "bearing_deg": {
+            "type": "number"
+          },
+          "downtilt_deg": {
+            "type": "number"
+          },
+          "slant_deg": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "bearing_deg",
+          "downtilt_deg",
+          "slant_deg"
+        ],
+        "additionalProperties": false,
+        "description": "Mechanical orientation angles degrees, finite in [-180,180] at admission; right-hand-positive intrinsic z-y-x."
+      },
       "JobError": {
         "type": "object",
         "properties": {

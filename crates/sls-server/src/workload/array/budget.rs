@@ -56,11 +56,11 @@ impl<'a> Radio<'a> {
 }
 #[derive(Serialize)]
 pub(in crate::workload) struct ResolvedRadio {
-    total_conducted_power_dbm: f64,
-    channel_bandwidth_hz: f64,
+    pub(in crate::workload) total_conducted_power_dbm: f64,
+    pub(in crate::workload) channel_bandwidth_hz: f64,
     pub(in crate::workload) subcarrier_spacing_hz: f64,
-    source_temperature_k: f64,
-    ue_noise_figure_db: f64,
+    pub(in crate::workload) source_temperature_k: f64,
+    pub(in crate::workload) ue_noise_figure_db: f64,
 }
 
 pub(in crate::workload) struct BudgetWorkload<'a> {
@@ -121,11 +121,11 @@ impl BudgetReference {
                 "3GPP TS 38.211 V19.3.0 4.2/4.4.4.1 (SCS metadata; no allocation)"]})
     }
 }
-struct JsonBudget<'a> {
+pub(in crate::workload) struct JsonBudget<'a> {
     radio: &'a ResolvedRadio,
 }
 impl<'a> JsonBudget<'a> {
-    fn new(radio: &'a ResolvedRadio) -> Self {
+    pub(in crate::workload) fn new(radio: &'a ResolvedRadio) -> Self {
         Self { radio }
     }
 }

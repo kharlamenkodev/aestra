@@ -1,6 +1,56 @@
 use super::{TimelineInput, TimelineWorkload};
-use crate::workload::Evaluation;
+use crate::workload::array::{BudgetInput, BudgetWorkload};
+use crate::workload::{CooperativeEvaluation, Evaluation, ScalarObservation};
 use serde_json::{Value, json};
+
+struct Permit;
+impl crate::EvaluationProgress for Permit {
+    fn checkpoint(&self, _: u64) -> Result<bool, crate::Failure> {
+        Ok(true)
+    }
+}
+struct CancelAt {
+    limit: u64,
+}
+impl CancelAt {
+    fn new(limit: u64) -> Self {
+        Self { limit }
+    }
+}
+impl crate::EvaluationProgress for CancelAt {
+    fn checkpoint(&self, completed: u64) -> Result<bool, crate::Failure> {
+        Ok(completed < self.limit)
+    }
+}
+struct Trace {
+    sender: std::sync::mpsc::Sender<u64>,
+}
+impl Trace {
+    fn new(sender: std::sync::mpsc::Sender<u64>) -> Self {
+        Self { sender }
+    }
+}
+impl crate::EvaluationProgress for Trace {
+    fn checkpoint(&self, completed: u64) -> Result<bool, crate::Failure> {
+        self.sender.send(completed)?;
+        Ok(true)
+    }
+}
+fn budget_of(row: &Value) -> Value {
+    let mut row = row.clone();
+    let object = row.as_object_mut().expect("timeline row object");
+    for key in [
+        "tick",
+        "t_s",
+        "gnb_position_m",
+        "ue_position_m",
+        "gnb_orientation",
+        "ue_orientation",
+    ] {
+        object.remove(key);
+    }
+    row
+}
 
 struct Scenario {
     configuration: Value,
@@ -28,6 +78,48 @@ impl Scenario {
     }
     fn decoded(&self) -> TimelineInput {
         serde_json::from_value(self.configuration.clone()).expect("valid scenario wire")
+    }
+    fn moving() -> Self {
+        let mut scenario = Self::valid();
+        scenario.configuration["ticks"][1]["ue"]["position_m"] = json!([200, 0, 1.5]);
+        scenario
+    }
+    fn panel_less() -> Self {
+        let mut scenario = Self::valid();
+        for node in ["gnb", "ue"] {
+            scenario.configuration["nodes"][node]
+                .as_object_mut()
+                .expect("node object")
+                .remove("panel");
+        }
+        scenario
+    }
+    fn rows(&self) -> Vec<Value> {
+        match TimelineWorkload::new(&self.decoded()).controlled(&Permit) {
+            Ok(crate::EvaluationOutcome::Complete(result)) => {
+                result["rows"].as_array().expect("complete rows").clone()
+            }
+            _ => panic!("a permitted timeline must complete"),
+        }
+    }
+    fn verdict(&self, progress: &dyn crate::EvaluationProgress) -> &'static str {
+        match TimelineWorkload::new(&self.decoded()).controlled(progress) {
+            Ok(crate::EvaluationOutcome::Complete(_)) => "complete",
+            Ok(crate::EvaluationOutcome::Cancelled) => "cancelled",
+            Err(_) => "failed",
+        }
+    }
+    fn budget(&self, tick: usize) -> Value {
+        let position = self.configuration["ticks"][tick]["ue"]["position_m"].clone();
+        let input = serde_json::from_value::<BudgetInput>(json!({
+            "schema_version":1,"model":{"id":"uma-los-link-budget"},"carrier_hz":3.5e9,
+            "gnb":{"position_m":[0,0,25]},
+            "ue":{"position_m":position,
+                "orientation":{"bearing_deg":180,"downtilt_deg":0,"slant_deg":0}}}))
+        .expect("independent budget wire");
+        BudgetWorkload::new(&input)
+            .observation()
+            .expect("independent budget observation")
     }
     fn resolved(&self) -> Result<Value, String> {
         TimelineWorkload::new(&self.decoded())
@@ -336,5 +428,161 @@ fn rejects_an_unsupported_polarization() {
             .map_err(|message| message.contains("matched-single")),
         Err(true),
         "an unsupported polarization must be rejected before queueing"
+    );
+}
+
+#[test]
+fn evaluates_each_tick_with_the_link_budget() {
+    let rows = Scenario::valid().rows();
+    assert!(
+        rows.iter()
+            .all(|row| row["gnb"]["total_gain_dbi"].is_number()
+                && row["ue"]["total_gain_dbi"].is_number()
+                && row["propagation"]["path_loss_db"].is_number()
+                && row["received_signal_dbm"].is_number()
+                && row["noise_dbm"].is_number()
+                && row["snr_db"].is_number()),
+        "every tick must carry the complete accepted link budget; observed {rows:?}"
+    );
+}
+
+#[test]
+fn reports_ticks_in_order() {
+    let rows = Scenario::valid().rows();
+    assert_eq!(
+        rows.iter()
+            .map(|row| row["tick"].clone())
+            .collect::<Vec<_>>(),
+        vec![json!(0), json!(1)],
+        "ticks must be reported in admission order"
+    );
+}
+
+#[test]
+fn derives_t_s_from_the_slot_duration() {
+    let rows = Scenario::valid().rows();
+    assert_eq!(
+        rows.iter()
+            .map(|row| row["t_s"].clone())
+            .collect::<Vec<_>>(),
+        vec![json!(0.0), json!(0.0005)],
+        "t_s must be the tick index times the 0.5 ms slot of the default 30 kHz subcarrier spacing"
+    );
+}
+
+#[test]
+fn cooperates_at_each_tick_boundary() {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    Scenario::valid().verdict(&Trace::new(sender));
+    assert_eq!(
+        receiver.iter().collect::<Vec<u64>>(),
+        vec![0, 1, 2],
+        "checkpoint(0) and checkpoint(1) must precede each tick and checkpoint(2) must follow the last tick"
+    );
+}
+
+#[test]
+fn keeps_gnb_array_power_coherent_under_geometric_tracking() {
+    let rows = Scenario::valid().rows();
+    assert!(
+        rows.iter()
+            .all(|row| row["gnb"]["array_power_gain_linear"] == json!(16.0)),
+        "geometric steering of the 4x4 panel must keep the coherent 16x array power; observed {rows:?}"
+    );
+}
+
+#[test]
+fn updates_geometric_steering_as_the_ue_moves() {
+    let rows = Scenario::moving().rows();
+    assert!(
+        rows[1]["gnb"]["element_gain_dbi"].as_f64() > rows[0]["gnb"]["element_gain_dbi"].as_f64(),
+        "the gNodeB element gain must track the lowering elevation as the UE moves away; observed {rows:?}"
+    );
+}
+
+#[test]
+fn matches_an_independent_two_tick_budget() {
+    let scenario = Scenario::valid();
+    let rows = scenario.rows();
+    let independent = (0..2).map(|tick| scenario.budget(tick)).collect::<Vec<_>>();
+    assert_eq!(
+        rows.iter().map(budget_of).collect::<Vec<_>>(),
+        independent,
+        "each tick must equal the accepted scalar link budget for its own geometry"
+    );
+}
+
+#[test]
+fn cancels_without_a_partial_result() {
+    assert_eq!(
+        Scenario::valid().verdict(&CancelAt::new(1)),
+        "cancelled",
+        "cancellation after the first tick must not publish a partial result"
+    );
+}
+
+#[test]
+fn cancels_before_the_first_tick_is_evaluated() {
+    assert_eq!(
+        Scenario::valid().verdict(&CancelAt::new(0)),
+        "cancelled",
+        "cancellation at the first boundary must evaluate no tick"
+    );
+}
+
+#[test]
+fn fails_a_scenario_whose_first_tick_geometry_is_out_of_domain() {
+    let mut scenario = Scenario::valid();
+    scenario.configuration["ticks"][0]["ue"]["position_m"] = json!([0, 0, 1.5]);
+    assert_eq!(
+        scenario.verdict(&Permit),
+        "failed",
+        "the zero-distance first tick must fail the accepted budget when it is evaluated"
+    );
+}
+
+#[test]
+fn cancels_a_scenario_whose_first_tick_would_fail() {
+    let mut scenario = Scenario::valid();
+    scenario.configuration["ticks"][0]["ue"]["position_m"] = json!([0, 0, 1.5]);
+    assert_eq!(
+        scenario.verdict(&CancelAt::new(0)),
+        "cancelled",
+        "checkpoint(0) must run before the tick: the failing first tick must never be evaluated"
+    );
+}
+
+#[test]
+fn derives_t_s_from_the_15khz_slot_duration() {
+    let mut scenario = Scenario::valid();
+    scenario.configuration["radio"] = json!({"subcarrier_spacing_hz": 15000});
+    let rows = scenario.rows();
+    assert_eq!(
+        rows[1]["t_s"].clone(),
+        json!(0.001),
+        "a 15 kHz subcarrier spacing must give a 1 ms slot"
+    );
+}
+
+#[test]
+fn derives_t_s_from_the_240khz_slot_duration() {
+    let mut scenario = Scenario::valid();
+    scenario.configuration["radio"] = json!({"subcarrier_spacing_hz": 240000});
+    let rows = scenario.rows();
+    assert_eq!(
+        rows[1]["t_s"].clone(),
+        json!(0.0000625),
+        "a 240 kHz subcarrier spacing must give a 0.0625 ms slot"
+    );
+}
+
+#[test]
+fn evaluates_nodes_without_panels_with_default_dimensions() {
+    let rows = Scenario::panel_less().rows();
+    assert!(
+        rows.iter()
+            .all(|row| row["gnb"]["array_power_gain_linear"] == json!(16.0)
+                && row["ue"]["array_power_gain_linear"] == json!(1.0)),
+        "panel-less nodes must default to the 4x4 gNodeB and 1x1 UE panels; observed {rows:?}"
     );
 }

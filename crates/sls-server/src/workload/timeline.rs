@@ -1,10 +1,17 @@
-use super::array::{BudgetReference, PanelInput, Radio, RadioInput};
+use super::array::{
+    ArrayPattern, BudgetReference, JsonBudget, PanelInput, Radio, RadioInput, ResolvedRadio,
+    SteeringInput,
+};
 use super::{
-    AdmissionError, ElementParameters, Endpoint, EndpointPattern, EndpointPatternResponse,
-    Evaluation, Model, Orientation, Pattern, PatternResponse,
+    AdmissionError, CooperativeEvaluation, ElementParameters, Endpoint, EndpointPattern,
+    EndpointPatternResponse, Evaluation, EvaluationFailure, Model, Orientation, Pattern,
+    PatternResponse,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sls_core::{
+    ArrayLink, BudgetEvaluation, BudgetRadio, BudgetReport, LinkBudget, LosBranch, PositionedArray,
+};
 use std::collections::BTreeMap;
 
 const SUBCARRIER_SPACING_HZ: [f64; 5] = [15000.0, 30000.0, 60000.0, 120000.0, 240000.0];
@@ -233,6 +240,190 @@ impl TimelineWorkload<'_> {
             })
             .collect::<Vec<_>>();
         Value::Array(ticks)
+    }
+    fn state<'a>(
+        &'a self,
+        name: &str,
+        frame: &'a BTreeMap<String, TickState>,
+    ) -> Result<EndpointState<'a>, EvaluationFailure> {
+        let node = self.input.nodes.get(name).ok_or_else(|| {
+            EvaluationFailure::Runtime(
+                format!("timeline node {name} missing from the validated scenario").into(),
+            )
+        })?;
+        if let (Some(position), Some(orientation)) = (&node.position_m, &node.orientation) {
+            Ok(EndpointState::new(
+                position,
+                orientation,
+                &node.element_parameters,
+                &node.panel,
+            ))
+        } else {
+            let tick = frame.get(name).ok_or_else(|| {
+                EvaluationFailure::Runtime(
+                    format!(
+                        "timeline frame for dynamic node {name} missing from the validated scenario"
+                    )
+                    .into(),
+                )
+            })?;
+            Ok(EndpointState::new(
+                &tick.position_m,
+                &tick.orientation,
+                &node.element_parameters,
+                &node.panel,
+            ))
+        }
+    }
+    fn table(
+        &self,
+        progress: &dyn crate::EvaluationProgress,
+    ) -> Result<Option<Value>, EvaluationFailure> {
+        let radio = Radio::new(self.input.radio.as_ref()).resolved();
+        let slot_s = 15.0 / radio.subcarrier_spacing_hz;
+        let count = self.input.ticks.len();
+        let mut rows = Vec::with_capacity(count);
+        for (tick, frame) in self.input.ticks.iter().enumerate() {
+            let index =
+                u64::try_from(tick).map_err(|cause| EvaluationFailure::Runtime(cause.into()))?;
+            // Tick counts are bounded far below u32 by the admission request cap; every
+            // u32 is exact in binary64, so the derived tick time keeps full precision.
+            let order =
+                u32::try_from(index).map_err(|cause| EvaluationFailure::Runtime(cause.into()))?;
+            if !progress
+                .checkpoint(index)
+                .map_err(EvaluationFailure::Runtime)?
+            {
+                return Ok(None);
+            }
+            let gnb = self.state("gnb", frame)?;
+            let ue = self.state("ue", frame)?;
+            let link = ArrayLink::new(
+                self.input.carrier_hz,
+                gnb.positioned(4, &SteeringInput::Geometric {}),
+                ue.positioned(1, &SteeringInput::LocalBoresight {}),
+            );
+            rows.push(
+                LinkBudget::new(
+                    link,
+                    BudgetRadio::new(
+                        radio.total_conducted_power_dbm,
+                        radio.channel_bandwidth_hz,
+                        radio.subcarrier_spacing_hz,
+                        radio.source_temperature_k,
+                        radio.ue_noise_figure_db,
+                    ),
+                )
+                .budget(&TimelineReport::new(
+                    &radio,
+                    index,
+                    slot_s * f64::from(order),
+                    [&gnb, &ue],
+                ))
+                .map_err(EvaluationFailure::Budget)?,
+            );
+        }
+        if !progress
+            .checkpoint(
+                u64::try_from(count).map_err(|cause| EvaluationFailure::Runtime(cause.into()))?,
+            )
+            .map_err(EvaluationFailure::Runtime)?
+        {
+            return Ok(None);
+        }
+        Ok(Some(json!({"rows": rows})))
+    }
+}
+impl CooperativeEvaluation for TimelineWorkload<'_> {
+    fn controlled(
+        &self,
+        progress: &dyn crate::EvaluationProgress,
+    ) -> Result<crate::EvaluationOutcome, EvaluationFailure> {
+        self.table(progress).map(|result| match result {
+            Some(result) => crate::EvaluationOutcome::Complete(result),
+            None => crate::EvaluationOutcome::Cancelled,
+        })
+    }
+}
+struct EndpointState<'a> {
+    position: [f64; 3],
+    orientation: &'a Orientation,
+    element_parameters: Option<&'a ElementParameters>,
+    panel: Option<&'a PanelInput>,
+}
+impl<'a> EndpointState<'a> {
+    fn new(
+        position: &'a [f64; 3],
+        orientation: &'a Orientation,
+        element_parameters: &'a Option<ElementParameters>,
+        panel: &'a Option<PanelInput>,
+    ) -> Self {
+        Self {
+            position: *position,
+            orientation,
+            element_parameters: element_parameters.as_ref(),
+            panel: panel.as_ref(),
+        }
+    }
+    fn positioned(&self, dimension: u32, steering: &SteeringInput) -> PositionedArray {
+        ArrayPattern::from_parts(
+            Some(self.orientation.clone()),
+            self.element_parameters.cloned(),
+            self.panel.cloned(),
+            dimension,
+            steering,
+        )
+        .core(self.position)
+    }
+    fn resolved(&self) -> Value {
+        json!({"position_m":self.position,"orientation":{
+            "bearing_deg":self.orientation.bearing_deg,
+            "downtilt_deg":self.orientation.downtilt_deg,
+            "slant_deg":self.orientation.slant_deg}})
+    }
+}
+struct TimelineReport<'a> {
+    radio: &'a ResolvedRadio,
+    tick: u64,
+    t_s: f64,
+    endpoints: [&'a EndpointState<'a>; 2],
+}
+impl<'a> TimelineReport<'a> {
+    fn new(
+        radio: &'a ResolvedRadio,
+        tick: u64,
+        t_s: f64,
+        endpoints: [&'a EndpointState<'a>; 2],
+    ) -> Self {
+        Self {
+            radio,
+            tick,
+            t_s,
+            endpoints,
+        }
+    }
+}
+impl BudgetReport for TimelineReport<'_> {
+    type Observation = Value;
+    fn observation(
+        &self,
+        endpoint_gains: [[f64; 3]; 2],
+        propagation: ([f64; 4], LosBranch),
+        powers: [[f64; 2]; 2],
+        snr_db: f64,
+    ) -> Value {
+        let mut row =
+            JsonBudget::new(self.radio).observation(endpoint_gains, propagation, powers, snr_db);
+        row["tick"] = json!(self.tick);
+        row["t_s"] = json!(self.t_s);
+        for (name, endpoint) in ["gnb", "ue"].into_iter().zip(self.endpoints) {
+            let geometry = endpoint.resolved();
+            let position = format!("{name}_position_m");
+            let orientation = format!("{name}_orientation");
+            row[position.as_str()] = geometry["position_m"].clone();
+            row[orientation.as_str()] = geometry["orientation"].clone();
+        }
+        row
     }
 }
 

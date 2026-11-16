@@ -300,6 +300,7 @@ impl<'a> Selecting<'a> for Flattened<'a> {
             "propagation.uma-los.evaluate" => Box::new(LosFlatten::new(self.result)),
             "link.uma-los.evaluate" => Box::new(BudgetFlatten::new(self.result)),
             "link.uma-los.sweep" => Box::new(DistanceFlatten::new(self.result)),
+            "link.uma-los.timeline" => Box::new(TimelineFlatten::new(self.result)),
             other => return Err(format!("unsupported export workload kind: {other}").into()),
         })
     }
@@ -954,6 +955,66 @@ impl<'a> DistanceFlatten<'a> {
     }
 }
 impl Flatten for DistanceFlatten<'_> {
+    fn columns(&self) -> Result<Vec<Column>, Failure> {
+        Ok(self.column_list())
+    }
+    fn rows(&self) -> Result<Rows, Failure> {
+        let rows = Reading::new(&self.result["rows"], "rows").vector()?;
+        let mut values = Vec::with_capacity(rows.len());
+        for row in rows {
+            values.push(self.values(row)?);
+        }
+        Ok(Rows::new(self.column_list(), values))
+    }
+}
+
+struct TimelineFlatten<'a> {
+    result: &'a Value,
+}
+impl<'a> TimelineFlatten<'a> {
+    fn new(result: &'a Value) -> Self {
+        Self { result }
+    }
+    fn column_list(&self) -> Vec<Column> {
+        let mut columns = vec![Column::number("tick", "1"), Column::number("t_s", "s")];
+        for position in ["gnb_position_m", "ue_position_m"] {
+            for axis in ["x", "y", "z"] {
+                columns.push(Column::number(format!("{position}_{axis}"), "m"));
+            }
+        }
+        for orientation in ["gnb_orientation", "ue_orientation"] {
+            for field in ["bearing_deg", "downtilt_deg", "slant_deg"] {
+                columns.push(Column::number(format!("{orientation}_{field}"), "deg"));
+            }
+        }
+        columns.extend(BudgetColumns::new().columns());
+        columns
+    }
+    fn values(&self, row: &Value) -> Result<Vec<Value>, Failure> {
+        let mut values = vec![
+            Reading::new(&row["tick"], "tick").number()?,
+            Reading::new(&row["t_s"], "t_s").number()?,
+        ];
+        for position in ["gnb_position_m", "ue_position_m"] {
+            let vector = Reading::new(&row[position], position).vector()?;
+            if vector.len() != 3 {
+                return Err(format!("{position} must contain three components").into());
+            }
+            for (axis, value) in ["x", "y", "z"].into_iter().zip(vector) {
+                values.push(Reading::new(value, &format!("{position}_{axis}")).number()?);
+            }
+        }
+        for orientation in ["gnb_orientation", "ue_orientation"] {
+            for field in ["bearing_deg", "downtilt_deg", "slant_deg"] {
+                let name = format!("{orientation}_{field}");
+                values.push(Reading::new(&row[orientation][field], &name).number()?);
+            }
+        }
+        values.extend(BudgetObservation::new(row).values()?);
+        Ok(values)
+    }
+}
+impl Flatten for TimelineFlatten<'_> {
     fn columns(&self) -> Result<Vec<Column>, Failure> {
         Ok(self.column_list())
     }
