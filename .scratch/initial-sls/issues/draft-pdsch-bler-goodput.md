@@ -1,10 +1,10 @@
-# 15: Predict PDSCH BLER and expected goodput
+# Draft: Predict PDSCH BLER and expected goodput
 
 **Future discussion outline:** Evaluate one supported PDSCH link using the LOS link quality and configured allocation, and inspect transport-block BLER and expected goodput.
 
-**Blocked by:** [08: Evaluate received power, noise, and SNR](08-evaluate-received-power-noise-and-snr.md), [14: Report PDSCH allocation and transport-block size](14-report-pdsch-allocation-and-block-size.md).
+**Blocked by:** [08: Evaluate received power, noise, and SNR](08-evaluate-received-power-noise-and-snr.md), [Report PDSCH allocation and transport-block size (draft)](draft-pdsch-allocation-block-size.md).
 
-**Status:** future-discussion
+**Status:** draft
 
 Removed from the active implementation queue by the user on 2026-11-15.
 The unchecked items below are retained as discussion notes, not scheduled or approved implementation work.

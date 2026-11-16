@@ -1,6 +1,6 @@
 # Initial 5G NR System-Level Simulator
 
-Status: saved locally; active scope updated 2026-11-15
+Status: saved locally; active scope updated 2026-11-16
 
 Testing boundaries: confirmed in ticket 01 and recorded in the development guide.
 
@@ -10,9 +10,9 @@ tracker is required.
 
 ## Current scope decision (2026-11-16)
 
-Tickets 01–12 are complete, independently reviewed, committed and verified on main. Tickets 13–16
-remain **future-discussion**; PDSCH reference research, allocation, BLER/goodput prediction and the
-integrated PHY sweep are retained below as future discussion notes, not delivery requirements.
+Tickets 01–12 are complete, independently reviewed, committed and verified on main. PDSCH reference
+research, allocation, BLER/goodput prediction and the integrated PHY sweep are retained as
+unnumbered drafts for future discussion, not delivery requirements.
 
 The next milestone is **time-evolving scenarios**: a `link.uma-los.timeline` workload that advances
 one gNodeB and one UE through discrete slot-aligned ticks, reusing the accepted antenna and
@@ -44,9 +44,9 @@ The current delivery covers two scientific milestones:
 
 1. **Antenna model:** analytical 3GPP element patterns, configurable rectangular arrays, orientation, matched single polarization, and normalized geometric beamforming, verified through angular evaluations.
 2. **LOS link evaluation:** deterministic single-path propagation, array-dependent phase, path loss, antenna gains, received power, thermal noise, and SNR, exposed through individual evaluations and distance/angular sweeps.
-   **Future discussion only — PDSCH abstraction:** the former third milestone and tickets 13–16
-   are deferred. The assumptions below remain historical discussion material and require renewed
-   scoping before implementation.
+   **Future discussion only — PDSCH abstraction:** the former third milestone and the unnumbered
+   PDSCH drafts are deferred. The assumptions below remain historical discussion material and
+   require renewed scoping before implementation.
 
 ### Reference configuration
 

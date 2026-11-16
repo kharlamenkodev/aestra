@@ -1,10 +1,10 @@
-# 16: Reproduce and export a PDSCH reference sweep
+# Draft: Reproduce and export a PDSCH reference sweep
 
 **Future discussion outline:** Run the supported PDSCH reference sweep, inspect it in the TUI, reopen its saved result, and export it for comparison with the independent reference.
 
-**Blocked by:** [09: Reproduce the LOS reference distance sweep](09-reproduce-los-reference-distance-sweep.md), [11: Reopen persisted project runs](11-reopen-persisted-project-runs.md), [12: Export job results as JSON and CSV](12-export-job-results-as-json-and-csv.md), [15: Predict PDSCH BLER and expected goodput](15-predict-pdsch-bler-and-goodput.md).
+**Blocked by:** [09: Reproduce the LOS reference distance sweep](09-reproduce-los-reference-distance-sweep.md), [11: Reopen persisted project runs](11-reopen-persisted-project-runs.md), [12: Export job results as JSON and CSV](12-export-job-results-as-json-and-csv.md), [Predict PDSCH BLER and expected goodput (draft)](draft-pdsch-bler-goodput.md).
 
-**Status:** future-discussion
+**Status:** draft
 
 Removed from the active implementation queue by the user on 2026-11-15.
 The unchecked items below are retained as discussion notes, not scheduled or approved implementation work.

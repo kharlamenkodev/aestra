@@ -1,10 +1,10 @@
-# 14: Report PDSCH allocation and transport-block size
+# Draft: Report PDSCH allocation and transport-block size
 
 **Future discussion outline:** Submit a supported configured MCS/allocation and inspect the resolved PDSCH resource accounting and transport-block size as a job result.
 
-**Blocked by:** [03: Evaluate a single antenna element as a job](03-evaluate-single-element-antenna-response.md), [13: Pin a PDSCH operating-point and reference contract](13-pin-pdsch-reference-contract.md).
+**Blocked by:** [03: Evaluate a single antenna element as a job](03-evaluate-single-element-antenna-response.md), [Pin a PDSCH operating-point and reference contract (draft)](draft-pdsch-reference-contract.md).
 
-**Status:** future-discussion
+**Status:** draft
 
 Removed from the active implementation queue by the user on 2026-11-15.
 The unchecked items below are retained as discussion notes, not scheduled or approved implementation work.

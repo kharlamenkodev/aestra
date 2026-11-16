@@ -289,10 +289,10 @@ including the five additional planning files copied from the parent-approved mai
 - `.scratch/initial-sls/11-implementation-report.md`
 - `.scratch/initial-sls/11-operational-contract.md`
 - `.scratch/initial-sls/issues/11-reopen-persisted-project-runs.md`
-- `.scratch/initial-sls/issues/13-pin-pdsch-reference-contract.md`
-- `.scratch/initial-sls/issues/14-report-pdsch-allocation-and-block-size.md`
-- `.scratch/initial-sls/issues/15-predict-pdsch-bler-and-goodput.md`
-- `.scratch/initial-sls/issues/16-reproduce-pdsch-reference-sweep.md`
+- `.scratch/initial-sls/issues/draft-pdsch-reference-contract.md`
+- `.scratch/initial-sls/issues/draft-pdsch-allocation-block-size.md`
+- `.scratch/initial-sls/issues/draft-pdsch-bler-goodput.md`
+- `.scratch/initial-sls/issues/draft-pdsch-reference-sweep.md`
 - `.scratch/initial-sls/spec.md`
 - `.scratch/initial-sls/tickets.md`
 - `crates/sls-cli/tests/smoke/main.rs`

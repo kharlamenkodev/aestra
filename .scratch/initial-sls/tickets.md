@@ -3,13 +3,15 @@
 ## Current delivery plan (2026-11-16)
 
 - Tickets 01–12: completed, independently reviewed, committed and verified on main.
-- Tickets 13–16: **future-discussion**, removed from the active implementation queue.
-  Their original notes and dependency edges are retained for discussion only.
+- Tickets 13–17: **ready-for-agent** — the time-evolving scenarios milestone (scenario format,
+  per-tick loop, streaming, and the evaluation scenario).
+- The former PDSCH tickets are retained as unnumbered **drafts** for future discussion only.
 
-Automatic ticket implementation has stopped after ticket 12. The next focus is discussion of
-radio-channel metrics and how scenarios are created and applied. No new scenario-management or
-PDSCH implementation is authorized by this planning note. The Release 19 baseline and implemented
-antenna/LOS numerical contracts remain in effect.
+The next milestone is time-evolving scenarios; see the
+[specification](spec.md#time-evolving-scenarios) for the settled design and evaluation scenario.
+No scheduler, MAC/RLC/PDCP stack, traffic model, multi-node interference or stochastic channel is
+authorized. The Release 19 baseline and implemented antenna/LOS numerical contracts remain in
+effect.
 
 ## Current ticket12 handoff
 
@@ -79,46 +81,47 @@ or reliable-default-timing claim follows from this acceptance.
 The user approved this breakdown and selected local Markdown tracking. Each ticket is published as
 an individual issue with acceptance criteria and blocking edges. Implementation tickets explicitly
 state their unit and integration test requirements. The specification records the current scope and deferred discussion topics;
-implementation is proceeding through ticket 12 only.
+implementation now proceeds through the time-evolving scenarios milestone (tickets 13–17).
 
 The Rust workspace, pinned development tools, contributor rules, Conventional Commits hook, CI
 pipeline, and thresholds already exist. Ticket 01 addresses the remaining pre-policy scaffold/test
 style mismatch; it is not a new infrastructure build. Runtime slices connect core behavior to the
 existing service/client workflow as it develops, rather than creating separate engine/server/UI
-backlogs. Ticket 13 retains a possible future scientific reference/decision gate and is deferred.
+backlogs. The unnumbered PDSCH drafts retain the possible future PHY reference/decision gate.
 
 Each implementation ticket must preserve the one-UE/one-gNodeB, LOS, static, DL-only scope and use
 the public core/API/process testing boundaries. Public testing boundaries were confirmed in ticket 01 and are recorded in the development guide.
 
-| Ticket | Status            | Title                                                                                                    | Blocked by     | What it delivers                                                                                                                                                                 |
-| ------ | ----------------- | -------------------------------------------------------------------------------------------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 01     | completed         | [Align the CLI scaffold with contributor rules](issues/01-align-cli-scaffold-with-contributor-policy.md) | None           | Keep existing help/version/error behavior while making the current CLI tests and supporting objects conform to the project rules, so future work starts from compliant examples. |
-| 02     | completed         | [Open a project through the shared local server](issues/02-open-project-through-shared-local-server.md)  | 01             | Run sls in a directory and see that project's initially empty job table in the TUI, backed by an automatically started or discovered local server and a documented external API. |
-| 03     | completed         | [Evaluate a single antenna element as a job](issues/03-evaluate-single-element-antenna-response.md)      | 02             | Submit a configured 3GPP antenna-element observation from the CLI or an external client, obtain its gain, and inspect the completed job/result in the TUI.                       |
-| 04     | completed         | [Evaluate antennas in endpoint coordinates](issues/04-evaluate-oriented-endpoint-antennas.md)            | 03             | Configure gNodeB and UE orientations and inspect the element response for a specified link direction in global coordinates through the existing job workflow.                    |
-| 05     | completed         | [Evaluate normalized array beamforming](issues/05-evaluate-normalized-array-beamforming.md)              | 04             | Configure rectangular arrays and known endpoint positions, then inspect the directional array response and direct-path phase for an ideally steered one-layer link.              |
-| 06     | completed         | [Run validated antenna angular sweeps](issues/06-run-validated-antenna-angular-sweeps.md)                | 05             | Submit an angular sweep and inspect its deterministic per-point antenna results in the TUI or API, with a reproducible reference case for milestone 1.                           |
-| 07     | completed         | [Evaluate UMa LOS path loss](issues/07-evaluate-uma-los-path-loss.md)                                    | 03             | Submit one outdoor UMa LOS link geometry and inspect distance-dependent path loss through the core, API, CLI, and TUI job workflow.                                              |
-| 08     | completed         | [Evaluate received power, noise, and SNR](issues/08-evaluate-received-power-noise-and-snr.md)            | 05, 07         | Submit a one-gNodeB/one-UE LOS scenario and inspect a complete audited link budget, including the effects of array configuration and beam steering.                              |
-| 09     | completed         | [Reproduce the LOS reference distance sweep](issues/09-reproduce-los-reference-distance-sweep.md)        | 06, 08         | Run the configured 35 m to 1 km reference sweep and compare its link-budget table against independently reproducible scientific references.                                      |
-| 10     | completed         | [Queue and cancel sweep jobs](issues/10-queue-and-cancel-sweep-jobs.md)                                  | 06             | Submit multiple sweeps, observe one executing job and queued work, and cancel queued or executing jobs from the API and monitor TUI.                                             |
-| 11     | completed         | [Reopen persisted project runs](issues/11-reopen-persisted-project-runs.md)                              | 10             | Close clients, restart the server, and reopen the same project to inspect completed run records and results with their original resolved inputs.                                 |
-| 12     | completed         | [Export job results as JSON and CSV](issues/12-export-job-results-as-json-and-csv.md)                    | 06             | Export a completed observation or sweep through the TUI/public API and use its JSON or CSV values in external analysis without losing interpretation.                            |
-| 13     | future-discussion | [Pin a PDSCH operating-point and reference contract](issues/13-pin-pdsch-reference-contract.md)          | None           | Produce the bounded, reviewable receiver/allocation/curve contract and independent reference evidence required before implementing PHY abstraction.                              |
-| 14     | future-discussion | [Report PDSCH allocation and transport-block size](issues/14-report-pdsch-allocation-and-block-size.md)  | 03, 13         | Submit a supported configured MCS/allocation and inspect the resolved PDSCH resource accounting and transport-block size as a job result.                                        |
-| 15     | future-discussion | [Predict PDSCH BLER and expected goodput](issues/15-predict-pdsch-bler-and-goodput.md)                   | 08, 14         | Evaluate one supported PDSCH link using the LOS link quality and configured allocation, and inspect transport-block BLER and expected goodput.                                   |
-| 16     | future-discussion | [Reproduce and export a PDSCH reference sweep](issues/16-reproduce-pdsch-reference-sweep.md)             | 09, 11, 12, 15 | Run the supported PDSCH reference sweep, inspect it in the TUI, reopen its saved result, and export it for comparison with the independent reference.                            |
+| Ticket | Status          | Title                                                                                                    | Blocked by | What it delivers                                                                                                                                                                 |
+| ------ | --------------- | -------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 01     | completed       | [Align the CLI scaffold with contributor rules](issues/01-align-cli-scaffold-with-contributor-policy.md) | None       | Keep existing help/version/error behavior while making the current CLI tests and supporting objects conform to the project rules, so future work starts from compliant examples. |
+| 02     | completed       | [Open a project through the shared local server](issues/02-open-project-through-shared-local-server.md)  | 01         | Run sls in a directory and see that project's initially empty job table in the TUI, backed by an automatically started or discovered local server and a documented external API. |
+| 03     | completed       | [Evaluate a single antenna element as a job](issues/03-evaluate-single-element-antenna-response.md)      | 02         | Submit a configured 3GPP antenna-element observation from the CLI or an external client, obtain its gain, and inspect the completed job/result in the TUI.                       |
+| 04     | completed       | [Evaluate antennas in endpoint coordinates](issues/04-evaluate-oriented-endpoint-antennas.md)            | 03         | Configure gNodeB and UE orientations and inspect the element response for a specified link direction in global coordinates through the existing job workflow.                    |
+| 05     | completed       | [Evaluate normalized array beamforming](issues/05-evaluate-normalized-array-beamforming.md)              | 04         | Configure rectangular arrays and known endpoint positions, then inspect the directional array response and direct-path phase for an ideally steered one-layer link.              |
+| 06     | completed       | [Run validated antenna angular sweeps](issues/06-run-validated-antenna-angular-sweeps.md)                | 05         | Submit an angular sweep and inspect its deterministic per-point antenna results in the TUI or API, with a reproducible reference case for milestone 1.                           |
+| 07     | completed       | [Evaluate UMa LOS path loss](issues/07-evaluate-uma-los-path-loss.md)                                    | 03         | Submit one outdoor UMa LOS link geometry and inspect distance-dependent path loss through the core, API, CLI, and TUI job workflow.                                              |
+| 08     | completed       | [Evaluate received power, noise, and SNR](issues/08-evaluate-received-power-noise-and-snr.md)            | 05, 07     | Submit a one-gNodeB/one-UE LOS scenario and inspect a complete audited link budget, including the effects of array configuration and beam steering.                              |
+| 09     | completed       | [Reproduce the LOS reference distance sweep](issues/09-reproduce-los-reference-distance-sweep.md)        | 06, 08     | Run the configured 35 m to 1 km reference sweep and compare its link-budget table against independently reproducible scientific references.                                      |
+| 10     | completed       | [Queue and cancel sweep jobs](issues/10-queue-and-cancel-sweep-jobs.md)                                  | 06         | Submit multiple sweeps, observe one executing job and queued work, and cancel queued or executing jobs from the API and monitor TUI.                                             |
+| 11     | completed       | [Reopen persisted project runs](issues/11-reopen-persisted-project-runs.md)                              | 10         | Close clients, restart the server, and reopen the same project to inspect completed run records and results with their original resolved inputs.                                 |
+| 12     | completed       | [Export job results as JSON and CSV](issues/12-export-job-results-as-json-and-csv.md)                    | 06         | Export a completed observation or sweep through the TUI/public API and use its JSON or CSV values in external analysis without losing interpretation.                            |
+| 13     | ready-for-agent | [Introduce the scenario file format and validation](issues/13-introduce-scenario-file-format.md)         | None       | Parse, validate and freeze a TOML scenario (static identity + slot-aligned ticks) into an immutable resolved snapshot, rejecting invalid scenarios with clear diagnostics.       |
+| 14     | ready-for-agent | [Run the per-tick simulation loop](issues/14-run-per-tick-simulation-loop.md)                            | 13         | Evaluate a scenario tick-by-tick with the accepted link-budget model and auto-track steering, producing, persisting and exposing the per-tick time series.                       |
+| 15     | ready-for-agent | [Stream large scenarios into job storage](issues/15-stream-large-scenarios-into-job-storage.md)          | 14         | Stream tick entries from client to server into job-owned storage with bounded memory, removing the request-size cap and the tick-count limit.                                    |
+| 16     | ready-for-agent | [Stream results out incrementally](issues/16-stream-results-out-incrementally.md)                        | 14         | Write the time-series result incrementally per tick and read it back incrementally on /result and export, so large outputs stay memory-bounded.                                  |
+| 17     | ready-for-agent | [Create, run, and verify the evaluation scenario](issues/17-evaluation-scenario.md)                      | 15, 16     | Run the committed 20 000-tick evaluation scenario through sls and pass every acceptance check, including the SNR-versus-time PNG.                                                |
 
 ## Completion boundaries and parallel work
 
 - Antenna milestone: ticket 06, supported by tickets 03–05 and their own reference acceptance.
 - LOS/link-budget milestone: ticket 09, supported by path loss and link-budget slices 07–08.
-- Persistence and export finish the current delivery plan: tickets 11–12.
-- PDSCH milestone: tickets 13–16 are future discussion topics only.
+- Persistence and export finish the first delivery plan: tickets 11–12.
+- Time-evolving scenarios milestone: tickets 13–17; the evaluation scenario (17) is the acceptance gate.
 - Historical dependency edges remain useful context; they do not schedule deferred tickets.
-  The active sequence finishes ticket 11, then ticket 12, each with independent Kimi review and a commit.
+  The active sequence proceeds 13 → 14 → {15, 16} → 17, each with independent review and a commit.
 
-If PDSCH work is reconsidered, ticket 13 would first settle the deferred PHY assumptions. Queue/persistence
+If PDSCH work is reconsidered, the unnumbered PDSCH drafts would first settle the deferred PHY assumptions. Queue/persistence
 contracts also record cancellation races, partial-result behavior, and restart outcomes before durable
 implementation. These are not silently chosen by this breakdown.
 

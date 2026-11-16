@@ -10,8 +10,8 @@ Export is read-only retrieval of a completed job's result as JSON or CSV, plus a
 manifest that carries the interpretation and provenance needed to use the numbers
 outside SLS. It adds no scientific model, no parameter editor, no TUI submission, no
 plots, and no Python or other foreign runtime. The numerical engine, all seven
-workloads, model revisions and their scientific fixtures are unchanged. Tickets 13–16
-remain deferred.
+workloads, model revisions and their scientific fixtures are unchanged. PDSCH work remains
+deferred.
 
 The `exports` capability flag becomes `true`; `durable_jobs`, `job_submission` and
 `cancellation` are unchanged. A single-point result and a multirow sweep both export

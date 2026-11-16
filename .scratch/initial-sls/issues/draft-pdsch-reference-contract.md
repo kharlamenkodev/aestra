@@ -1,10 +1,10 @@
-# 13: Pin a PDSCH operating-point and reference contract
+# Draft: Pin a PDSCH operating-point and reference contract
 
 **Future discussion outline:** Produce the bounded, reviewable receiver/allocation/curve contract and independent reference evidence required before implementing PHY abstraction.
 
-**Blocked by:** None (historical dependency only; this ticket is deferred).
+**Blocked by:** None (historical dependency only; this draft is deferred).
 
-**Status:** future-discussion
+**Status:** draft
 
 Removed from the active implementation queue by the user on 2026-11-15.
 The unchecked items below are retained as discussion notes, not scheduled or approved implementation work.
