@@ -167,6 +167,28 @@ run. There is no fixed tick-count limit, and the streamed scenario path is not s
 ordinary request-size cap. The resolved per-tick format is intended to be emitted directly by a
 future scenario-maker application, so preview equals simulation.
 
+### Evaluation scenario
+
+The milestone is accepted when `sls` runs the committed evaluation scenario and passes the checks
+below. Positions use the global right-handed coordinate system in metres `[x, y, z]` (z up);
+azimuth is measured from +x toward +y and zenith from +z, in degrees.
+
+- One gNodeB at `[0, 0, 25]` m (4×4 panel, geometric steering) and one UE (1×1 panel, fixed
+  orientation) at height 1.5 m; carrier 3.5 GHz; SCS 30 kHz; radio 46 dBm / 20 MHz / 290 K / 7 dB NF.
+- The UE moves 100 m in a straight line along +x (azimuth 0°), from `[100, 0, 1.5]` to
+  `[200, 0, 1.5]`, at a constant 10 m/s over 10 s — 20 000 slot-aligned ticks (0.5 ms each).
+
+Acceptance checks:
+
+- `sls run --config` submits and completes the scenario.
+- Exactly 20 000 ticks span 10 s; the first tick places the UE at `[100, 0, 1.5]`, the last at
+  `[200, 0, 1.5]`.
+- Start and end SNR and path loss agree with an independent reference within the accepted tolerance.
+- JSON/CSV export succeeds with the expected columns.
+- The run stays memory-bounded (streamed in and out).
+- A static SNR-versus-time PNG is produced from the exported CSV/JSON by an offline plotting
+  script; the Rust runtime gains no plotting or Python dependency.
+
 ## Implementation Decisions
 
 ### Architecture and module boundaries
