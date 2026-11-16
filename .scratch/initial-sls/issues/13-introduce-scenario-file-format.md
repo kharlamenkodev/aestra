@@ -2,7 +2,7 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** completed
 
 > Read first: `AGENTS.md`, `CONTRIBUTING.md`, `docs/standards/elegant-objects.md`,
 > `docs/standards/angry-tests.md`, `.scratch/initial-sls/spec.md` (the

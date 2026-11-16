@@ -2,9 +2,9 @@
 
 ## Current delivery plan (2026-11-16)
 
-- Tickets 01–12: completed, independently reviewed, committed and verified on main.
-- Tickets 13–17: **ready-for-agent** — the time-evolving scenarios milestone (scenario format,
-  per-tick loop, streaming, and the evaluation scenario).
+- Tickets 01–13: completed, independently reviewed, committed and verified on main.
+- Tickets 14–17: **ready-for-agent** — the time-evolving scenarios milestone (per-tick loop,
+  streaming, and the evaluation scenario).
 - The former PDSCH tickets are retained as unnumbered **drafts** for future discussion only.
 
 The next milestone is time-evolving scenarios; see the
@@ -13,7 +13,20 @@ No scheduler, MAC/RLC/PDCP stack, traffic model, multi-node interference or stoc
 authorized. The Release 19 baseline and implemented antenna/LOS numerical contracts remain in
 effect.
 
-## Current ticket12 handoff
+## Current ticket13 handoff
+
+Ticket13 is **complete, independently accepted, integrated and verified on main**. Implemented by
+Kimi, reviewed by DeepSeek V4.1 Flash across three read-only rounds; the review converged to ACCEPT
+after the mandatory test-coverage gaps (four untested validation branches) and the static-node bound
+asymmetry were fixed. Both the final worktree gate and the fresh main gate passed 18/18 stages and
+991/991 instrumented tests (smoke 18, unit 91, integration 723, E2E 159). The main merge is
+`33b2938`; the main gate log is `/tmp/sls13-main-ci2.log` with SHA-256
+`54f48b68ec22f84f8bfdfe893f79f6e6fa1c581923b22311d211f883e99263fb`. See the
+[ticket13 report](13-implementation-report.md). A non-blocking nit is tracked: three first-round
+tests are exactly 12 nonblank body lines versus the strict `<12` wording; the reviewer accepted this
+under the repo's `≤12` convention.
+
+## Historical ticket12 handoff
 
 Ticket12 is **complete, independently accepted, integrated and verified on main**. Five read-only
 review rounds (DeepSeek V4.1 Flash; Kimi was quota-limited at review time) converged to ACCEPT: the
@@ -106,7 +119,7 @@ the public core/API/process testing boundaries. Public testing boundaries were c
 | 10     | completed       | [Queue and cancel sweep jobs](issues/10-queue-and-cancel-sweep-jobs.md)                                  | 06         | Submit multiple sweeps, observe one executing job and queued work, and cancel queued or executing jobs from the API and monitor TUI.                                             |
 | 11     | completed       | [Reopen persisted project runs](issues/11-reopen-persisted-project-runs.md)                              | 10         | Close clients, restart the server, and reopen the same project to inspect completed run records and results with their original resolved inputs.                                 |
 | 12     | completed       | [Export job results as JSON and CSV](issues/12-export-job-results-as-json-and-csv.md)                    | 06         | Export a completed observation or sweep through the TUI/public API and use its JSON or CSV values in external analysis without losing interpretation.                            |
-| 13     | ready-for-agent | [Introduce the scenario file format and validation](issues/13-introduce-scenario-file-format.md)         | None       | Parse, validate and freeze a TOML scenario (static identity + slot-aligned ticks) into an immutable resolved snapshot, rejecting invalid scenarios with clear diagnostics.       |
+| 13     | completed       | [Introduce the scenario file format and validation](issues/13-introduce-scenario-file-format.md)         | None       | Parse, validate and freeze a TOML scenario (static identity + slot-aligned ticks) into an immutable resolved snapshot, rejecting invalid scenarios with clear diagnostics.       |
 | 14     | ready-for-agent | [Run the per-tick simulation loop](issues/14-run-per-tick-simulation-loop.md)                            | 13         | Evaluate a scenario tick-by-tick with the accepted link-budget model and auto-track steering, producing, persisting and exposing the per-tick time series.                       |
 | 15     | ready-for-agent | [Stream large scenarios into job storage](issues/15-stream-large-scenarios-into-job-storage.md)          | 14         | Stream tick entries from client to server into job-owned storage with bounded memory, removing the request-size cap and the tick-count limit.                                    |
 | 16     | ready-for-agent | [Stream results out incrementally](issues/16-stream-results-out-incrementally.md)                        | 14         | Write the time-series result incrementally per tick and read it back incrementally on /result and export, so large outputs stay memory-bounded.                                  |
