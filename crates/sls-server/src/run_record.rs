@@ -1,0 +1,312 @@
+use crate::Failure;
+use crate::record_schema::{ObservationSchemas, ObservationValidity};
+use crate::workload::{Configuration, Evaluation, Workload};
+use serde::Deserialize;
+use serde_json::Value;
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+use uuid::Uuid;
+
+/// Validation of a complete versioned persisted run, without evaluating its scientific inputs.
+pub trait RunValidity {
+    /// Decode a schema-1 record and reject inconsistent snapshots or incomplete terminal results.
+    fn validated(&self) -> Result<Value, RunRecordError>;
+}
+/// Serialized run bytes at the project storage boundary.
+pub struct RunRecord<'a> {
+    bytes: &'a [u8],
+}
+impl<'a> RunRecord<'a> {
+    /// Bind bytes without parsing or applying defaults.
+    pub fn new(bytes: &'a [u8]) -> Self {
+        Self { bytes }
+    }
+}
+impl RunValidity for RunRecord<'_> {
+    fn validated(&self) -> Result<Value, RunRecordError> {
+        let schema = serde_json::from_str(include_str!(
+            "../../../docs/api/persisted-observations-v1.json"
+        ))
+        .map_err(|cause| RunRecordError::new(Box::new(cause)))?;
+        StoredRun::new(self.bytes, &schema).validated()
+    }
+}
+pub(crate) struct StoredRun<'a> {
+    bytes: &'a [u8],
+    schema: &'a ObservationSchemas,
+}
+impl<'a> StoredRun<'a> {
+    pub(crate) fn new(bytes: &'a [u8], schema: &'a ObservationSchemas) -> Self {
+        Self { bytes, schema }
+    }
+}
+impl RunValidity for StoredRun<'_> {
+    fn validated(&self) -> Result<Value, RunRecordError> {
+        self.decode().map_err(RunRecordError::new)
+    }
+}
+impl StoredRun<'_> {
+    fn decode(&self) -> Result<Value, Failure> {
+        let record: Record = serde_json::from_slice(self.bytes)?;
+        if record.record_version != 1 {
+            return Err("unsupported run record_version; supported: 1".into());
+        }
+        Uuid::parse_str(&record.project_id)?;
+        if record.admission_sequence == 0
+            || record.progress.total_points == 0
+            || record.progress.completed_points > record.progress.total_points
+        {
+            return Err("invalid persisted admission sequence or progress".into());
+        }
+        OffsetDateTime::parse(&record.created_at, &Rfc3339)?;
+        for timestamp in [
+            &record.started_at,
+            &record.finished_at,
+            &record.recovered_at,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            OffsetDateTime::parse(timestamp, &Rfc3339)?;
+        }
+        let input = Configuration::deserialize(&record.configuration)?;
+        let workload = Workload::new(input);
+        let resolved = workload.resolved()?;
+        if resolved != record.configuration {
+            return Err("persisted configuration must contain complete resolved inputs".into());
+        }
+        let mut expected = workload.provenance();
+        expected
+            .as_object_mut()
+            .ok_or("invalid provenance contract")?
+            .remove("engine_version");
+        let mut provenance = record.provenance.clone();
+        let engine = provenance
+            .as_object_mut()
+            .ok_or("invalid persisted provenance")?
+            .remove("engine_version");
+        if engine
+            .as_ref()
+            .is_none_or(|value| value.as_str().is_none_or(str::is_empty))
+            || provenance != expected
+        {
+            return Err("invalid or incompatible persisted scientific provenance".into());
+        }
+        let total = record.configuration["grid"]["resolved_directions_deg"]
+            .as_array()
+            .or_else(|| record.configuration["grid"]["resolved_distances_m"].as_array())
+            .map_or(1, Vec::len);
+        if record.progress.total_points != u64::try_from(total)? {
+            return Err("persisted progress total differs from snapshot".into());
+        }
+        let terminal = ["succeeded", "failed", "cancelled"].contains(&record.state.as_str());
+        if terminal != record.finished_at.is_some()
+            || (record.state == "queued" && record.started_at.is_some())
+            || (record.state == "running" && record.started_at.is_none())
+            || (record.state == "succeeded" && record.started_at.is_none())
+        {
+            return Err("inconsistent persisted lifecycle timestamps".into());
+        }
+        match record.state.as_str() {
+            "succeeded" => {
+                if record.progress.completed_points != record.progress.total_points
+                    || record.error.is_some()
+                    || record.cancellation_requested
+                {
+                    return Err("inconsistent persisted successful outcome".into());
+                }
+                StoredResult::new(
+                    &record.configuration,
+                    record
+                        .result
+                        .as_ref()
+                        .ok_or("successful record is missing its result")?,
+                    self.schema,
+                )
+                .validate()?;
+            }
+            "failed" => {
+                let error = record
+                    .error
+                    .as_ref()
+                    .ok_or("failed record is missing its cause")?;
+                self.schema.validate("JobError", error)?;
+                if error["code"].as_str().is_none_or(str::is_empty)
+                    || error["message"].as_str().is_none_or(str::is_empty)
+                    || error
+                        .get("cause")
+                        .is_some_and(|cause| cause["message"].as_str().is_none_or(str::is_empty))
+                    || (error["code"] == "invalid_distance_point"
+                        && (error["index"].as_u64().is_none() || error.get("cause").is_none()))
+                {
+                    return Err("invalid persisted failure cause".into());
+                }
+            }
+            "queued" | "running" | "cancelled" => {
+                if record.error.is_some() {
+                    return Err("nonfailed record contains a failure cause".into());
+                }
+            }
+            _ => return Err("unknown persisted job state".into()),
+        }
+        if record.state != "succeeded" && record.result.is_some() {
+            return Err("unfinished or unsuccessful record contains a scientific result".into());
+        }
+        let interrupted = record
+            .error
+            .as_ref()
+            .is_some_and(|error| error["code"] == "server_interrupted");
+        if interrupted != record.recovered_at.is_some()
+            || (record.recovered_at.is_some()
+                && (record.state != "failed" || record.recovered_at != record.finished_at))
+        {
+            return Err("invalid persisted recovery cause".into());
+        }
+        Ok(record.representation())
+    }
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Record {
+    record_version: u32,
+    id: Uuid,
+    project_id: String,
+    submitted_server_id: Uuid,
+    admission_sequence: u64,
+    state: String,
+    cancellation_requested: bool,
+    progress: Progress,
+    created_at: String,
+    started_at: Option<String>,
+    finished_at: Option<String>,
+    recovered_at: Option<String>,
+    configuration: Value,
+    provenance: Value,
+    result: Option<Value>,
+    error: Option<Value>,
+}
+impl Record {
+    fn representation(self) -> Value {
+        let mut object = serde_json::Map::from_iter([
+            ("record_version".into(), self.record_version.into()),
+            ("id".into(), self.id.to_string().into()),
+            ("project_id".into(), self.project_id.into()),
+            (
+                "submitted_server_id".into(),
+                self.submitted_server_id.to_string().into(),
+            ),
+            ("admission_sequence".into(), self.admission_sequence.into()),
+            ("state".into(), self.state.into()),
+            (
+                "cancellation_requested".into(),
+                self.cancellation_requested.into(),
+            ),
+            (
+                "progress".into(),
+                Value::Object(serde_json::Map::from_iter([
+                    (
+                        "completed_points".into(),
+                        self.progress.completed_points.into(),
+                    ),
+                    ("total_points".into(), self.progress.total_points.into()),
+                ])),
+            ),
+            ("created_at".into(), self.created_at.into()),
+            ("configuration".into(), self.configuration),
+            ("provenance".into(), self.provenance),
+        ]);
+        for (name, timestamp) in [
+            ("started_at", self.started_at),
+            ("finished_at", self.finished_at),
+            ("recovered_at", self.recovered_at),
+        ] {
+            if let Some(timestamp) = timestamp {
+                object.insert(name.into(), timestamp.into());
+            }
+        }
+        for (name, value) in [("result", self.result), ("error", self.error)] {
+            if let Some(value) = value {
+                object.insert(name.into(), value);
+            }
+        }
+        Value::Object(object)
+    }
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Progress {
+    completed_points: u64,
+    total_points: u64,
+}
+struct StoredResult<'a> {
+    configuration: &'a Value,
+    result: &'a Value,
+    schema: &'a ObservationSchemas,
+}
+impl<'a> StoredResult<'a> {
+    fn new(configuration: &'a Value, result: &'a Value, schema: &'a ObservationSchemas) -> Self {
+        Self {
+            configuration,
+            result,
+            schema,
+        }
+    }
+    fn validate(&self) -> Result<(), Failure> {
+        let kind = self.configuration["kind"]
+            .as_str()
+            .ok_or("missing workload kind")?;
+        let name = match kind {
+            "antenna.element.evaluate" => "ElementObservation",
+            "antenna.endpoints.evaluate" => "EndpointObservation",
+            "antenna.array.evaluate" => "ArrayObservation",
+            "antenna.array.sweep" => "SweepObservation",
+            "propagation.uma-los.evaluate" => "LosObservation",
+            "link.uma-los.evaluate" => "BudgetObservation",
+            "link.uma-los.sweep" => "DistanceObservation",
+            _ => return Err("unsupported persisted result workload".into()),
+        };
+        self.schema.validate(name, self.result)?;
+        if kind.ends_with(".sweep") {
+            let rows = self.result["rows"]
+                .as_array()
+                .ok_or("persisted sweep result has no rows")?;
+            let grid = if kind == "antenna.array.sweep" {
+                "resolved_directions_deg"
+            } else {
+                "resolved_distances_m"
+            };
+            let samples = self.configuration["grid"][grid]
+                .as_array()
+                .ok_or("persisted sweep has no resolved samples")?;
+            if rows.len() != samples.len() {
+                return Err("persisted result row count differs from snapshot".into());
+            }
+            for (index, row) in rows.iter().enumerate() {
+                if row["index"].as_u64() != Some(u64::try_from(index)?) {
+                    return Err("persisted result row index mismatch".into());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Invalid persisted data, retaining the original parser, schema or numerical-input cause.
+#[derive(Debug)]
+pub struct RunRecordError {
+    cause: Failure,
+}
+impl RunRecordError {
+    fn new(cause: Failure) -> Self {
+        Self { cause }
+    }
+}
+impl std::fmt::Display for RunRecordError {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(output, "invalid run record: {}", self.cause)
+    }
+}
+impl std::error::Error for RunRecordError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(self.cause.as_ref())
+    }
+}

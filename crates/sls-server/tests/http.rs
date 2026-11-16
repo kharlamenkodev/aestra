@@ -30,7 +30,7 @@ fn advertises_only_supported_capabilities() {
         ApiCase::new("features")
             .observe()
             .expect("query capabilities"),
-        json!({"job_submission":true,"cancellation":true,"durable_jobs":false,"exports":false}),
+        json!({"job_submission":true,"cancellation":true,"durable_jobs":true,"exports":false}),
         "the skeleton must advertise only implemented capabilities"
     );
 }
@@ -971,3 +971,6 @@ fn advertises_the_exact_buffered_response_length() {
         })
         .expect("read actual large API document framing");
 }
+
+#[path = "fixtures/observation.rs"]
+mod stored;

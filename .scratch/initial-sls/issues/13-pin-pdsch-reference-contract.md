@@ -1,10 +1,14 @@
 # 13: Pin a PDSCH operating-point and reference contract
 
-**What to build:** Produce the bounded, reviewable receiver/allocation/curve contract and independent reference evidence required before implementing PHY abstraction.
+**Future discussion outline:** Produce the bounded, reviewable receiver/allocation/curve contract and independent reference evidence required before implementing PHY abstraction.
 
-**Blocked by:** None (can start immediately).
+**Blocked by:** None (historical dependency only; this ticket is deferred).
 
-**Status:** ready-for-agent
+**Status:** future-discussion
+
+Removed from the active implementation queue by the user on 2026-11-15.
+The unchecked items below are retained as discussion notes, not scheduled or approved implementation work.
+Reconsider scope and acceptance criteria before scheduling this work again.
 
 - [ ] Use primary Release 19 physical-layer references with exact versions/clauses; assess relevant Release 20 verification additions explicitly rather than silently changing the baseline.
 - [ ] Resolve ideal receiver/equalizer assumptions, supported MCS table and bounded MCS/allocation set, overhead/transport-block sizing/segmentation, curve coverage, interpolation/out-of-range behavior, and goodput time basis.
@@ -13,7 +17,7 @@
 - [ ] Record agreement on the previously deferred choices; downstream runtime tickets must not invent missing defaults.
 - [ ] Review the reference artifact against the agreed one-layer, full-buffer, no-HARQ scope and run the applicable documentation/reference checks.
 
-Required scientific decision/reference gate, not a horizontal runtime layer. It can begin independently of runtime work.
+Potential future scientific decision/reference gate. It is not scheduled for research or implementation.
 
 - [ ] **Reference validation:** independently reproduce the selected published accounting/curve example, record measured agreement and uncertainty, and verify the exact supported assumptions. This is a research/decision gate; runtime unit/integration acceptance is explicitly assigned to tickets 14–16 rather than replaced by placeholder tests.
 

@@ -1,11 +1,14 @@
 //! Loopback service, discovery and HTTP client boundary; independent of the numerical engine.
 
+mod archive;
 mod discovery;
 mod evaluation;
 mod executor;
 mod jobs;
 mod project;
 mod record;
+mod record_schema;
+mod run_record;
 mod service;
 mod workload;
 
@@ -16,6 +19,7 @@ pub use discovery::{
 pub use evaluation::{EvaluationOutcome, EvaluationProgress, JobEvaluation, NumericalEvaluation};
 pub use project::{Directory, ProjectDirectory};
 pub use record::{LocalRecord, Publish};
+pub use run_record::{RunRecord, RunRecordError, RunValidity};
 pub use service::{HttpService, Service};
 pub use workload::EvaluationFailure;
 

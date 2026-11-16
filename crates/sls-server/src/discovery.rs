@@ -297,7 +297,7 @@ impl RuntimeStorage for RuntimeDirectory<'_> {
                 .is_some_and(|suffix| Uuid::parse_str(suffix).is_ok())
                 && metadata.is_dir()
             {
-                std::fs::remove_dir_all(entry.path())?;
+                BootDirectory::new(&entry.path()).reclaim()?;
             }
         }
         Ok(())
@@ -322,6 +322,42 @@ impl RuntimeStorage for RuntimeDirectory<'_> {
             .read(true)
             .write(true)
             .open(self.path.join(name))?)
+    }
+}
+
+pub(crate) trait BootCleanup {
+    fn reclaim(&self) -> Result<(), Failure>;
+}
+pub(crate) struct BootDirectory<'a> {
+    path: &'a Path,
+}
+impl<'a> BootDirectory<'a> {
+    pub(crate) fn new(path: &'a Path) -> Self {
+        Self { path }
+    }
+}
+impl BootCleanup for BootDirectory<'_> {
+    fn reclaim(&self) -> Result<(), Failure> {
+        for entry in std::fs::read_dir(self.path)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            let owned = name == "admission.sequence"
+                || Uuid::parse_str(name).is_ok()
+                || name
+                    .strip_suffix(".pending")
+                    .is_some_and(|stem| Uuid::parse_str(stem).is_ok());
+            if owned && entry.file_type()?.is_file() {
+                std::fs::remove_file(entry.path())?;
+            }
+        }
+        match std::fs::remove_dir(self.path) {
+            Ok(()) => Ok(()),
+            Err(cause) if cause.kind() == std::io::ErrorKind::DirectoryNotEmpty => Ok(()),
+            Err(cause) => Err(cause.into()),
+        }
     }
 }
 

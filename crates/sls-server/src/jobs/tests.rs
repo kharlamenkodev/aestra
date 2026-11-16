@@ -19,24 +19,30 @@ impl StateTrial {
         Self { moment, field }
     }
     fn observation(&self) -> Result<Value, Failure> {
-        let directory = tempfile::tempdir()?;
-        let records = Jobs::new(directory.path());
-        let job = records.submit("unit-project", uuid::Uuid::new_v4(), json!({"configuration":{"kind":"antenna.element.evaluate","schema_version":1,"model":{"id":"3gpp-element"},"direction":{"zenith_deg":if matches!(self.moment, Moment::Failed) { -1.0 } else { 90.0 },"azimuth_deg":32.5}}})).map_err(|cause| cause.to_string())?;
+        let directory = match std::env::var_os("SLS_TEST_RUNTIME_ROOT") {
+            Some(root) => tempfile::tempdir_in(root)?,
+            None => tempfile::tempdir()?,
+        };
+        let schema = serde_json::from_str(include_str!(
+            "../../../../docs/api/persisted-observations-v1.json"
+        ))?;
+        let records = Jobs::new(directory.path(), &schema);
+        let job = records.submit("0b017800-88d7-4bbc-9952-ea33877f80c2", uuid::Uuid::new_v4(), json!({"configuration":{"kind":"antenna.element.evaluate","schema_version":1,"model":{"id":"3gpp-element"},"direction":{"zenith_deg":if matches!(self.moment, Moment::Failed) { -1.0 } else { 90.0 },"azimuth_deg":32.5}}}), &crate::archive::Projects::new(directory.path())).map_err(|cause| cause.to_string())?;
         let id = job["id"].as_str().ok_or("admitted ID missing")?;
-        let lifecycle = JobState::new(directory.path());
+        let lifecycle = JobState::new(directory.path(), &schema);
         if !matches!(self.moment, Moment::Queued) {
             let running = lifecycle.start(id)?.ok_or("start rejected")?;
             if matches!(self.moment, Moment::Running) {
-                lifecycle.cancel("unit-project", id)?;
+                lifecycle.cancel("0b017800-88d7-4bbc-9952-ea33877f80c2", id)?;
             }
             let outcome = NumericalEvaluation::new(env!("CARGO_PKG_VERSION"))
                 .evaluate(&running, &Progress::new(&lifecycle, id));
             if matches!(self.moment, Moment::BeforeCommit) {
-                lifecycle.cancel("unit-project", id)?;
+                lifecycle.cancel("0b017800-88d7-4bbc-9952-ea33877f80c2", id)?;
             }
             lifecycle.finish(id, outcome)?;
         }
-        let (status, terminal) = lifecycle.cancel("unit-project", id)?;
+        let (status, terminal) = lifecycle.cancel("0b017800-88d7-4bbc-9952-ea33877f80c2", id)?;
         if self.field == "status" {
             return Ok(json!(status));
         }

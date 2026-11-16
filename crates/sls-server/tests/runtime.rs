@@ -581,3 +581,14 @@ fn documents_the_reachable_worker_panic_error_in_the_served_contract() {
         })
         .expect("evaluate a caught panic and read the actual served schema");
 }
+
+#[test]
+fn allocates_fifo_order_only_after_configuration_validation_succeeds() {
+    assert_eq!(
+        Ordering::new(Scalar::new(90.0).configuration(), "admitted_sequence")
+            .observation()
+            .expect("reject an invalid request before admitting real work"),
+        json!(1),
+        "a rejected request must never consume an accepted job's admission slot"
+    );
+}

@@ -1,5 +1,8 @@
+use crate::archive::AdmissionOrder;
+use crate::record_schema::ObservationSchemas;
+use crate::run_record::StoredRun;
 use crate::workload::{Configuration, Evaluation, Workload};
-use crate::{Failure, LocalRecord, Publish};
+use crate::{Failure, LocalRecord, Publish, RunValidity};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -12,30 +15,44 @@ struct Submission {
     configuration: Configuration,
 }
 pub(crate) trait JobRecords {
-    fn submit(&self, project: &str, boot: Uuid, body: Value) -> Result<Value, AdmissionError>;
+    fn submit(
+        &self,
+        project: &str,
+        boot: Uuid,
+        body: Value,
+        order: &dyn AdmissionOrder,
+    ) -> Result<Value, AdmissionError>;
     fn all(&self, project: &str) -> Result<Vec<Value>, Failure>;
-    fn job(&self, project: &str, id: &str) -> Result<Value, Failure>;
+    fn job(&self, project: &str, id: &str) -> Result<Value, JobReadError>;
 }
 pub(crate) struct Jobs<'a> {
     directory: &'a Path,
+    schema: &'a ObservationSchemas,
 }
 impl<'a> Jobs<'a> {
-    pub(crate) fn new(directory: &'a Path) -> Self {
-        Self { directory }
+    pub(crate) fn new(directory: &'a Path, schema: &'a ObservationSchemas) -> Self {
+        Self { directory, schema }
     }
 }
 impl JobRecords for Jobs<'_> {
-    fn submit(&self, project: &str, boot: Uuid, body: Value) -> Result<Value, AdmissionError> {
+    fn submit(
+        &self,
+        project: &str,
+        boot: Uuid,
+        body: Value,
+        order: &dyn AdmissionOrder,
+    ) -> Result<Value, AdmissionError> {
         let input: Submission =
             serde_json::from_value(body).map_err(AdmissionError::Configuration)?;
         let workload = Workload::new(input.configuration);
         let resolved = workload.resolved()?;
+        let sequence = order.sequence().map_err(AdmissionError::Storage)?;
         let now = OffsetDateTime::now_utc()
             .format(&Rfc3339)
             .map_err(|error| AdmissionError::Storage(error.into()))?;
         let id = Uuid::new_v4();
         let job = json!({"id":id,"project_id":project,"submitted_server_id":boot,
-            "state":"queued","cancellation_requested":false,"admission_sequence":self.sequence()?,"progress":{"completed_points":0,"total_points":resolved["grid"]["resolved_directions_deg"].as_array().or_else(|| resolved["grid"]["resolved_distances_m"].as_array()).map_or(1, Vec::len)},
+            "record_version":1,"state":"queued","cancellation_requested":false,"admission_sequence":sequence,"progress":{"completed_points":0,"total_points":resolved["grid"]["resolved_directions_deg"].as_array().or_else(|| resolved["grid"]["resolved_distances_m"].as_array()).map_or(1, Vec::len)},
             "created_at":now,"configuration":resolved,
             "provenance":workload.provenance()});
         std::fs::create_dir_all(self.directory)
@@ -58,28 +75,80 @@ impl JobRecords for Jobs<'_> {
         let mut jobs = Vec::new();
         for entry in entries {
             let entry = entry?;
-            if entry.path().extension().is_some() {
-                continue;
+            if let Some(extension) = entry.path().extension() {
+                if ["pending", "lock", "progress"]
+                    .iter()
+                    .any(|known| extension == *known)
+                {
+                    Uuid::parse_str(
+                        entry
+                            .path()
+                            .file_stem()
+                            .and_then(|stem| stem.to_str())
+                            .ok_or("invalid job artifact name")?,
+                    )?;
+                    continue;
+                }
+                return Err("unknown file in project job store".into());
             }
             let name = entry.file_name();
             let id = name.to_str().ok_or("job file name must be UTF-8")?;
-            let job = JobSnapshot::new(self.directory, id).observation()?;
-            if job["project_id"] == project {
-                let created = job["admission_sequence"]
-                    .as_u64()
-                    .ok_or("job admission sequence missing")?;
-                jobs.push((created, job));
+            let job = JobSnapshot::new(self.directory, id, self.schema).observation()?;
+            if job["project_id"] != project {
+                return Err("project store contains a foreign job record".into());
             }
+            let sequence = job["admission_sequence"]
+                .as_u64()
+                .ok_or("job admission sequence missing")?;
+            jobs.push((sequence, job));
         }
-        jobs.sort_by_key(|(created, _)| *created);
-        Ok(jobs.into_iter().map(|(_, job)| job).collect())
+        let mut boots = std::collections::BTreeMap::new();
+        for (_, job) in &jobs {
+            let boot = job["submitted_server_id"]
+                .as_str()
+                .ok_or("boot ID missing")?;
+            let created = OffsetDateTime::parse(
+                job["created_at"]
+                    .as_str()
+                    .ok_or("creation timestamp missing")?,
+                &Rfc3339,
+            )?;
+            boots
+                .entry(boot.to_owned())
+                .and_modify(|first: &mut OffsetDateTime| {
+                    if created < *first {
+                        *first = created;
+                    }
+                })
+                .or_insert(created);
+        }
+        let mut ordered = Vec::new();
+        for (sequence, job) in jobs {
+            let boot = job["submitted_server_id"]
+                .as_str()
+                .ok_or("boot ID missing")?;
+            let first = boots.get(boot).ok_or("boot ordering missing")?;
+            let id = job["id"].as_str().ok_or("job ID missing")?;
+            ordered.push(((*first, boot.to_owned(), sequence, id.to_owned()), job));
+        }
+        ordered.sort_by(|(left, _), (right, _)| left.cmp(right));
+        Ok(ordered.into_iter().map(|(_, job)| job).collect())
     }
 
-    fn job(&self, project: &str, id: &str) -> Result<Value, Failure> {
-        let id = Uuid::parse_str(id)?;
-        let job = JobSnapshot::new(self.directory, &id.to_string()).observation()?;
+    fn job(&self, project: &str, id: &str) -> Result<Value, JobReadError> {
+        let id = Uuid::parse_str(id).map_err(|_| JobReadError::Missing)?;
+        match std::fs::metadata(self.directory.join(id.to_string())) {
+            Err(cause) if cause.kind() == std::io::ErrorKind::NotFound => {
+                return Err(JobReadError::Missing);
+            }
+            Err(cause) => return Err(JobReadError::Invalid(cause.into())),
+            Ok(_) => {}
+        }
+        let job = JobSnapshot::new(self.directory, &id.to_string(), self.schema)
+            .observation()
+            .map_err(JobReadError::Invalid)?;
         if job["project_id"] != project {
-            return Err("job belongs to a different project".into());
+            return Err(JobReadError::Missing);
         }
         Ok(job)
     }
@@ -116,8 +185,8 @@ impl JobActivity for ActiveJobs<'_> {
         for entry in entries {
             let path = entry?.path();
             if path.extension().is_none() {
-                let job: Value = serde_json::from_slice(&std::fs::read(path)?)?;
-                if job["state"] == "queued" || job["state"] == "running" {
+                let job: ActivityRecord = serde_json::from_slice(&std::fs::read(path)?)?;
+                if job.state == "queued" || job.state == "running" {
                     return Ok(true);
                 }
             }
@@ -125,30 +194,13 @@ impl JobActivity for ActiveJobs<'_> {
         Ok(false)
     }
 }
-impl Jobs<'_> {
-    fn sequence(&self) -> Result<u64, AdmissionError> {
-        std::fs::create_dir_all(self.directory)
-            .map_err(|cause| AdmissionError::Storage(cause.into()))?;
-        let mut sequence = 1_u64;
-        for entry in std::fs::read_dir(self.directory)
-            .map_err(|cause| AdmissionError::Storage(cause.into()))?
-        {
-            let entry = entry.map_err(|cause| AdmissionError::Storage(cause.into()))?;
-            if entry.path().extension().is_none() {
-                sequence = sequence
-                    .checked_add(1)
-                    .ok_or(AdmissionError::Unsupported("admission sequence exhausted"))?;
-            }
-        }
-        Ok(sequence)
-    }
-}
 pub(crate) struct JobState<'a> {
     directory: &'a Path,
+    schema: &'a ObservationSchemas,
 }
 impl<'a> JobState<'a> {
-    pub(crate) fn new(directory: &'a Path) -> Self {
-        Self { directory }
+    pub(crate) fn new(directory: &'a Path, schema: &'a ObservationSchemas) -> Self {
+        Self { directory, schema }
     }
     fn lock(&self, id: &str) -> Result<std::fs::File, Failure> {
         let path = self
@@ -164,7 +216,7 @@ impl<'a> JobState<'a> {
         Ok(lock)
     }
     fn read(&self, id: &str) -> Result<Value, Failure> {
-        JobSnapshot::new(self.directory, id).read()
+        JobSnapshot::new(self.directory, id, self.schema).read()
     }
     fn publish(&self, id: &str, job: &Value) -> Result<(), Failure> {
         LocalRecord::new(
@@ -191,8 +243,8 @@ impl JobLifecycle for JobState<'_> {
         let record: CheckpointRecord = serde_json::from_slice(&std::fs::read(
             self.directory.join(Uuid::parse_str(id)?.to_string()),
         )?)?;
-        let previous =
-            JobSnapshot::new(self.directory, id).completed(record.progress.completed_points)?;
+        let previous = JobSnapshot::new(self.directory, id, self.schema)
+            .completed(record.progress.completed_points)?;
         if completed < previous || completed > record.progress.total_points {
             return Err("invalid evaluator progress".into());
         }
@@ -334,6 +386,10 @@ impl std::fmt::Display for AdmissionError {
 }
 
 #[derive(Deserialize)]
+struct ActivityRecord {
+    state: String,
+}
+#[derive(Deserialize)]
 struct CheckpointRecord {
     cancellation_requested: bool,
     progress: PointCount,
@@ -349,10 +405,15 @@ trait Snapshot {
 struct JobSnapshot<'a> {
     directory: &'a Path,
     id: &'a str,
+    schema: &'a ObservationSchemas,
 }
 impl<'a> JobSnapshot<'a> {
-    fn new(directory: &'a Path, id: &'a str) -> Self {
-        Self { directory, id }
+    fn new(directory: &'a Path, id: &'a str, schema: &'a ObservationSchemas) -> Self {
+        Self {
+            directory,
+            id,
+            schema,
+        }
     }
     fn completed(&self, fallback: u64) -> Result<u64, Failure> {
         let bytes = match std::fs::read(
@@ -370,9 +431,14 @@ impl<'a> JobSnapshot<'a> {
         ))
     }
     fn read(&self) -> Result<Value, Failure> {
-        let mut job: Value = serde_json::from_slice(&std::fs::read(
-            self.directory.join(Uuid::parse_str(self.id)?.to_string()),
-        )?)?;
+        let mut job = StoredRun::new(
+            &std::fs::read(self.directory.join(Uuid::parse_str(self.id)?.to_string()))?,
+            self.schema,
+        )
+        .validated()?;
+        if job["id"] != self.id {
+            return Err("job record ID differs from filename".into());
+        }
         if job["state"] == "running" {
             job["progress"]["completed_points"] = json!(
                 self.completed(
@@ -382,15 +448,79 @@ impl<'a> JobSnapshot<'a> {
                 )?
             );
         }
+        if job["progress"]["completed_points"].as_u64() > job["progress"]["total_points"].as_u64() {
+            return Err("persisted progress exceeds total".into());
+        }
         Ok(job)
     }
 }
 impl Snapshot for JobSnapshot<'_> {
     fn observation(&self) -> Result<Value, Failure> {
-        let _lock = JobState::new(self.directory).lock(self.id)?;
+        let _lock = JobState::new(self.directory, self.schema).lock(self.id)?;
         self.read()
     }
 }
 
 #[cfg(test)]
 mod tests;
+
+/// Recovery of a project while its exclusive store lease is held.
+pub(crate) trait JobRecovery {
+    fn recover(&self, project: &str, boot: Uuid) -> Result<(), Failure>;
+}
+impl JobRecovery for Jobs<'_> {
+    fn recover(&self, project: &str, boot: Uuid) -> Result<(), Failure> {
+        let jobs = self.all(project)?;
+        for job in jobs {
+            if job["submitted_server_id"] == boot.to_string() {
+                return Err("unregistered project contains a job from this boot".into());
+            }
+            if job["state"] == "queued" || job["state"] == "running" {
+                let id = job["id"].as_str().ok_or("job ID missing")?;
+                let state = JobState::new(self.directory, self.schema);
+                let _lock = state.lock(id)?;
+                let mut interrupted = state.read(id)?;
+                let now = OffsetDateTime::now_utc().format(&Rfc3339)?;
+                interrupted["state"] = json!("failed");
+                interrupted["error"] = json!({"code":"server_interrupted","message":"The submitting server stopped before terminal publication; computation was not resumed"});
+                interrupted["finished_at"] = json!(now);
+                interrupted["recovered_at"] = json!(now);
+                state.publish(id, &interrupted)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for AdmissionError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Configuration(cause) => Some(cause),
+            Self::Grid(cause) => Some(cause),
+            Self::Storage(cause) => Some(cause.as_ref()),
+            Self::Unsupported(_) => None,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) enum JobReadError {
+    Missing,
+    Invalid(Failure),
+}
+impl std::fmt::Display for JobReadError {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Missing => output.write_str("job not found in selected project"),
+            Self::Invalid(cause) => write!(output, "invalid persisted run: {cause}"),
+        }
+    }
+}
+impl std::error::Error for JobReadError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Missing => None,
+            Self::Invalid(cause) => Some(cause.as_ref()),
+        }
+    }
+}

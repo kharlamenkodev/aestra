@@ -195,3 +195,6 @@ mod space;
 
 #[path = "support/session.rs"]
 mod session;
+
+#[path = "e2e/persistence.rs"]
+mod persistence;

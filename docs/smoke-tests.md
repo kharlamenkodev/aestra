@@ -123,3 +123,12 @@ checks the actual cancelled terminal state plus monitor rendering. No fake workl
 sleep or production delay is used. The service worker, monitor child, output reader
 and temporary directories are owned and joined/reaped on exit. The 2-second gate
 and all existing compiled numerical smoke paths remain unchanged.
+
+Ticket11 adds one coherent real executable restart smoke. Owned foreground service
+children and actual monitor clients complete a 2 dBi scalar observation, close the
+client, explicitly shut down/reap the idle service, remove TOML, start a fresh boot
+and inspect the stored result through HTTP and the actual reopened TUI. Readiness,
+frames and process exit are bounded; output readers are drained/joined and children
+are killed/reaped on unwind. The project is a normal owned temporary filesystem
+folder, outside the pipeline's optional runtime/profile staging roots. Detailed
+crash, recovery, corruption and isolation checks remain deep process tests.

@@ -197,8 +197,8 @@ impl ControlledBoot {
         } else {
             tempfile::tempdir()?
         };
-        let first = tempfile::tempdir()?;
-        let second = tempfile::tempdir()?;
+        let first = tempfile::tempdir_in(runtime.path())?;
+        let second = tempfile::tempdir_in(runtime.path())?;
         let path = runtime.path().to_owned();
         let (ready, readiness) = mpsc::channel();
         let (sender, visits) = mpsc::channel();
@@ -268,25 +268,37 @@ impl Drop for ServiceLease {
             && let Ok(record) = serde_json::from_slice::<ServiceRecord>(&bytes)
         {
             let client = HttpClient::new(record.port);
-            let jobs = self
+            let registrations = self
                 .runtime
                 .path()
-                .join(format!("projects-{}/jobs", record.server_id));
-            if let Ok(entries) = std::fs::read_dir(jobs) {
-                for entry in entries.flatten() {
-                    if entry.path().extension().is_some() {
+                .join(format!("projects-{}", record.server_id));
+            if let Ok(projects) = std::fs::read_dir(registrations) {
+                for project in projects.flatten() {
+                    if project.path().extension().is_some() {
                         continue;
                     }
-                    if let Ok(bytes) = std::fs::read(entry.path())
-                        && let Ok(job) = serde_json::from_slice::<Value>(&bytes)
-                        && let (Some(project), Some(id)) =
-                            (job["project_id"].as_str(), job["id"].as_str())
+                    if let Ok(bytes) = std::fs::read(project.path())
+                        && let Ok(metadata) = serde_json::from_slice::<Value>(&bytes)
+                        && let Some(root) = metadata["root"].as_str()
+                        && let Ok(entries) =
+                            std::fs::read_dir(std::path::Path::new(root).join(".sls/jobs"))
                     {
-                        let _ = client.exchange(
-                            "POST",
-                            &format!("/v1/projects/{project}/jobs/{id}/cancel"),
-                            Some(&json!({})),
-                        );
+                        for entry in entries.flatten() {
+                            if entry.path().extension().is_some() {
+                                continue;
+                            }
+                            if let Ok(bytes) = std::fs::read(entry.path())
+                                && let Ok(job) = serde_json::from_slice::<Value>(&bytes)
+                                && let (Some(project), Some(id)) =
+                                    (job["project_id"].as_str(), job["id"].as_str())
+                            {
+                                let _ = client.exchange(
+                                    "POST",
+                                    &format!("/v1/projects/{project}/jobs/{id}/cancel"),
+                                    Some(&json!({})),
+                                );
+                            }
+                        }
                     }
                 }
             }
@@ -637,6 +649,16 @@ impl Ordering {
 impl Observation for Ordering {
     fn observation(&self) -> Result<Value, Failure> {
         let server = ControlledBoot::new(self.configuration.clone()).launch()?;
+        if self.pointer == "admitted_sequence" {
+            let (status, problem) = server.client.exchange(
+                "POST",
+                &server.paths[0],
+                Some(&json!({"configuration":{"kind":"unimplemented","schema_version":1}})),
+            )?;
+            if status != 422 {
+                return Err(format!("rejected admission {status}: {problem}").into());
+            }
+        }
         let first = if self.pointer == "disconnect" {
             let record: ServiceRecord = serde_json::from_slice(&std::fs::read(
                 server.lease.runtime.path().join("server.json"),
@@ -653,6 +675,9 @@ impl Observation for Ordering {
         } else {
             server.submit(0)?
         };
+        if self.pointer == "admitted_sequence" {
+            return Ok(first["admission_sequence"].clone());
+        }
         let start = server.visit()?;
         let second = server.submit(1)?;
         let third = server.submit(0)?;
@@ -663,7 +688,7 @@ impl Observation for Ordering {
             return Ok(server.exchange(0, &first, "GET", "")?.1["state"].clone());
         }
         if self.pointer == "project_responsive" {
-            let root = tempfile::tempdir()?;
+            let root = tempfile::tempdir_in(server.lease.runtime.path())?;
             return Ok(json!(
                 server
                     .client
