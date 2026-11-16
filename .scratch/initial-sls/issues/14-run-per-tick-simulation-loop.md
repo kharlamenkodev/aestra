@@ -2,7 +2,7 @@
 
 **Blocked by:** [13: Introduce the scenario file format and validation](13-introduce-scenario-file-format.md).
 
-**Status:** ready-for-agent
+**Status:** completed
 
 > Read first: the ticket 13 brief, `crates/sls-server/src/workload/array/budget.rs`,
 > `workload/array/budget/distance.rs`, `workload/array/sweep.rs`, `run_record.rs`,
