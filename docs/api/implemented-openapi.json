@@ -3,7 +3,7 @@
   "info": {
     "title": "SLS implemented local server API",
     "version": "0.1.0",
-    "description": "Implemented scalar element, oriented endpoint, bounded array response, angular sweep, deterministic UMa attenuation, aggregate link budget and bounded LOS distance sweep slices (tickets 01–09; ticket09 pending independent review). Boot-local atomic jobs with a global FIFO worker and cooperative cancellation; no restart persistence or export. Mutations require application/json and Content-Length <=65536. Responses include X-Request-Id and Cache-Control: no-store. Unknown routes and methods return 404 route_not_found."
+    "description": "Implemented seven accepted antenna/LOS workloads, global FIFO and cancellation, and project-local schema-1 run persistence (ticket11 pending independent review). Reopening a project after restart fails unfinished prior-boot jobs with server_interrupted without resuming computation. Complete terminal snapshots/results remain immutable. Export remains unavailable. Mutations require application/json and Content-Length <=65536; responses include X-Request-Id and Cache-Control: no-store."
   },
   "servers": [
     {
@@ -108,7 +108,7 @@
             "$ref": "#/components/responses/Problem"
           }
         },
-        "description": "job_submission is true; cancellation is true; durable_jobs and exports are false. Supported workloads: antenna.element.evaluate, antenna.endpoints.evaluate, antenna.array.evaluate and antenna.array.sweep with their pinned revisions. Also supports propagation.uma-los.evaluate with model 3gpp-uma-los and revision tr38901-19.1.0-uma-los-v1. Also supports link.uma-los.evaluate, model uma-los-link-budget, revision uma-los-budget-v1. Also supports link.uma-los.sweep, model uma-los-link-budget, revision uma-los-distance-v1."
+        "description": "job_submission is true; cancellation is true; durable_jobs is true; exports is false. Supported workloads: antenna.element.evaluate, antenna.endpoints.evaluate, antenna.array.evaluate and antenna.array.sweep with their pinned revisions. Also supports propagation.uma-los.evaluate with model 3gpp-uma-los and revision tr38901-19.1.0-uma-los-v1. Also supports link.uma-los.evaluate, model uma-los-link-budget, revision uma-los-budget-v1. Also supports link.uma-los.sweep, model uma-los-link-budget, revision uma-los-distance-v1."
       }
     },
     "/v1/openapi.json": {
@@ -332,7 +332,7 @@
             "$ref": "#/components/parameters/State"
           }
         ],
-        "description": "Creation-ordered boot-local jobs. Limit 1..1000 (default 100), repeated state filters, cursor equal to the previous page next_cursor. Invalid/unissued cursor returns 400 invalid_cursor. Empty projects have no fabricated jobs."
+        "description": "Project-local historical jobs. Within a boot, ascending admission sequence. Boots are grouped by earliest retained creation timestamp, then boot UUID; IDs break any remaining ties. Limit 1..1000 (default 100), repeated state filters, cursor equal to previous next_cursor. Historical jobs never reenter the worker queue."
       },
       "post": {
         "operationId": "submitJob",
@@ -498,7 +498,7 @@
             "$ref": "#/components/responses/Problem"
           }
         },
-        "description": "Accept {}. Return 409 server_busy while any job is queued or running; otherwise enter draining, return 202 and close the listener. Admission and idle shutdown are serialized. No restart durability is promised.",
+        "description": "Accept {}. Return 409 server_busy while any opened project has queued/running work. Otherwise return 202, close admission, join the worker and release boot registrations/project leases. Project-local records and results remain stored; no automatic computation resumption.",
         "requestBody": {
           "required": true,
           "content": {
@@ -514,7 +514,7 @@
     "/v1/projects/{project_id}/jobs/{job_id}": {
       "get": {
         "operationId": "getJob",
-        "summary": "Read a boot-local job",
+        "summary": "Read a versioned persisted job",
         "parameters": [
           {
             "$ref": "#/components/parameters/ProjectId"
@@ -539,6 +539,16 @@
           },
           "default": {
             "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "description": "invalid_run_record: malformed, incompatible or incomplete persisted data; original cause retained",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       }
@@ -574,6 +584,16 @@
           },
           "409": {
             "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "description": "invalid_run_record: malformed, incompatible or incomplete persisted data; original cause retained",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         },
         "description": "Return the entire successful observation with configuration and provenance. Sweep rows are complete and ordered, without row pagination; job-list pagination does not limit result rows. Failed or unfinished jobs return 409 result_not_available."
@@ -1182,6 +1202,31 @@
             "items": {
               "$ref": "#/components/schemas/FieldError"
             }
+          },
+          "cause": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message"
+            ]
+          },
+          "causes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "message"
+              ]
+            }
           }
         },
         "required": [
@@ -1414,12 +1459,17 @@
             "type": "string",
             "format": "date-time",
             "description": "UTC RFC 3339 timestamp, emitted with Z."
+          },
+          "record_version": {
+            "type": "integer",
+            "const": 1
           }
         },
         "required": [
           "id",
           "root",
-          "created_at"
+          "created_at",
+          "record_version"
         ],
         "additionalProperties": true
       },
@@ -1595,7 +1645,8 @@
               "unrepresentable_link_budget",
               "invalid_distance_grid",
               "invalid_distance_point",
-              "worker_panicked"
+              "worker_panicked",
+              "server_interrupted"
             ]
           },
           "message": {
@@ -1695,6 +1746,14 @@
           },
           "error": {
             "$ref": "#/components/schemas/JobError"
+          },
+          "record_version": {
+            "type": "integer",
+            "const": 1
+          },
+          "recovered_at": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "required": [
@@ -1707,10 +1766,11 @@
           "admission_sequence",
           "cancellation_requested",
           "configuration",
-          "provenance"
+          "provenance",
+          "record_version"
         ],
         "additionalProperties": true,
-        "description": "Admission returns queued, progress 0/N. One global FIFO worker executes asynchronously. Progress counts successful points. A recorded cancellation wins over uncommitted completion. Terminal states are stable. Only succeeded exposes the complete result; failed/cancelled retain progress without partial tables. Snapshots are immutable and boot-local.",
+        "description": "Schema-1 project-local immutable inputs/provenance and terminal results. Only newly admitted jobs enter one global FIFO worker. Progress counts successful points. Cancellation wins an uncommitted worker completion within its boot. Opening a project in a new boot marks prior queued/running jobs failed/server_interrupted, preserving progress and cancellation_requested, recording recovered_at and finished_at without a result or resumption. Existing terminal records never change. Unknown/incompatible/corrupt records fail visibly.",
         "allOf": [
           {
             "if": {
@@ -2217,7 +2277,7 @@
           "vertical_spacing_wavelengths"
         ],
         "additionalProperties": false,
-        "description": "Execution supports rows/columns 1–8 and spacing ratios [0.1,1]. Defaults: gNodeB 4x4, UE 1x1, both 0.5 wavelengths. Finite range errors are admitted and fail execution."
+        "description": "Execution supports rows/columns 1\u20138 and spacing ratios [0.1,1]. Defaults: gNodeB 4x4, UE 1x1, both 0.5 wavelengths. Finite range errors are admitted and fail execution."
       },
       "ArraySteering": {
         "oneOf": [
@@ -2564,7 +2624,7 @@
           "coefficient"
         ],
         "additionalProperties": false,
-        "description": "Phase matrix [UE element][gNodeB element] in principal radians [-pi,pi), row-major centered y–z panels, columns fastest. Positive time, negative distance phase. Coefficient includes element amplitudes, normalized array factors and center phase; no attenuation, conducted-power value, noise or SNR. c=299792458 m/s."
+        "description": "Phase matrix [UE element][gNodeB element] in principal radians [-pi,pi), row-major centered y\u2013z panels, columns fastest. Positive time, negative distance phase. Coefficient includes element amplitudes, normalized array factors and center phase; no attenuation, conducted-power value, noise or SNR. c=299792458 m/s."
       },
       "SweepEndpoint": {
         "type": "object",

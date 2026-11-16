@@ -34,7 +34,7 @@ impl Observation for ApiCase<'_> {
             .join("projects-c3a7c8a5-fbd6-40db-b3ec-08498b2686dc");
         if self.scenario == "artifacts" {
             std::fs::create_dir(&old)?;
-            std::fs::write(old.join("unfinished"), "partial")?;
+            std::fs::write(old.join("5f5512a4-d7c9-49bb-924f-ae15b0daf989"), "partial")?;
             std::fs::write(runtime.path().join("server.pending"), "partial")?;
             std::fs::create_dir(runtime.path().join("projects-unowned"))?;
         }
@@ -179,7 +179,10 @@ impl Observation for ApiCase<'_> {
         std::fs::create_dir(&root)?;
         if self.scenario == "pending" {
             let store = runtime_path.join(format!("projects-{}", record.server_id));
-            std::fs::write(store.join("abandoned.pending"), "{")?;
+            std::fs::write(
+                store.join("a9466f94-2bab-472f-baba-324e13fb5822.pending"),
+                "{",
+            )?;
         }
         let (_, project) = client.exchange("POST", "/v1/projects", Some(&json!({"root":root})))?;
         let path = format!(
@@ -187,15 +190,16 @@ impl Observation for ApiCase<'_> {
             project["id"].as_str().ok_or("project id missing")?
         );
         if matches!(self.scenario, "element-storage" | "element-list-storage") {
-            std::fs::write(
-                runtime_path.join(format!("projects-{}/jobs", record.server_id)),
-                "blocks job storage",
-            )?;
+            std::fs::remove_dir(root.join(".sls/jobs"))?;
+            std::fs::write(root.join(".sls/jobs"), "blocks job storage")?;
         }
         if self.scenario == "element-pending" {
-            let jobs = runtime_path.join(format!("projects-{}/jobs", record.server_id));
-            std::fs::create_dir(&jobs)?;
-            std::fs::write(jobs.join("abandoned.pending"), "{")?;
+            let jobs = root.join(".sls/jobs");
+            std::fs::create_dir_all(&jobs)?;
+            std::fs::write(
+                jobs.join("a9466f94-2bab-472f-baba-324e13fb5822.pending"),
+                "{",
+            )?;
         }
         if self.scenario.starts_with("element-") {
             return ElementCase::new(&client, record.port, &format!("{path}/jobs"), self.scenario)
@@ -523,7 +527,7 @@ impl Observation for ElementCase<'_> {
             return Ok(job["configuration"]["element_parameters"].clone());
         }
         if self.scenario == "element-isolation" {
-            let other = tempfile::tempdir()?;
+            let other = RuntimeSpace::new("sls isolated HTTP project ").directory()?;
             let (_, project) = self.client.exchange(
                 "POST",
                 "/v1/projects",

@@ -1,13 +1,11 @@
 # SLS local server API v1
 
-Status: ticket09 is accepted and integrated at baseline
-`e9c656aaef86181c5d34e943cf999e72eea1c103`. Ticket10 queue/cancellation is
-implemented and independently Kimi-accepted in its separate worktree; parent integration
-verification remains pending. The
-[OpenAPI contract](openapi.yaml) and identical [runtime JSON artifact](implemented-openapi.json)
-describe this build. The [future proposal](future-server-api.md) and
-[future schemas](future-openapi.yaml) retain deferred designs and do not supersede
-implemented operations. Testing boundaries are confirmed by the ticket10 instruction.
+Status: ticket10 is accepted and integrated at baseline
+`e4c9b19ec395a88b14e8af99297fca65c5b58cea`; the parent reported a passing plain main gate before launch.
+Ticket11 project persistence is implemented in its separate worktree, pending independent review.
+The [OpenAPI contract](openapi.yaml) and identical [runtime JSON artifact](implemented-openapi.json)
+describe this build. The [future proposal](future-server-api.md) remains a separate design;
+only the recorded persistence/recovery subset is adopted. Testing boundaries are confirmed.
 
 ## Implemented operations
 
@@ -21,16 +19,14 @@ implemented operations. Testing boundaries are confirmed by the ticket10 instruc
 | GET    | `/v1/projects/{project_id}/jobs` | 200 admission-ordered job page with optional continuation cursor                   |
 | POST   | `/v1/server/shutdown`            | Requires `{}`; 202 `{server_id: UUID, state: "draining"}`, then listener closes    |
 
-Projects are registered independently of the server working directory. Canonical aliases share an ID;
-distinct roots get distinct UUIDs. Registration is serialized by the service and stored in private
-boot-local runtime files. Project metadata is written to an exclusively created pending file, then
-published by same-directory rename. Pending files are not visible to lookups and are released on
-failed publication; already-open readers retain the original complete record. This is atomic visibility,
-not a cross-restart durability claim. Identity lasts for one server boot; cross-restart identity and `.sls/` run
-persistence belong to ticket 11. This build writes no project configuration and creates no fake jobs.
-Project read/list through an unknown identity returns 404 `project_not_found`.
+Projects are selected independently of server working directory. Canonical aliases share an ID;
+distinct roots have separate project-local `.sls/project.json` UUIDs. Metadata carries
+`record_version: 1`, root and original creation time. Same-root identity survives client/service
+restart. Moving/copying an initialized store to a different canonical root fails with 422
+`invalid_project_root`; no migration/import policy is implied. Opening does not read/edit TOML.
+Unknown/unopened project IDs return 404 `project_not_found`.
 
-`job_submission` is true. Cancellation is true; durable jobs and exports remain false.
+`job_submission`, `cancellation` and `durable_jobs` are true; `exports` remains false.
 `GET /v1/server` advertises all seven implemented workload kinds, including
 `link.uma-los.sweep` with schema 1, and its `uma-los-link-budget` /
 `uma-los-distance-v1` model selection. Previously supported workloads and model
@@ -51,6 +47,50 @@ schema/workload/model/revision return 422 invalid_configuration before admission
 failure returns 500 job_storage_error. Missing jobs return 404 job_not_found; an unsuccessful
 job's result returns 409 result_not_available. Manifest/export remain 501 feature_not_available. Cancellation is described below.
 These are implemented routes; the separately linked future proposal is not adopted wholesale.
+
+### Persisted run schema and recovery
+
+The [chosen operational contract](../../.scratch/initial-sls/11-operational-contract.md)
+was recorded before changing durable execution. `.sls/jobs/<job UUID>` stores one
+schema-1 complete JSON record: original job/project/submitting-boot IDs, admission
+sequence, lifecycle metadata, complete resolved configuration and model/spec/reference
+provenance. Successful terminal metadata and the entire scientific result share one
+atomic file publication. There is no separate result reference that can become missing.
+Historical reads never read TOML, evaluate science, or fill omitted current defaults.
+The [pinned observation shapes](persisted-observations-v1.json) and public Rust
+`RunValidity` contract reject incompatible model/configuration/record versions,
+incomplete snapshots, malformed progress/causes/results and unknown job files.
+Known compatible historical engine versions remain readable. This validates structure
+and provenance, not cryptographic integrity or revalidation of scientific numbers.
+
+The service retains an exclusive OS lock on every opened project store until after
+its worker joins; clients of that boot share the lease. A competing live boot cannot
+initialize/recover/admit to the same store. Registration and admission remain serialized
+by the service. Reopening a project lazily recovers it before publishing its boot
+registration: prior-boot queued/running records become `failed` with
+`error.code: server_interrupted`, `recovered_at` and `finished_at`. Original progress,
+cancellation_requested, IDs/sequence, inputs and provenance remain unchanged. No result
+or automatic resumption is supplied. A recorded running cancel request that never
+reached terminal publication is therefore interrupted failure; the earlier worker
+cancel/completion linearization contract still governs actual worker commits. Committed
+succeeded/failed/cancelled records are immutable. Repeated recovery does not rewrite
+terminal records. A failed recovery publication fails opening with preserved causes;
+a later open retries remaining unfinished records. Historical jobs never enter the FIFO.
+
+File publication creates a unique owned pending file in the destination directory,
+writes/flushes and syncs it, renames it over the record, then syncs the parent directory.
+Pending files are ignored, retained after uncatchable interruption, and never read as
+jobs. A post-rename sync error can return failure after a complete record became visible;
+POST retry is not idempotent. Normal process-crash atomicity assumes local filesystem
+atomic same-directory rename, working OS locks and readable/writable sync support.
+No physical power-loss, media-corruption or arbitrary filesystem guarantee is claimed.
+Progress sidecars contain only counts; unsuccessful jobs never expose partial tables.
+
+Malformed stored reads return 500 `invalid_run_record` with a structured cause; missing
+or wrong-project job IDs remain 404. Damaged project metadata/records or recovery/lease
+failures return 422 `invalid_project_root` with a preserved `causes` chain. Unknown files
+are neither migrated nor deleted. Opened projects with unreadable job state can make
+shutdown fail with 500 `job_storage_error`; it never fabricates an idle/successful outcome.
 
 ### Queue, cancellation and owned execution
 
@@ -93,7 +133,7 @@ panics release the worker for subsequent FIFO jobs. A panic becomes failed with
 worker_panicked; the panic hook retains its diagnostic, without runtime downcasting.
 Storage/channel/runtime faults that prevent truthful publication fail the service
 boot with the original cause; the service does not continue serving an eternally
-running job. Boot-local records disappear with the boot; restart recovery is ticket11.
+running job. Project-local records survive the boot; recovery is specified below.
 
 The service owns and joins its worker before releasing boot storage on every exit
 path. Cleanup closes admission and requests cooperative stop. An injected evaluator
@@ -137,7 +177,7 @@ The result envelope retains the fully resolved configuration and provenance,
 including `coordinate_convention: right-handed-intrinsic-zyx-v1` and exact clauses.
 The monitor displays the global ray, both local directions and gains with units.
 
-Admission, execution failures, result retrieval and boot-local lifetime follow the
+Admission, execution failures, result retrieval and project-local lifetime follow the
 scalar lifecycle above. Invalid finite geometry is admitted then becomes a failed
 job with `invalid_element_input`, a named field/value/range and no result. Nonfinite
 JSON/TOML cannot become a successful gain: invalid JSON numbers fail decoding;
@@ -244,10 +284,9 @@ discovery. The parent waits at most five seconds, checks the published identity 
 kills/reaps its child on startup failure. Errors reach the executable as failures; service diagnostics
 are retained in `server.log`. Failed startup never opens a successful monitor. A normal explicit
 shutdown removes discovery; after a crash the next startup validates and replaces stale discovery.
-After acquiring the exclusive lifetime lock, startup reclaims old `projects-<UUID>` directories and
+After acquiring the exclusive lifetime lock, startup reclaims recognized files in old `projects-<UUID>` indexes and
 regular `server.pending` files in its private runtime namespace. Symlink roots and names outside that
-reserved namespace are left alone. Boot-local project files from an abruptly killed service are not
-durable run records.
+reserved namespace are left alone. Boot indexes contain only registrations and admission-order metadata. Cleanup removes only recognized regular index/pending files and empty boot directories; unknown files, nested directories and symlinks are preserved. Project `.sls/` stores are never recursively reclaimed.
 
 The pinned `tiny_http` 0.12.0 response implementation already treats broken pipe, aborted, refused and
 reset writes as peer closure. The adapter additionally classifies returned peer-close write failures
@@ -271,7 +310,7 @@ HTTP clients. A service failure is reported rather than shown as a successful re
 
 Closing a monitor leaves the service alive. `sls server shutdown` discovers an existing server without
 starting one, then calls the public shutdown route. A missing/stale service returns a nonzero failure.
-If any job is queued/running, shutdown returns 409 server_busy and leaves normal operation unchanged. A running cancellation request remains busy until terminal. Otherwise idle shutdown enters draining atomically with admission, returns 202, closes the listener, joins its worker and releases boot storage. Persistence and durable flush remain ticket11.
+If any job is queued/running, shutdown returns 409 server_busy and leaves normal operation unchanged. A running cancellation request remains busy until terminal. Otherwise idle shutdown enters draining atomically with admission, returns 202, closes the listener, joins its worker and releases boot storage. Project stores survive shutdown; publication synchronizes complete records as described below.
 
 Tests use independent private runtime/project directories, ephemeral ports, bounded readiness pipe/
 HTTP events, and owned monitor process groups, Linux service process handles or joined server threads. Cleanup
@@ -300,7 +339,7 @@ Finite invalid numerical inputs fail execution with `invalid_array_input`, inclu
 the field/value/range; no gain or phase is supplied. Shapes/models/unsupported
 polarization fail admission with 422 `invalid_configuration`. Carrier, geometry,
 far-field, spacing and dimension support bounds are documented in the array contract.
-The job lifecycle uses the shared asynchronous boot-local queue/cancellation contract above.
+The job lifecycle uses the shared asynchronous queue/cancellation contract above.
 
 Each endpoint result distinguishes `element` (local angles degrees, gain dBi),
 `array_factor` (real/imaginary amplitude), and `array_power_gain` (linear power).
@@ -451,7 +490,7 @@ or `unsupported_link_budget_input` with original numerical message and nested
 is `zero_array_response`; nonzero array power <=1e-22 is
 `unresolved_array_response`; unrepresentable positive powers are
 `unrepresentable_link_budget`. No floor, NaN, Infinity or partial budget is published.
-This scientific workload retains its accepted admission/execution definitions; the shared queue/cancellation lifecycle above applies. No restart durability, export or PHY behavior is implied.
+This scientific workload retains its accepted admission/execution definitions; the shared queue/cancellation lifecycle above applies. The shared persistence contract applies; export and PHY remain deferred.
 
 ### LOS distance sweep
 
@@ -492,4 +531,4 @@ inputs and detailed model provenance in the envelope apply to every row.
 The public HTTP result and CLI wait output contain the whole bounded table;
 detach prints its job ID. The monitor shows eight complete rows per page with
 n/p navigation, including the final page. Angular-sweep navigation is unchanged.
-Queue/cancellation uses the shared lifecycle above. Restart durability, export and PHY remain deferred.
+Queue/cancellation uses the shared lifecycle above. The shared persistence contract applies; export and PHY remain deferred.

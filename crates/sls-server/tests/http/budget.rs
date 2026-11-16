@@ -499,3 +499,49 @@ fn preserves_the_nested_original_radio_error_cause() {
 fn reports_unresolved_null_residuals_without_fabricating_json_power() {
     assert_eq!(Input::new("reference",Some(("/gnb",json!({"position_m":[0,0,25],"panel":{"rows":2,"columns":2,"horizontal_spacing_wavelengths":0.5,"vertical_spacing_wavelengths":0.5},"steering":{"mode":"global-direction","zenith_deg":90,"azimuth_deg":-90}})))).case().terminal().expect("observe unresolved null")["error"]["code"],json!("unresolved_array_response"),"analytic cancellation residuals must be identified as unresolved");
 }
+
+use super::stored::{Damage, DamagedObservation, PersistedObservation};
+#[test]
+fn rejects_changed_bandwidth_conventions_in_stored_budgets() {
+    assert_eq!(
+        DamagedObservation::new(
+            Input::new("reference", None).case(),
+            "/result/bandwidth_convention",
+            Damage::Replace(json!("other"))
+        )
+        .rejection()
+        .expect("validate stored budget convention"),
+        "persisted result violates constant",
+        "a historical budget must retain its accepted power and bandwidth interpretation"
+    );
+}
+
+#[test]
+fn rejects_zero_array_power_in_stored_budgets() {
+    assert_eq!(
+        DamagedObservation::new(
+            Input::new("reference", None).case(),
+            "/result/gnb/array_power_gain_linear",
+            Damage::Replace(json!(0))
+        )
+        .rejection()
+        .expect("validate stored budget array power"),
+        "persisted result number violates schema",
+        "zero array power must violate the published exclusive lower bound"
+    );
+}
+
+#[test]
+fn rejects_negative_array_power_in_stored_budgets() {
+    assert_eq!(
+        DamagedObservation::new(
+            Input::new("reference", None).case(),
+            "/result/ue/array_power_gain_linear",
+            Damage::Replace(json!(-1))
+        )
+        .rejection()
+        .expect("validate stored budget array power"),
+        "persisted result number violates schema",
+        "negative array power must violate the published exclusive lower bound"
+    );
+}

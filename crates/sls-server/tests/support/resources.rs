@@ -64,14 +64,27 @@ impl Drop for OwnedServer {
         if let Ok(bytes) = std::fs::read(self.directory.path().join("server.json"))
             && let Ok(record) = serde_json::from_slice::<ServiceRecord>(&bytes)
         {
-            let obstruction = self
+            let registrations = self
                 .directory
                 .path()
-                .join(format!("projects-{}/jobs", record.server_id));
-            if obstruction.is_file()
-                && let Err(cause) = std::fs::remove_file(&obstruction)
-            {
-                eprintln!("owned storage obstruction cleanup: {cause}");
+                .join(format!("projects-{}", record.server_id));
+            if let Ok(entries) = std::fs::read_dir(registrations) {
+                for entry in entries.flatten() {
+                    if entry.path().extension().is_some() {
+                        continue;
+                    }
+                    if let Ok(bytes) = std::fs::read(entry.path())
+                        && let Ok(project) = serde_json::from_slice::<serde_json::Value>(&bytes)
+                        && let Some(root) = project["root"].as_str()
+                    {
+                        let obstruction = std::path::Path::new(root).join(".sls/jobs");
+                        if obstruction.is_file()
+                            && let Err(cause) = std::fs::remove_file(&obstruction)
+                        {
+                            eprintln!("owned storage obstruction cleanup: {cause}");
+                        }
+                    }
+                }
             }
             let deadline = std::time::Instant::now() + Duration::from_secs(1);
             while let Ok((409, _)) = HttpClient::new(record.port).exchange(

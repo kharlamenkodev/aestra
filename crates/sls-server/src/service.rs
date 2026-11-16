@@ -1,15 +1,14 @@
-use crate::discovery::{RuntimeDirectory, RuntimeStorage};
+use crate::archive::{ProjectStore, Projects};
+use crate::discovery::{BootCleanup, BootDirectory, RuntimeDirectory, RuntimeStorage};
 use crate::executor::{Queue, Worker, WorkerLifetime, WorkerSession};
-use crate::jobs::{
-    ActiveJobs, AdmissionError, JobActivity, JobLifecycle, JobRecords, JobState, Jobs,
-};
-use crate::{Directory, Failure, LocalRecord, ProjectDirectory, Publish, ServiceRecord};
+use crate::jobs::{AdmissionError, JobLifecycle, JobReadError, JobRecords, JobState, Jobs};
+use crate::record_schema::ObservationSchemas;
+use crate::{Failure, ServiceRecord};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use tiny_http::{Header, Request, Response};
 use uuid::Uuid;
 
@@ -72,11 +71,15 @@ impl Service for HttpService<'_> {
         let pending = self.directory.join("server.pending");
         std::fs::write(&pending, &serialized)?;
         std::fs::rename(pending, &record_path)?;
-        let worker = Worker::new(&projects.join("jobs"), Arc::clone(&self.evaluation)).launch()?;
+        let schema = Arc::new(serde_json::from_str(include_str!(
+            "../../../docs/api/persisted-observations-v1.json"
+        ))?);
+        let mut leases = Vec::new();
+        let worker = Worker::new(Arc::clone(&self.evaluation), Arc::clone(&schema)).launch()?;
         readiness.write_all(&serialized)?;
         readiness.write_all(b"\n")?;
         readiness.flush()?;
-        let routes = Routes::new(&record, &projects, &worker);
+        let mut routes = Routes::new(&record, &projects, &worker, &mut leases, &schema);
         loop {
             worker.healthy()?;
             let Some(mut request) = listener.recv_timeout(std::time::Duration::from_millis(10))?
@@ -112,62 +115,9 @@ impl Publication {
 impl Drop for Publication {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.record);
-        let _ = std::fs::remove_dir_all(&self.projects);
-    }
-}
-
-trait ProjectStore {
-    fn open(&self, root: &Path) -> Result<(u16, Value), Failure>;
-    fn project(&self, id: &str) -> Result<Value, Failure>;
-}
-
-struct Projects<'a> {
-    directory: &'a Path,
-}
-
-impl<'a> Projects<'a> {
-    fn new(directory: &'a Path) -> Self {
-        Self { directory }
-    }
-}
-
-impl ProjectStore for Projects<'_> {
-    fn open(&self, root: &Path) -> Result<(u16, Value), Failure> {
-        let canonical = ProjectDirectory::new(root).canonical()?;
-        let root = canonical.to_str().ok_or("project root must be UTF-8")?;
-        for entry in std::fs::read_dir(self.directory)? {
-            let entry = entry?;
-            if entry
-                .path()
-                .extension()
-                .is_some_and(|extension| extension == "pending")
-            {
-                continue;
-            }
-            if !entry.file_type()?.is_file() {
-                continue;
-            }
-            let value: Value = serde_json::from_slice(&std::fs::read(entry.path())?)?;
-            if value["root"] == root {
-                return Ok((200, value));
-            }
+        if let Err(cause) = BootDirectory::new(&self.projects).reclaim() {
+            eprintln!("boot index cleanup: {cause}");
         }
-        let id = Uuid::new_v4();
-        let project =
-            json!({"id":id,"root":root,"created_at":OffsetDateTime::now_utc().format(&Rfc3339)?});
-        LocalRecord::new(
-            &self.directory.join(id.to_string()),
-            &serde_json::to_vec(&project)?,
-        )
-        .publish()?;
-        Ok((201, project))
-    }
-
-    fn project(&self, id: &str) -> Result<Value, Failure> {
-        let id = Uuid::parse_str(id)?;
-        Ok(serde_json::from_slice(&std::fs::read(
-            self.directory.join(id.to_string()),
-        )?)?)
     }
 }
 
@@ -178,21 +128,31 @@ struct OpenProject {
 }
 
 trait Routing {
-    fn reply(&self, request: &mut Request) -> Reply;
+    fn reply(&mut self, request: &mut Request) -> Reply;
 }
 
 struct Routes<'a> {
     record: &'a ServiceRecord,
     projects: &'a Path,
     worker: &'a WorkerSession,
+    leases: &'a mut Vec<std::fs::File>,
+    schema: &'a ObservationSchemas,
 }
 
 impl<'a> Routes<'a> {
-    fn new(record: &'a ServiceRecord, projects: &'a Path, worker: &'a WorkerSession) -> Self {
+    fn new(
+        record: &'a ServiceRecord,
+        projects: &'a Path,
+        worker: &'a WorkerSession,
+        leases: &'a mut Vec<std::fs::File>,
+        schema: &'a ObservationSchemas,
+    ) -> Self {
         Self {
             record,
             projects,
             worker,
+            leases,
+            schema,
         }
     }
 }
@@ -274,7 +234,7 @@ impl JobListing for EmptyJobs<'_> {
 }
 
 impl Routing for Routes<'_> {
-    fn reply(&self, request: &mut Request) -> Reply {
+    fn reply(&mut self, request: &mut Request) -> Reply {
         let host = request
             .headers()
             .iter()
@@ -307,7 +267,7 @@ impl Routing for Routes<'_> {
                 200,
                 json!({"server_id":self.record.server_id,
                 "server_version":env!("CARGO_PKG_VERSION"),"api_major":1,"state":"ready",
-                "features":{"job_submission":true,"cancellation":true,"durable_jobs":false,"exports":false},
+                "features":{"job_submission":true,"cancellation":true,"durable_jobs":true,"exports":false},
                 "supported_workloads":[{"kind":"link.uma-los.evaluate","schema_versions":[1]},{"kind":"antenna.element.evaluate","schema_versions":[1]},{"kind":"antenna.endpoints.evaluate","schema_versions":[1]},{"kind":"antenna.array.evaluate","schema_versions":[1]},{"kind":"antenna.array.sweep","schema_versions":[1]},{"kind":"propagation.uma-los.evaluate","schema_versions":[1]},{"kind":"link.uma-los.sweep","schema_versions":[1]}],"model_revisions":[{"model_id":"uma-los-link-budget","revision":"uma-los-budget-v1"},{"model_id":"3gpp-element","revision":"tr38901-19.1.0-v1"},{"model_id":"3gpp-element","revision":"tr38901-19.1.0-orientation-v1"},{"model_id":"3gpp-array","revision":"tr38901-19.1.0-array-v1"},{"model_id":"3gpp-uma-los","revision":"tr38901-19.1.0-uma-los-v1"},{"model_id":"uma-los-link-budget","revision":"uma-los-distance-v1"}]}),
                 false,
             ),
@@ -321,7 +281,7 @@ impl Routing for Routes<'_> {
                 if body != Some(json!({})) {
                     return Problem::new(400, "invalid_action", "Expected an empty object").reply();
                 }
-                let busy = match ActiveJobs::new(&self.projects.join("jobs")).busy() {
+                let busy = match Projects::new(self.projects).busy() {
                     Ok(busy) => busy,
                     Err(error) => {
                         return Problem::new(500, "job_storage_error", &error.to_string()).reply();
@@ -349,10 +309,19 @@ impl Routing for Routes<'_> {
                         return Problem::new(400, "invalid_request", &error.to_string()).reply();
                     }
                 };
-                match Projects::new(self.projects).open(Path::new(&input.root)) {
-                    Ok((status, project)) => Reply::new(status, project, false),
+                match Projects::new(self.projects).open(
+                    Path::new(&input.root),
+                    self.record.server_id,
+                    self.schema,
+                ) {
+                    Ok((status, project, lease)) => {
+                        if let Some(lease) = lease {
+                            self.leases.push(lease);
+                        }
+                        Reply::new(status, project, false)
+                    }
                     Err(error) => {
-                        Problem::new(422, "invalid_project_root", &error.to_string()).reply()
+                        FailureProblem::new(422, "invalid_project_root", error.as_ref()).reply()
                     }
                 }
             }
@@ -392,6 +361,15 @@ impl Routing for Routes<'_> {
                     if method == "GET" && parts.len() == 4 {
                         return Reply::new(200, project, false);
                     }
+                    let Some(root) = project["root"].as_str() else {
+                        return Problem::new(
+                            500,
+                            "project_storage_error",
+                            "Project record has no root",
+                        )
+                        .reply();
+                    };
+                    let directory = Path::new(root).join(".sls/jobs");
                     if parts.get(4) == Some(&"jobs")
                         && parts.last().is_some_and(|part| !part.is_empty())
                     {
@@ -400,7 +378,7 @@ impl Routing for Routes<'_> {
                             if validation.status != 200 {
                                 return validation;
                             }
-                            return match Jobs::new(&self.projects.join("jobs")).all(project_id) {
+                            return match Jobs::new(&directory, self.schema).all(project_id) {
                                 Ok(items) => JobPage::new(items, query).reply(),
                                 Err(error) => {
                                     Problem::new(500, "job_storage_error", &error.to_string())
@@ -408,20 +386,22 @@ impl Routing for Routes<'_> {
                                 }
                             };
                         }
-                        let directory = self.projects.join("jobs");
-                        let jobs = Jobs::new(&directory);
+                        let jobs = Jobs::new(&directory, self.schema);
                         if method == "POST" && parts.len() == 5 {
                             return match jobs.submit(
                                 project_id,
                                 self.record.server_id,
                                 body.unwrap_or(Value::Null),
+                                &Projects::new(self.projects),
                             ) {
                                 Ok(job) => {
                                     let delivery = job["id"]
                                         .as_str()
                                         .ok_or("admitted ID missing")
                                         .map_err(Failure::from)
-                                        .and_then(|id| self.worker.enqueue(id.to_owned()));
+                                        .and_then(|id| {
+                                            self.worker.enqueue(directory.clone(), id.to_owned())
+                                        });
                                     match delivery {
                                         Ok(()) => Reply::new(202, job, false),
                                         Err(error) => Problem::new(
@@ -432,12 +412,11 @@ impl Routing for Routes<'_> {
                                         .reply(),
                                     }
                                 }
-                                Err(AdmissionError::Storage(error)) => {
-                                    Problem::new(500, "job_storage_error", &error.to_string())
-                                        .reply()
+                                Err(error @ AdmissionError::Storage(_)) => {
+                                    FailureProblem::new(500, "job_storage_error", &error).reply()
                                 }
                                 Err(error) => {
-                                    Problem::new(422, "invalid_configuration", &error.to_string())
+                                    FailureProblem::new(422, "invalid_configuration", &error)
                                         .reply()
                                 }
                             };
@@ -452,10 +431,11 @@ impl Routing for Routes<'_> {
                                 .reply();
                             }
                             if let Err(error) = jobs.job(project_id, parts[5]) {
-                                return Problem::new(404, "job_not_found", &error.to_string())
-                                    .reply();
+                                return StoredProblem::new(error).reply();
                             }
-                            return match JobState::new(&directory).cancel(project_id, parts[5]) {
+                            return match JobState::new(&directory, self.schema)
+                                .cancel(project_id, parts[5])
+                            {
                                 Ok((status, job)) => Reply::new(status, job, false),
                                 Err(error) => {
                                     Problem::new(500, "job_storage_error", &error.to_string())
@@ -501,9 +481,7 @@ impl Routing for Routes<'_> {
                                     reply.body["job_state"] = job["state"].clone();
                                     reply
                                 }
-                                Err(error) => {
-                                    Problem::new(404, "job_not_found", &error.to_string()).reply()
-                                }
+                                Err(error) => StoredProblem::new(error).reply(),
                             };
                         }
                         return Problem::new(
@@ -666,5 +644,54 @@ impl JobListing for JobPage<'_> {
             None
         };
         Reply::new(200, json!({"items":items,"next_cursor":next}), false)
+    }
+}
+
+struct StoredProblem {
+    error: JobReadError,
+}
+impl StoredProblem {
+    fn new(error: JobReadError) -> Self {
+        Self { error }
+    }
+}
+impl ProblemReply for StoredProblem {
+    fn reply(&self) -> Reply {
+        match &self.error {
+            JobReadError::Missing => FailureProblem::new(404, "job_not_found", &self.error).reply(),
+            JobReadError::Invalid(cause) => {
+                let mut reply = FailureProblem::new(500, "invalid_run_record", &self.error).reply();
+                reply.body["cause"] = json!({"message":cause.to_string()});
+                reply
+            }
+        }
+    }
+}
+
+struct FailureProblem<'a> {
+    status: u16,
+    code: &'a str,
+    cause: &'a (dyn std::error::Error + 'static),
+}
+impl<'a> FailureProblem<'a> {
+    fn new(status: u16, code: &'a str, cause: &'a (dyn std::error::Error + 'static)) -> Self {
+        Self {
+            status,
+            code,
+            cause,
+        }
+    }
+}
+impl ProblemReply for FailureProblem<'_> {
+    fn reply(&self) -> Reply {
+        let mut reply = Problem::new(self.status, self.code, &self.cause.to_string()).reply();
+        let mut causes = Vec::new();
+        let mut next = Some(self.cause);
+        while let Some(cause) = next {
+            causes.push(json!({"message":cause.to_string()}));
+            next = cause.source();
+        }
+        reply.body["causes"] = json!(causes);
+        reply
     }
 }

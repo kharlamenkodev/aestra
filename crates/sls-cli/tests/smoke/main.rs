@@ -199,3 +199,17 @@ fn cancels_one_controlled_job_from_the_real_monitor() {
         "real monitor cancellation must reach the public terminal outcome"
     );
 }
+
+#[path = "../support/persistence.rs"]
+mod persistence;
+use persistence::{ReopenedMonitor, RestartObservation};
+#[test]
+fn reopens_a_completed_result_in_the_actual_monitor_after_service_restart() {
+    assert_eq!(
+        ReopenedMonitor::new(std::path::Path::new(env!("CARGO_BIN_EXE_sls")))
+            .gain_line()
+            .expect("restart owned services and reopen the actual TUI"),
+        "gain 2 dBi at local zenith 122.5 deg, azimuth 32.5 deg",
+        "the reopened project must show its historical numerical result without TOML"
+    );
+}

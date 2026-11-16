@@ -2,7 +2,7 @@ use crate::Failure;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-/// Atomic visibility of a complete local record (without a cross-restart durability promise).
+/// Atomic visibility of a complete local record with file and parent-directory synchronization.
 pub trait Publish {
     /// Publish complete bytes by replacing the destination directory entry after a successful write.
     fn publish(&self) -> Result<(), Failure>;
@@ -33,8 +33,10 @@ impl Publish for LocalRecord<'_> {
         let pending = PendingRecord::new(pending_path);
         file.write_all(self.bytes)?;
         file.flush()?;
+        file.sync_all()?;
         drop(file);
         std::fs::rename(&pending.path, self.path)?;
+        std::fs::File::open(directory)?.sync_all()?;
         Ok(())
     }
 }

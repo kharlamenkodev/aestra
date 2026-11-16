@@ -1,23 +1,24 @@
 use crate::jobs::{JobLifecycle, JobState};
+use crate::record_schema::ObservationSchemas;
 use crate::{EvaluationFailure, EvaluationProgress, Failure, JobEvaluation};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::thread::JoinHandle;
 
 pub(crate) trait Queue {
-    fn enqueue(&self, id: String) -> Result<(), Failure>;
+    fn enqueue(&self, directory: PathBuf, id: String) -> Result<(), Failure>;
     fn healthy(&self) -> Result<(), Failure>;
 }
 
 pub(crate) struct WorkerSession {
-    admissions: Option<mpsc::Sender<String>>,
+    admissions: Option<mpsc::Sender<(PathBuf, String)>>,
     stop: Option<mpsc::Sender<()>>,
     thread: Option<JoinHandle<()>>,
     failure: mpsc::Receiver<Failure>,
 }
 impl WorkerSession {
     pub(crate) fn new(
-        admissions: mpsc::Sender<String>,
+        admissions: mpsc::Sender<(PathBuf, String)>,
         stop: mpsc::Sender<()>,
         thread: JoinHandle<()>,
         failure: mpsc::Receiver<Failure>,
@@ -31,11 +32,11 @@ impl WorkerSession {
     }
 }
 impl Queue for WorkerSession {
-    fn enqueue(&self, id: String) -> Result<(), Failure> {
+    fn enqueue(&self, directory: PathBuf, id: String) -> Result<(), Failure> {
         self.admissions
             .as_ref()
             .ok_or("worker admission closed")?
-            .send(id)?;
+            .send((directory, id))?;
         Ok(())
     }
     fn healthy(&self) -> Result<(), Failure> {
@@ -62,30 +63,27 @@ impl Drop for WorkerSession {
 pub(crate) trait WorkerLifetime {
     fn launch(&self) -> Result<WorkerSession, Failure>;
 }
-pub(crate) struct Worker<'a> {
-    directory: &'a Path,
+pub(crate) struct Worker {
     evaluation: Arc<dyn JobEvaluation>,
+    schema: Arc<ObservationSchemas>,
 }
-impl<'a> Worker<'a> {
-    pub(crate) fn new(directory: &'a Path, evaluation: Arc<dyn JobEvaluation>) -> Self {
-        Self {
-            directory,
-            evaluation,
-        }
+impl Worker {
+    pub(crate) fn new(evaluation: Arc<dyn JobEvaluation>, schema: Arc<ObservationSchemas>) -> Self {
+        Self { evaluation, schema }
     }
 }
-impl WorkerLifetime for Worker<'_> {
+impl WorkerLifetime for Worker {
     fn launch(&self) -> Result<WorkerSession, Failure> {
         let (sender, receiver) = mpsc::channel();
         let (stop, stopping) = mpsc::channel();
         let (fault, failure) = mpsc::channel();
-        let directory = self.directory.to_owned();
         let evaluation = Arc::clone(&self.evaluation);
+        let schema = Arc::clone(&self.schema);
         let thread = std::thread::Builder::new()
             .name("sls-evaluation".into())
             .spawn(move || {
                 if let Err(cause) =
-                    WorkerInbox::new(directory, receiver, stopping, evaluation).execute()
+                    WorkerInbox::new(receiver, stopping, evaluation, schema).execute()
                     && let Err(undelivered) = fault.send(cause)
                 {
                     eprintln!("worker teardown: {}", undelivered.0);
@@ -98,35 +96,35 @@ trait WorkerExecution {
     fn execute(&self) -> Result<(), Failure>;
 }
 struct WorkerInbox {
-    directory: PathBuf,
-    admissions: mpsc::Receiver<String>,
+    admissions: mpsc::Receiver<(PathBuf, String)>,
     stopping: mpsc::Receiver<()>,
     evaluation: Arc<dyn JobEvaluation>,
+    schema: Arc<ObservationSchemas>,
 }
 impl WorkerInbox {
     fn new(
-        directory: PathBuf,
-        admissions: mpsc::Receiver<String>,
+        admissions: mpsc::Receiver<(PathBuf, String)>,
         stopping: mpsc::Receiver<()>,
         evaluation: Arc<dyn JobEvaluation>,
+        schema: Arc<ObservationSchemas>,
     ) -> Self {
         Self {
-            directory,
             admissions,
             stopping,
             evaluation,
+            schema,
         }
     }
 }
 impl WorkerExecution for WorkerInbox {
     fn execute(&self) -> Result<(), Failure> {
-        for id in &self.admissions {
+        for (directory, id) in &self.admissions {
             if !matches!(self.stopping.try_recv(), Err(mpsc::TryRecvError::Empty)) {
                 return Ok(());
             }
-            let jobs = JobState::new(&self.directory);
+            let jobs = JobState::new(&directory, &self.schema);
             if let Some(job) = jobs.start(&id)? {
-                let progress = JobBoundary::new(&self.directory, &id, &self.stopping);
+                let progress = JobBoundary::new(&directory, &id, &self.stopping, &self.schema);
                 let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     self.evaluation.evaluate(&job, &progress)
                 }))
@@ -144,19 +142,26 @@ struct JobBoundary<'a> {
     directory: &'a Path,
     id: &'a str,
     stopping: &'a mpsc::Receiver<()>,
+    schema: &'a ObservationSchemas,
 }
 impl<'a> JobBoundary<'a> {
-    fn new(directory: &'a Path, id: &'a str, stopping: &'a mpsc::Receiver<()>) -> Self {
+    fn new(
+        directory: &'a Path,
+        id: &'a str,
+        stopping: &'a mpsc::Receiver<()>,
+        schema: &'a ObservationSchemas,
+    ) -> Self {
         Self {
             directory,
             id,
             stopping,
+            schema,
         }
     }
 }
 impl EvaluationProgress for JobBoundary<'_> {
     fn checkpoint(&self, completed: u64) -> Result<bool, Failure> {
-        let proceed = JobState::new(self.directory).checkpoint(self.id, completed)?;
+        let proceed = JobState::new(self.directory, self.schema).checkpoint(self.id, completed)?;
         Ok(proceed && matches!(self.stopping.try_recv(), Err(mpsc::TryRecvError::Empty)))
     }
 }

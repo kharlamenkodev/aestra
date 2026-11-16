@@ -274,3 +274,71 @@ fn preserves_the_exact_model_provenance_across_replay() {
         })
         .expect("observe both complete replay records");
 }
+
+use super::stored::{Damage, DamagedObservation, PersistedObservation};
+#[test]
+fn rejects_missing_rows_in_a_versioned_stored_sweep() {
+    assert_eq!(
+        DamagedObservation::new(
+            Input::new(3, None).case(),
+            "/result/rows",
+            Damage::Replace(Value::Null)
+        )
+        .rejection()
+        .expect("validate corrupt stored sweep"),
+        "persisted result requires array",
+        "a historical table must retain its complete typed row array"
+    );
+}
+#[test]
+fn rejects_truncated_rows_in_a_versioned_stored_sweep() {
+    assert_eq!(
+        DamagedObservation::new(Input::new(3, None).case(), "/result/rows", Damage::DropLast)
+            .rejection()
+            .expect("validate truncated stored sweep"),
+        "persisted result row count differs from snapshot",
+        "a historical table cannot silently lose its last row"
+    );
+}
+#[test]
+fn rejects_misordered_indices_in_a_versioned_stored_sweep() {
+    assert_eq!(
+        DamagedObservation::new(
+            Input::new(3, None).case(),
+            "/result/rows/1/index",
+            Damage::Replace(json!(0))
+        )
+        .rejection()
+        .expect("validate indexed stored sweep"),
+        "persisted result row index mismatch",
+        "stored evaluation order must match the immutable resolved grid"
+    );
+}
+#[test]
+fn rejects_nonfinite_encodings_in_a_stored_phase_matrix() {
+    assert_eq!(
+        DamagedObservation::new(
+            Input::new(3, None).case(),
+            "/result/rows/0/direct_path_phases_rad/0/0",
+            Damage::Replace(json!("NaN"))
+        )
+        .rejection()
+        .expect("validate stored phase types"),
+        "persisted result requires number",
+        "phase entries must remain finite numeric values rather than strings"
+    );
+}
+#[test]
+fn rejects_empty_phase_matrices_in_a_stored_observation() {
+    assert_eq!(
+        DamagedObservation::new(
+            Input::new(3, None).case(),
+            "/result/rows/0/direct_path_phases_rad",
+            Damage::Replace(json!([]))
+        )
+        .rejection()
+        .expect("validate stored phase dimensions"),
+        "persisted result array length violates schema",
+        "a stored matrix cannot lose required endpoint dimensions"
+    );
+}

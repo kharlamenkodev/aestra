@@ -272,3 +272,12 @@ withholding. A real executable monitor workflow cancels through the same API. Th
 single numerical worker belongs to the service; scalar and indexed sweep boundaries
 retain the accepted numerical equations and scientific fixtures. Queue/cancellation
 policy is in the implemented API, separately from future persistence/export proposals.
+
+Ticket11 adds public schema-1 persisted-run validity tests, real owned service-process
+restarts and controlled evaluator-checkpoint crashes, project lease/isolation/alias,
+malformed store/result and recovery publication-failure checks. These process/filesystem
+recovery scenarios belong to the existing deep E2E suite; ordinary record validity
+checks remain fast integration tests. The actual TUI restart smoke removes the original
+TOML before reopening a completed result. The numerical engine and its report ports,
+all seven workloads, revisions and independent scientific fixtures remain unchanged.
+See [implemented recovery](api/server-api.md#persisted-run-schema-and-recovery).

@@ -261,3 +261,19 @@ fn replays_the_pinned_provenance() {
 fn rejects_shadow_fading_configuration_in_the_deterministic_slice() {
     assert_eq!(Input::new(Some(("/geometry",json!({"representation":"horizontal","distance_m":35,"bs_height_m":25,"ut_height_m":1.5,"shadow_fading":true})))).case().admission().expect("reject unsupported stochastic input").1["code"],"invalid_configuration","unimplemented shadow fading must receive a structured admission failure");
 }
+
+use super::stored::{Damage, DamagedObservation, PersistedObservation};
+#[test]
+fn rejects_unknown_path_loss_branches_in_stored_results() {
+    assert_eq!(
+        DamagedObservation::new(
+            Input::new(None).case(),
+            "/result/branch",
+            Damage::Replace(json!("pl9"))
+        )
+        .rejection()
+        .expect("validate stored LOS branch"),
+        "persisted result violates enum",
+        "stored results cannot advertise an unknown scientific equation branch"
+    );
+}

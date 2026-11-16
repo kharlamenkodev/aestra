@@ -39,9 +39,12 @@ impl Observation for Workflow<'_> {
         if self.scenario == "cancel" || self.scenario == "cancel-view" {
             return MonitorCancellation::new(self.scenario == "cancel-view").observe();
         }
-        let directory = tempfile::Builder::new()
-            .prefix("sls owned workflow ")
-            .tempdir()?;
+        let mut space = tempfile::Builder::new();
+        space.prefix("sls owned workflow ");
+        let directory = match std::env::var_os("SLS_TEST_RUNTIME_ROOT") {
+            Some(root) => space.tempdir_in(root)?,
+            None => space.tempdir()?,
+        };
         let runtime = directory.path().join("runtime");
         let _runtime_cleanup = RuntimeCleanup::new(&runtime);
         let project = directory.path().join("first project");

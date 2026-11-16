@@ -197,3 +197,28 @@ writes in the fast test process against the contended persistent filesystem; the
 copy and reports occur after timed tests. This removes a measured I/O path, not a
 claim that every historical timeout was a profile close. The 128 MiB free-space
 admission check and SIGKILL limitations above also apply to this owned directory.
+
+Ticket11 keeps ordinary fixed-input HTTP endpoint/project fixture children in the
+same explicitly owned `SLS_TEST_RUNTIME_ROOT` as their boot files. Their new `.sls/`
+files execute the real filesystem/lock/sync paths but are not restart-durability
+acceptance evidence. Dedicated persistence/crash tests and the restart smoke own
+normal temporary project stores outside this optional staging root, exercising the
+actual project-local filesystem and process-restart semantics. No durable store is
+silently redirected to boot-local storage. No workers, thresholds, deadlines,
+retries or ordinary-test suite classifications change.
+
+The ordinary CLI workflow fixture also uses a private child of this selected root
+when the pipeline supplies it. This includes finite existing 194-row CLI monitor
+workflows, whose purpose is CLI/HTTP/TUI equivalence rather than restart durability.
+All checkpoint file/parent synchronization remains enabled in production and fixtures.
+The separate persistence suite additionally restarts a complete 194-row run on a
+normal temporary project filesystem; that store and the restart smoke never use
+`SLS_TEST_RUNTIME_ROOT`. The original disk fallback, six-slot profile staging,
+worker selection and all timeout/coverage gates remain unchanged. The admission
+headroom is not a quota or a universal bound; these additional finite project/result
+files increase root usage and pressured/fallback hosts may still fail timing.
+
+The seven fixed scalar lifecycle unit trials also honor this explicitly owned runtime
+root, with ordinary system-temp fallback. They check cancellation/terminal arbitration,
+not crash durability; all production synchronization still executes. Dedicated persistence
+and recovery process fixtures continue to use the normal project filesystem.

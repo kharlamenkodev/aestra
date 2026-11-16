@@ -1,0 +1,554 @@
+{
+  "$comment": "Immutable observation shapes for persisted run record_version 1; no current-default computation.",
+  "components": {
+    "schemas": {
+      "ElementObservation": {
+        "type": "object",
+        "properties": {
+          "gain_dbi": {
+            "type": "number"
+          },
+          "zenith_deg": {
+            "type": "number"
+          },
+          "azimuth_deg": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "gain_dbi",
+          "zenith_deg",
+          "azimuth_deg"
+        ],
+        "additionalProperties": false
+      },
+      "EndpointObservation": {
+        "type": "object",
+        "properties": {
+          "gnb": {
+            "$ref": "#/components/schemas/ElementObservation"
+          },
+          "ue": {
+            "$ref": "#/components/schemas/ElementObservation"
+          },
+          "global_direction": {
+            "$ref": "#/components/schemas/Direction"
+          },
+          "gnb_global_look_direction": {
+            "$ref": "#/components/schemas/Direction"
+          },
+          "ue_global_look_direction": {
+            "$ref": "#/components/schemas/Direction"
+          }
+        },
+        "required": [
+          "gnb",
+          "ue",
+          "global_direction",
+          "gnb_global_look_direction",
+          "ue_global_look_direction"
+        ],
+        "additionalProperties": false,
+        "description": "Endpoint observations use local canonical azimuth [-180,180), zenith [0,180], degrees; gain dBi. Global look directions use input-inclusive seam. At local poles azimuth is canonical zero; see science/orientation-contract.md. UE look points toward gNodeB."
+      },
+      "Direction": {
+        "type": "object",
+        "properties": {
+          "zenith_deg": {
+            "type": "number"
+          },
+          "azimuth_deg": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "zenith_deg",
+          "azimuth_deg"
+        ],
+        "additionalProperties": false,
+        "description": "Finite local degrees; zenith [0,180], azimuth [-180,180]. Values outside the scientific envelope are admitted but fail execution with invalid_element_input."
+      },
+      "ArrayObservation": {
+        "type": "object",
+        "properties": {
+          "gnb": {
+            "$ref": "#/components/schemas/ArrayEndpointObservation"
+          },
+          "ue": {
+            "$ref": "#/components/schemas/ArrayEndpointObservation"
+          },
+          "wavelength_m": {
+            "type": "number"
+          },
+          "gnb_spacing_m": {
+            "$ref": "#/components/schemas/PhysicalSpacing"
+          },
+          "ue_spacing_m": {
+            "$ref": "#/components/schemas/PhysicalSpacing"
+          },
+          "direct_path_phases_rad": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 64,
+            "items": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 64,
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          "coefficient": {
+            "$ref": "#/components/schemas/ComplexAmplitude"
+          }
+        },
+        "required": [
+          "gnb",
+          "ue",
+          "wavelength_m",
+          "gnb_spacing_m",
+          "ue_spacing_m",
+          "direct_path_phases_rad",
+          "coefficient"
+        ],
+        "additionalProperties": false,
+        "description": "Phase matrix [UE element][gNodeB element] in principal radians [-pi,pi), row-major centered y\u2013z panels, columns fastest. Positive time, negative distance phase. Coefficient includes element amplitudes, normalized array factors and center phase; no attenuation, conducted-power value, noise or SNR. c=299792458 m/s."
+      },
+      "ArrayEndpointObservation": {
+        "type": "object",
+        "properties": {
+          "element": {
+            "$ref": "#/components/schemas/ElementObservation"
+          },
+          "array_factor": {
+            "$ref": "#/components/schemas/ComplexAmplitude"
+          },
+          "array_power_gain": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "element",
+          "array_factor",
+          "array_power_gain"
+        ],
+        "additionalProperties": false,
+        "description": "Scalar element gain in dBi, local angles degrees. Array factor uses unit-norm weights; array_power_gain is its squared magnitude, dimensionless (coherent N, not N squared)."
+      },
+      "ComplexAmplitude": {
+        "type": "object",
+        "properties": {
+          "real": {
+            "type": "number"
+          },
+          "imaginary": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "real",
+          "imaginary"
+        ],
+        "additionalProperties": false,
+        "description": "Amplitude components, not power. Argument is undefined at zero; no fabricated angle is supplied."
+      },
+      "PhysicalSpacing": {
+        "type": "object",
+        "properties": {
+          "horizontal": {
+            "type": "number"
+          },
+          "vertical": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "horizontal",
+          "vertical"
+        ],
+        "additionalProperties": false,
+        "description": "Physical element spacing in metres at the configured carrier."
+      },
+      "SweepObservation": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 256,
+            "items": {
+              "$ref": "#/components/schemas/SweepRow"
+            }
+          },
+          "wavelength_m": {
+            "type": "number"
+          },
+          "gnb_spacing_m": {
+            "$ref": "#/components/schemas/PhysicalSpacing"
+          },
+          "ue_spacing_m": {
+            "$ref": "#/components/schemas/PhysicalSpacing"
+          }
+        },
+        "required": [
+          "rows",
+          "wavelength_m",
+          "gnb_spacing_m",
+          "ue_spacing_m"
+        ],
+        "additionalProperties": false,
+        "description": "Complete bounded table returned on every result request, without row pagination/truncation. Rows retain deterministic order; failures expose no result. Job-list cursors are separate."
+      },
+      "SweepRow": {
+        "type": "object",
+        "properties": {
+          "gnb": {
+            "$ref": "#/components/schemas/ArrayEndpointObservation"
+          },
+          "ue": {
+            "$ref": "#/components/schemas/ArrayEndpointObservation"
+          },
+          "direct_path_phases_rad": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 64,
+            "items": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 64,
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          "coefficient": {
+            "$ref": "#/components/schemas/ComplexAmplitude"
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "global_direction": {
+            "$ref": "#/components/schemas/Direction"
+          },
+          "gnb_position_m": {
+            "$ref": "#/components/schemas/PositionMeters"
+          },
+          "ue_position_m": {
+            "$ref": "#/components/schemas/PositionMeters"
+          }
+        },
+        "required": [
+          "gnb",
+          "ue",
+          "direct_path_phases_rad",
+          "coefficient",
+          "index",
+          "global_direction",
+          "gnb_position_m",
+          "ue_position_m"
+        ],
+        "additionalProperties": false,
+        "description": "Zero-based ordered point. Global sampled angles degrees, actual centers metres; endpoint element local angles deg/gain dBi, normalized array factors/amplitude coefficient, array power linear and phase matrix rad. Model versions apply through the enclosing provenance and immutable configuration."
+      },
+      "PositionMeters": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        },
+        "minItems": 3,
+        "maxItems": 3,
+        "description": "Global panel center [x,y,z] metres, each finite in [-10000,10000]. Checked during execution."
+      },
+      "LosObservation": {
+        "type": "object",
+        "properties": {
+          "path_loss_db": {
+            "type": "number"
+          },
+          "horizontal_distance_m": {
+            "type": "number"
+          },
+          "spatial_distance_m": {
+            "type": "number"
+          },
+          "breakpoint_m": {
+            "type": "number"
+          },
+          "branch": {
+            "enum": [
+              "pl1",
+              "pl2"
+            ]
+          }
+        },
+        "required": [
+          "path_loss_db",
+          "horizontal_distance_m",
+          "spatial_distance_m",
+          "breakpoint_m",
+          "branch"
+        ],
+        "additionalProperties": false,
+        "description": "Positive propagation power loss dB, distances metres. PL1 includes breakpoint equality. Source-rounded c=300000000 m/s, effective environment height 1 m. Antenna gains remain separate; no received power/noise/SNR."
+      },
+      "BudgetObservation": {
+        "type": "object",
+        "properties": {
+          "gnb": {
+            "$ref": "#/components/schemas/BudgetEndpointObservation"
+          },
+          "ue": {
+            "$ref": "#/components/schemas/BudgetEndpointObservation"
+          },
+          "propagation": {
+            "$ref": "#/components/schemas/LosObservation"
+          },
+          "received_signal_w": {
+            "type": "number"
+          },
+          "received_signal_dbm": {
+            "type": "number"
+          },
+          "noise_w": {
+            "type": "number"
+          },
+          "noise_dbm": {
+            "type": "number"
+          },
+          "snr_db": {
+            "type": "number"
+          },
+          "signal_integration_bandwidth_hz": {
+            "type": "number"
+          },
+          "noise_equivalent_bandwidth_hz": {
+            "type": "number"
+          },
+          "bandwidth_convention": {
+            "const": "matched-rectangular-channel-v1"
+          },
+          "noise_convention": {
+            "const": "source-plus-fixed-receiver-temperature-v1"
+          }
+        },
+        "required": [
+          "gnb",
+          "ue",
+          "propagation",
+          "received_signal_w",
+          "received_signal_dbm",
+          "noise_w",
+          "noise_dbm",
+          "snr_db",
+          "signal_integration_bandwidth_hz",
+          "noise_equivalent_bandwidth_hz",
+          "bandwidth_convention",
+          "noise_convention"
+        ],
+        "additionalProperties": false,
+        "description": "Aggregate received signal after ideal combining and input-referred noise over the same rectangular bandwidth. W are watts; dBm reference is 1 mW; SNR in dB has noise only, no interference. Noise=k*B*(Tsource+290*(10^(NF/10)-1)), k=1.380649e-23 J/K. Not RSRP or SINR. Exact zero response and nonrepresentable powers fail; no floors."
+      },
+      "BudgetEndpointObservation": {
+        "type": "object",
+        "properties": {
+          "element_gain_dbi": {
+            "type": "number"
+          },
+          "array_power_gain_linear": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "total_gain_dbi": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "element_gain_dbi",
+          "array_power_gain_linear",
+          "total_gain_dbi"
+        ],
+        "additionalProperties": false,
+        "description": "Endpoint local element power gain dBi, squared unit-norm array factor dimensionless, sum in dBi. No additional N factor."
+      },
+      "DistanceObservation": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 256,
+            "items": {
+              "$ref": "#/components/schemas/DistanceRow"
+            }
+          }
+        },
+        "required": [
+          "rows"
+        ],
+        "additionalProperties": false,
+        "description": "Entire successful table in grid order; no partial success or HTTP row pagination. TUI display windows contain eight rows."
+      },
+      "DistanceRow": {
+        "type": "object",
+        "properties": {
+          "gnb": {
+            "$ref": "#/components/schemas/DistanceEndpointObservation"
+          },
+          "ue": {
+            "$ref": "#/components/schemas/DistanceEndpointObservation"
+          },
+          "propagation": {
+            "$ref": "#/components/schemas/LosObservation"
+          },
+          "received_signal_w": {
+            "type": "number"
+          },
+          "received_signal_dbm": {
+            "type": "number"
+          },
+          "noise_w": {
+            "type": "number"
+          },
+          "noise_dbm": {
+            "type": "number"
+          },
+          "snr_db": {
+            "type": "number"
+          },
+          "signal_integration_bandwidth_hz": {
+            "type": "number"
+          },
+          "noise_equivalent_bandwidth_hz": {
+            "type": "number"
+          },
+          "bandwidth_convention": {
+            "const": "matched-rectangular-channel-v1"
+          },
+          "noise_convention": {
+            "const": "source-plus-fixed-receiver-temperature-v1"
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "sample_distance_m": {
+            "type": "number"
+          },
+          "gnb_position_m": {
+            "$ref": "#/components/schemas/PositionMeters"
+          },
+          "ue_position_m": {
+            "$ref": "#/components/schemas/PositionMeters"
+          },
+          "global_direction": {
+            "$ref": "#/components/schemas/Direction"
+          }
+        },
+        "required": [
+          "gnb",
+          "ue",
+          "propagation",
+          "received_signal_w",
+          "received_signal_dbm",
+          "noise_w",
+          "noise_dbm",
+          "snr_db",
+          "signal_integration_bandwidth_hz",
+          "noise_equivalent_bandwidth_hz",
+          "bandwidth_convention",
+          "noise_convention",
+          "index",
+          "sample_distance_m",
+          "gnb_position_m",
+          "ue_position_m",
+          "global_direction"
+        ],
+        "additionalProperties": false,
+        "description": "One ordered complete budget, actual endpoint centers metres, global departure and local endpoint look angles degrees. Heights are the third position components; fixed antenna and radio details and model provenance are retained in the envelope for every row."
+      },
+      "DistanceEndpointObservation": {
+        "type": "object",
+        "properties": {
+          "element_gain_dbi": {
+            "type": "number"
+          },
+          "array_power_gain_linear": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "total_gain_dbi": {
+            "type": "number"
+          },
+          "zenith_deg": {
+            "type": "number"
+          },
+          "azimuth_deg": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "element_gain_dbi",
+          "array_power_gain_linear",
+          "total_gain_dbi",
+          "zenith_deg",
+          "azimuth_deg"
+        ],
+        "additionalProperties": false,
+        "description": "Endpoint local element power gain dBi, squared unit-norm array factor dimensionless, sum in dBi. No additional N factor."
+      },
+      "JobError": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "enum": [
+              "invalid_element_input",
+              "invalid_array_input",
+              "invalid_sweep_input",
+              "invalid_propagation_input",
+              "unsupported_propagation_input",
+              "invalid_link_budget_input",
+              "unsupported_link_budget_input",
+              "zero_array_response",
+              "unresolved_array_response",
+              "unrepresentable_link_budget",
+              "invalid_distance_grid",
+              "invalid_distance_point",
+              "worker_panicked",
+              "server_interrupted"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "cause": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message"
+            ],
+            "additionalProperties": false
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}

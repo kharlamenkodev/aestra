@@ -31,7 +31,7 @@ impl EndpointCase {
     }
     fn submission(&self) -> Result<SubmittedJob, Failure> {
         let runtime = RuntimeSpace::new("sls endpoint runtime ").directory()?;
-        let project = tempfile::tempdir()?;
+        let project = RuntimeSpace::new("sls endpoint project ").directory()?;
         let path = runtime.path().to_owned();
         let (sender, receiver) = mpsc::channel();
         let (complete, completion) = mpsc::channel();

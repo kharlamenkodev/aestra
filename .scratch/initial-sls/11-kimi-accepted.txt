@@ -1,0 +1,21 @@
+Re-review complete. I audited the actual current `record_schema.rs` (169 lines), the `budget.rs` diff (+46: the pre-existing bandwidth-convention test plus the two new regressions), the full schema keyword surface against `deny_unknown_fields`, and the new gate log.
+
+## Standards
+
+**No findings.**
+
+- **EO**: the fix stays within the existing boundary design — `Shape` remains a private wire record; `_description: Option<String>` is an explicitly renamed, unused annotation slot (standard underscore idiom, no getter/behavior added); `exclusive_minimum` is a private bound field enforced inside the existing `number_values` behavior (`record_schema.rs:154-167`). No new methods, no statics, no mutability, constructor binding unchanged.
+- **Angry Tests**: both new tests (`rejects_zero_array_power_in_stored_budgets`, `rejects_negative_array_power_in_stored_budgets`) are verb-led, single `assert_eq!`, 9 nonblank body lines (<12), use the existing `DamagedObservation` fixture that returns raw validity cause text through the public `RunRecord`/`RunValidity` API, with distinctive inputs (0 and −1) on distinct paths (gnb and ue). No sleeps, no ignores, no oracle-by-production.
+- **Scope**: tracked diff delta is exactly `budget.rs +46`; `record_schema.rs` (untracked) contains only the L1 change. No other touched files.
+
+## Spec
+
+**No findings. L1 is fully resolved, without regressions.**
+
+- **Resolution**: `record_schema.rs:51` adds `#[serde(deny_unknown_fields)]` to `Shape`; `:53-54` permits the `description` annotation; `:76-77` binds `exclusiveMinimum`; `:162` rejects `number <= bound`, i.e. accepts only values strictly greater — matching JSON Schema draft 6+ semantics of the pinned `"exclusiveMinimum": 0` (`persisted-observations-v1.json:363,482`). The shared `number_values` path covers scalar, integer, and array-element fast paths, including the non-finite guard ahead of the bound check.
+- **Keyword audit**: I walked the entire pinned schema — every constraint keyword in shape positions (`type`, `$ref`, `enum`, `const`, `properties`, `required`, `additionalProperties`, `items`, `minItems`, `maxItems`, `minimum`, `maximum`, `exclusiveMinimum`) is now represented; `description` is permitted; `$comment` exists only at the document root, outside every `Shape`, so the strict shape parse cannot fail. Typed validation is now equivalent to the offered schema, and any future unsupported keyword fails fast at parse time instead of silently weakening validation — exactly the requested fix.
+- **Regressions**: none. New gate verified directly: log `/tmp/opencode/sls11-exclusive-minimum-ci.log` SHA-256 `ed609864…70292` matches; 18/18 stages PASS, zero failed; 902/902 instrumented tests (+2 = the new regressions), 0 skipped; coverage 96.37% lines / 96.58% functions / 93.34% regions, all above the unchanged gates; `ci:artifacts` passed. The two new tests prove 0 and −1 `array_power_gain_linear` are rejected through the public validity contract, and the pre-existing budget/propagation/sweep stored-observation tests all still pass unchanged.
+
+## Verdict
+
+**Accept.** L1 is correctly and completely fixed with tight scope, clean EO/Angry Tests compliance, and a verified full gate (18/18, 902/902). Ticket 11 is ready for parent commit/integration. Tickets 13–16 remain deferred; no ticket 12 work is present in the diff.
