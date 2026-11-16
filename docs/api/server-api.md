@@ -28,10 +28,12 @@ restart. Moving/copying an initialized store to a different canonical root fails
 Unknown/unopened project IDs return 404 `project_not_found`.
 
 `job_submission`, `cancellation`, `durable_jobs` and `exports` are true.
-`GET /v1/server` advertises all seven implemented workload kinds, including
-`link.uma-los.sweep` with schema 1, and its `uma-los-link-budget` /
-`uma-los-distance-v1` model selection. Previously supported workloads and model
-revisions remain advertised alongside it.
+`GET /v1/server` advertises all eight implemented workload kinds, including
+`link.uma-los.timeline` with schema 1 and its `uma-los-link-budget` /
+`uma-los-timeline-v1` model selection, and `link.uma-los.sweep` with schema 1
+and its `uma-los-link-budget` / `uma-los-distance-v1` model selection.
+Previously supported workloads and model revisions remain advertised alongside
+them.
 Standalone workload: `antenna.element.evaluate`, schema 1; model: `3gpp-element`, revision
 `tr38901-19.1.0-v1`. [The scientific contract](../science/element-contract.md) pins the baseline,
 local conventions, defaults, configurable envelope, independent constants and numerical tolerance.
@@ -576,3 +578,79 @@ The public HTTP result and CLI wait output contain the whole bounded table;
 detach prints its job ID. The monitor shows eight complete rows per page with
 n/p navigation, including the final page. Angular-sweep navigation is unchanged.
 Queue/cancellation uses the shared lifecycle above. The shared persistence and JSON/CSV export contracts apply; PHY remains deferred.
+
+### Timeline scenario admission
+
+`link.uma-los.timeline`, schema 1, model `uma-los-link-budget`, revision
+`uma-los-timeline-v1`, admits one time-evolving UMa LOS scenario: a static
+identity (`carrier_hz`, optional `polarization`, optional `radio`, per-node
+`panel`/`element_parameters`) plus an ordered non-empty `ticks` sequence. Node
+keys must be exactly `gnb` and `ue`. Each node is either static — declaring both
+`position_m` and `orientation` and then appearing in no tick — or dynamic —
+declaring neither and appearing in every tick with its
+`{position_m, orientation}`; any half-state fails admission. Positions must be
+finite within [-10000,10000] m and orientation angles finite within
+[-180,180] deg, both for every dynamic tick state and for a static node's
+declared `position_m`/`orientation`. `polarization` defaults to `matched-single`;
+radio resolves the accepted budget defaults (46 dBm, 20 MHz, 30 kHz metadata SCS,
+290 K, 7 dB NF) and `subcarrier_spacing_hz` must be one of 15000, 30000, 60000,
+120000, 240000. Unknown fields, nodes other than `gnb`/`ue`, malformed frames,
+unsupported schema/model/revision/polarization/subcarrier-spacing, empty tick
+sequences and nonfinite or out-of-range positions/orientations fail admission
+with 422 `invalid_configuration` before queueing.
+
+Admission freezes the validated scenario into an immutable, deterministic
+snapshot: defaults filled in for element parameters and radio, the model
+revision and polarization pinned, `nodes`/`ticks` preserved verbatim, so
+re-resolution yields identical bytes and persisted replay matches. Provenance
+reuses the accepted link-budget provenance and adds
+`time_convention: "slot-aligned-ticks-v1"`; tick time derives from the tick
+index and the slot duration implied by `subcarrier_spacing_hz`, and no
+timestamp is stored. Tick execution, streaming and per-tick results are not
+implemented yet: an admitted scenario is validated and queued only, and its
+worker evaluation is a temporary stub that fails until the execution ticket
+lands. The shared admission snapshot/provenance and persistence contracts
+apply; no result, export or PHY work exists for this kind yet.
+
+```json
+{
+  "schema_version": 1,
+  "kind": "link.uma-los.timeline",
+  "carrier_hz": 3500000000,
+  "model": { "id": "uma-los-link-budget", "revision": "uma-los-timeline-v1" },
+  "nodes": {
+    "gnb": {
+      "position_m": [0, 0, 25],
+      "orientation": { "bearing_deg": 0, "downtilt_deg": 0, "slant_deg": 0 },
+      "panel": {
+        "rows": 4,
+        "columns": 4,
+        "horizontal_spacing_wavelengths": 0.5,
+        "vertical_spacing_wavelengths": 0.5
+      }
+    },
+    "ue": {
+      "panel": {
+        "rows": 1,
+        "columns": 1,
+        "horizontal_spacing_wavelengths": 0.5,
+        "vertical_spacing_wavelengths": 0.5
+      }
+    }
+  },
+  "ticks": [
+    {
+      "ue": {
+        "position_m": [100, 0, 1.5],
+        "orientation": { "bearing_deg": 180, "downtilt_deg": 0, "slant_deg": 0 }
+      }
+    },
+    {
+      "ue": {
+        "position_m": [100.005, 0, 1.5],
+        "orientation": { "bearing_deg": 180, "downtilt_deg": 0, "slant_deg": 0 }
+      }
+    }
+  ]
+}
+```

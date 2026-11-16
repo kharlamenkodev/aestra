@@ -53,7 +53,7 @@ impl ArrayEndpoint {
 }
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct PanelInput {
+pub(in crate::workload) struct PanelInput {
     rows: u32,
     columns: u32,
     horizontal_spacing_wavelengths: f64,
@@ -220,6 +220,7 @@ pub(super) use sweep::{SweepInput, SweepWorkload};
 
 mod budget;
 pub(super) use budget::{BudgetInput, BudgetWorkload, DistanceInput, DistanceWorkload};
+pub(in crate::workload) use budget::{BudgetReference, Radio, RadioInput};
 
 impl ScalarObservation for ArrayWorkload<'_> {
     fn observation(&self) -> Result<Value, crate::workload::EvaluationFailure> {

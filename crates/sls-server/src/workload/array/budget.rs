@@ -18,21 +18,21 @@ pub(crate) struct BudgetInput {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RadioInput {
+pub(in crate::workload) struct RadioInput {
     total_conducted_power_dbm: Option<f64>,
     channel_bandwidth_hz: Option<f64>,
     subcarrier_spacing_hz: Option<f64>,
     source_temperature_k: Option<f64>,
     ue_noise_figure_db: Option<f64>,
 }
-struct Radio<'a> {
+pub(in crate::workload) struct Radio<'a> {
     input: Option<&'a RadioInput>,
 }
 impl<'a> Radio<'a> {
-    fn new(input: Option<&'a RadioInput>) -> Self {
+    pub(in crate::workload) fn new(input: Option<&'a RadioInput>) -> Self {
         Self { input }
     }
-    fn resolved(&self) -> ResolvedRadio {
+    pub(in crate::workload) fn resolved(&self) -> ResolvedRadio {
         ResolvedRadio {
             total_conducted_power_dbm: self
                 .input
@@ -55,10 +55,10 @@ impl<'a> Radio<'a> {
     }
 }
 #[derive(Serialize)]
-struct ResolvedRadio {
+pub(in crate::workload) struct ResolvedRadio {
     total_conducted_power_dbm: f64,
     channel_bandwidth_hz: f64,
-    subcarrier_spacing_hz: f64,
+    pub(in crate::workload) subcarrier_spacing_hz: f64,
     source_temperature_k: f64,
     ue_noise_figure_db: f64,
 }
@@ -95,14 +95,14 @@ impl Evaluation for BudgetWorkload<'_> {
         BudgetReference::new("uma-los-budget-v1").provenance()
     }
 }
-struct BudgetReference {
+pub(in crate::workload) struct BudgetReference {
     revision: &'static str,
 }
 impl BudgetReference {
-    fn new(revision: &'static str) -> Self {
+    pub(in crate::workload) fn new(revision: &'static str) -> Self {
         Self { revision }
     }
-    fn provenance(&self) -> Value {
+    pub(in crate::workload) fn provenance(&self) -> Value {
         json!({"engine_version":env!("CARGO_PKG_VERSION"),"model_id":"uma-los-link-budget",
             "model_revision":self.revision,
             "antenna":ArrayReference::new("tr38901-19.1.0-array-v1").provenance(),

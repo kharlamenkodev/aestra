@@ -903,27 +903,30 @@ mod budget;
 #[path = "http/distance.rs"]
 mod distance;
 
+#[path = "http/timeline.rs"]
+mod timeline;
+
 #[path = "http/export.rs"]
 mod export;
 
 #[test]
-fn advertises_all_supported_workloads_including_the_los_distance_sweep() {
+fn advertises_all_supported_workloads_including_the_timeline_scenario() {
     assert_eq!(
         ApiCase::new("capabilities")
             .observe()
             .expect("read public capabilities")["supported_workloads"],
-        json!([{"kind":"link.uma-los.evaluate","schema_versions":[1]},{"kind":"antenna.element.evaluate","schema_versions":[1]},{"kind":"antenna.endpoints.evaluate","schema_versions":[1]},{"kind":"antenna.array.evaluate","schema_versions":[1]},{"kind":"antenna.array.sweep","schema_versions":[1]},{"kind":"propagation.uma-los.evaluate","schema_versions":[1]},{"kind":"link.uma-los.sweep","schema_versions":[1]}]),
-        "public discovery must retain prior workloads and advertise the distance sweep schema"
+        json!([{"kind":"link.uma-los.evaluate","schema_versions":[1]},{"kind":"antenna.element.evaluate","schema_versions":[1]},{"kind":"antenna.endpoints.evaluate","schema_versions":[1]},{"kind":"antenna.array.evaluate","schema_versions":[1]},{"kind":"antenna.array.sweep","schema_versions":[1]},{"kind":"propagation.uma-los.evaluate","schema_versions":[1]},{"kind":"link.uma-los.sweep","schema_versions":[1]},{"kind":"link.uma-los.timeline","schema_versions":[1]}]),
+        "public discovery must retain prior workloads and advertise the timeline scenario schema"
     );
 }
 #[test]
-fn advertises_all_model_revisions_including_the_los_distance_sweep() {
+fn advertises_all_model_revisions_including_the_timeline_scenario() {
     assert_eq!(
         ApiCase::new("capabilities")
             .observe()
             .expect("read public capabilities")["model_revisions"],
-        json!([{"model_id":"uma-los-link-budget","revision":"uma-los-budget-v1"},{"model_id":"3gpp-element","revision":"tr38901-19.1.0-v1"},{"model_id":"3gpp-element","revision":"tr38901-19.1.0-orientation-v1"},{"model_id":"3gpp-array","revision":"tr38901-19.1.0-array-v1"},{"model_id":"3gpp-uma-los","revision":"tr38901-19.1.0-uma-los-v1"},{"model_id":"uma-los-link-budget","revision":"uma-los-distance-v1"}]),
-        "public discovery must retain prior model selections and advertise the distance revision"
+        json!([{"model_id":"uma-los-link-budget","revision":"uma-los-budget-v1"},{"model_id":"3gpp-element","revision":"tr38901-19.1.0-v1"},{"model_id":"3gpp-element","revision":"tr38901-19.1.0-orientation-v1"},{"model_id":"3gpp-array","revision":"tr38901-19.1.0-array-v1"},{"model_id":"3gpp-uma-los","revision":"tr38901-19.1.0-uma-los-v1"},{"model_id":"uma-los-link-budget","revision":"uma-los-distance-v1"},{"model_id":"uma-los-link-budget","revision":"uma-los-timeline-v1"}]),
+        "public discovery must retain prior model selections and advertise the timeline revision"
     );
 }
 struct CapabilitySchema {
@@ -956,12 +959,12 @@ impl CapabilitySchema {
     }
 }
 #[test]
-fn documents_the_distance_sweep_in_the_served_server_workload_enum() {
-    assert_eq!(CapabilitySchema::new("/properties/supported_workloads/items/properties/kind/enum").agreement("antenna.element.evaluate antenna.endpoints.evaluate antenna.array.evaluate antenna.array.sweep propagation.uma-los.evaluate link.uma-los.evaluate link.uma-los.sweep"),Ok(()),"served capability schema must retain every supported workload including distance sweeps");
+fn documents_the_timeline_scenario_in_the_served_server_workload_enum() {
+    assert_eq!(CapabilitySchema::new("/properties/supported_workloads/items/properties/kind/enum").agreement("antenna.element.evaluate antenna.endpoints.evaluate antenna.array.evaluate antenna.array.sweep propagation.uma-los.evaluate link.uma-los.evaluate link.uma-los.sweep link.uma-los.timeline"),Ok(()),"served capability schema must retain every supported workload including timeline scenarios");
 }
 #[test]
-fn documents_the_distance_revision_in_the_served_server_revision_enum() {
-    assert_eq!(CapabilitySchema::new("/properties/model_revisions/items/properties/revision/enum").agreement("tr38901-19.1.0-v1 tr38901-19.1.0-orientation-v1 tr38901-19.1.0-array-v1 tr38901-19.1.0-uma-los-v1 uma-los-budget-v1 uma-los-distance-v1"),Ok(()),"served capability schema must retain every implemented revision including the distance revision");
+fn documents_the_timeline_revision_in_the_served_server_revision_enum() {
+    assert_eq!(CapabilitySchema::new("/properties/model_revisions/items/properties/revision/enum").agreement("tr38901-19.1.0-v1 tr38901-19.1.0-orientation-v1 tr38901-19.1.0-array-v1 tr38901-19.1.0-uma-los-v1 uma-los-budget-v1 uma-los-distance-v1 uma-los-timeline-v1"),Ok(()),"served capability schema must retain every implemented revision including the timeline revision");
 }
 
 #[test]

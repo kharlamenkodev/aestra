@@ -3,7 +3,7 @@
   "info": {
     "title": "SLS implemented local server API",
     "version": "0.1.0",
-    "description": "Implemented seven accepted antenna/LOS workloads, global FIFO and cancellation, project-local schema-1 run persistence, and read-only JSON/CSV export of completed runs. Reopening a project after restart fails unfinished prior-boot jobs with server_interrupted without resuming computation. Complete terminal snapshots/results remain immutable. A succeeded job exports one canonical flattened table plus a manifest; failed, cancelled or unfinished jobs return 409 result_not_available. Mutations require application/json and Content-Length <=65536; responses include X-Request-Id and Cache-Control: no-store."
+    "description": "Implemented eight accepted antenna/LOS workloads, global FIFO and cancellation, project-local schema-1 run persistence, and read-only JSON/CSV export of completed runs. Reopening a project after restart fails unfinished prior-boot jobs with server_interrupted without resuming computation. Complete terminal snapshots/results remain immutable. A succeeded job exports one canonical flattened table plus a manifest; failed, cancelled or unfinished jobs return 409 result_not_available. Mutations require application/json and Content-Length <=65536; responses include X-Request-Id and Cache-Control: no-store."
   },
   "servers": [
     {
@@ -108,7 +108,7 @@
             "$ref": "#/components/responses/Problem"
           }
         },
-        "description": "job_submission is true; cancellation is true; durable_jobs is true; exports is true. Supported workloads: antenna.element.evaluate, antenna.endpoints.evaluate, antenna.array.evaluate and antenna.array.sweep with their pinned revisions. Also supports propagation.uma-los.evaluate with model 3gpp-uma-los and revision tr38901-19.1.0-uma-los-v1. Also supports link.uma-los.evaluate, model uma-los-link-budget, revision uma-los-budget-v1. Also supports link.uma-los.sweep, model uma-los-link-budget, revision uma-los-distance-v1."
+        "description": "job_submission is true; cancellation is true; durable_jobs is true; exports is true. Supported workloads: antenna.element.evaluate, antenna.endpoints.evaluate, antenna.array.evaluate and antenna.array.sweep with their pinned revisions. Also supports propagation.uma-los.evaluate with model 3gpp-uma-los and revision tr38901-19.1.0-uma-los-v1. Also supports link.uma-los.evaluate, model uma-los-link-budget, revision uma-los-budget-v1. Also supports link.uma-los.sweep, model uma-los-link-budget, revision uma-los-distance-v1. Also supports link.uma-los.timeline, model uma-los-link-budget, revision uma-los-timeline-v1; admission and scenario validation only, tick execution is not implemented yet."
       }
     },
     "/v1/openapi.json": {
@@ -336,7 +336,7 @@
       },
       "post": {
         "operationId": "submitJob",
-        "summary": "Admit one of the seven supported workloads asynchronously",
+        "summary": "Admit one of the eight supported workloads asynchronously",
         "parameters": [
           {
             "$ref": "#/components/parameters/ProjectId"
@@ -1545,7 +1545,8 @@
                     "antenna.array.sweep",
                     "propagation.uma-los.evaluate",
                     "link.uma-los.evaluate",
-                    "link.uma-los.sweep"
+                    "link.uma-los.sweep",
+                    "link.uma-los.timeline"
                   ]
                 },
                 "schema_versions": {
@@ -1581,7 +1582,8 @@
                     "tr38901-19.1.0-array-v1",
                     "tr38901-19.1.0-uma-los-v1",
                     "uma-los-budget-v1",
-                    "uma-los-distance-v1"
+                    "uma-los-distance-v1",
+                    "uma-los-timeline-v1"
                   ]
                 }
               },
@@ -1859,6 +1861,9 @@
           },
           {
             "$ref": "#/components/schemas/DistanceProvenance"
+          },
+          {
+            "$ref": "#/components/schemas/TimelineProvenance"
           }
         ]
       },
@@ -2193,6 +2198,9 @@
           },
           {
             "$ref": "#/components/schemas/DistanceConfiguration"
+          },
+          {
+            "$ref": "#/components/schemas/TimelineConfiguration"
           }
         ]
       },
@@ -2259,6 +2267,9 @@
           },
           {
             "$ref": "#/components/schemas/DistanceResolvedConfiguration"
+          },
+          {
+            "$ref": "#/components/schemas/TimelineResolvedConfiguration"
           }
         ]
       },
@@ -2550,7 +2561,7 @@
           "vertical_spacing_wavelengths"
         ],
         "additionalProperties": false,
-        "description": "Execution supports rows/columns 1\u20138 and spacing ratios [0.1,1]. Defaults: gNodeB 4x4, UE 1x1, both 0.5 wavelengths. Finite range errors are admitted and fail execution."
+        "description": "Execution supports rows/columns 1–8 and spacing ratios [0.1,1]. Defaults: gNodeB 4x4, UE 1x1, both 0.5 wavelengths. Finite range errors are admitted and fail execution."
       },
       "ArraySteering": {
         "oneOf": [
@@ -2897,7 +2908,7 @@
           "coefficient"
         ],
         "additionalProperties": false,
-        "description": "Phase matrix [UE element][gNodeB element] in principal radians [-pi,pi), row-major centered y\u2013z panels, columns fastest. Positive time, negative distance phase. Coefficient includes element amplitudes, normalized array factors and center phase; no attenuation, conducted-power value, noise or SNR. c=299792458 m/s."
+        "description": "Phase matrix [UE element][gNodeB element] in principal radians [-pi,pi), row-major centered y–z panels, columns fastest. Positive time, negative distance phase. Coefficient includes element amplitudes, normalized array factors and center phase; no attenuation, conducted-power value, noise or SNR. c=299792458 m/s."
       },
       "SweepEndpoint": {
         "type": "object",
@@ -3892,6 +3903,329 @@
           "geometry_convention"
         ],
         "additionalProperties": false
+      },
+      "TimelineConfiguration": {
+        "type": "object",
+        "properties": {
+          "schema_version": {
+            "const": 1
+          },
+          "kind": {
+            "const": "link.uma-los.timeline"
+          },
+          "model": {
+            "$ref": "#/components/schemas/TimelineModelSelection"
+          },
+          "carrier_hz": {
+            "type": "number"
+          },
+          "polarization": {
+            "anyOf": [
+              {
+                "const": "matched-single"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "radio": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BudgetRadio"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nodes": {
+            "type": "object",
+            "properties": {
+              "gnb": {
+                "$ref": "#/components/schemas/TimelineNode"
+              },
+              "ue": {
+                "$ref": "#/components/schemas/TimelineNode"
+              }
+            },
+            "required": [
+              "gnb",
+              "ue"
+            ],
+            "additionalProperties": false
+          },
+          "ticks": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/components/schemas/TimelineTickState"
+              }
+            }
+          }
+        },
+        "required": [
+          "schema_version",
+          "kind",
+          "model",
+          "carrier_hz",
+          "nodes",
+          "ticks"
+        ],
+        "additionalProperties": false,
+        "description": "Admission-only time-evolving scenario for the accepted UMa LOS link budget. Node keys must be exactly gnb and ue; each node is static (both position_m and orientation, then absent from every tick) or dynamic (neither, then present in every tick); half-states fail admission. Ticks must be non-empty, each frame holds exactly the dynamic nodes, positions finite in [-10000,10000] m, orientation angles finite in [-180,180] deg. Tick execution is not implemented yet; a scenario is validated and frozen only."
+      },
+      "TimelineModelSelection": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "const": "uma-los-link-budget"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "const": "uma-los-timeline-v1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "TimelineNode": {
+        "type": "object",
+        "properties": {
+          "position_m": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "orientation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Orientation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "panel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArrayPanel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "element_parameters": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ElementParameters"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "description": "Static node identity section. A node declares both position_m and orientation (static) or neither (dynamic); panels and element parameters stay immutable for the whole run and default as in the array and element workloads."
+      },
+      "TimelineTickState": {
+        "type": "object",
+        "properties": {
+          "position_m": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "orientation": {
+            "$ref": "#/components/schemas/Orientation"
+          }
+        },
+        "required": [
+          "position_m",
+          "orientation"
+        ],
+        "additionalProperties": false,
+        "description": "Per-tick dynamic node state; the tick index times the slot duration derived from radio.subcarrier_spacing_hz is the tick time, and no timestamp is stored."
+      },
+      "TimelineResolvedConfiguration": {
+        "type": "object",
+        "properties": {
+          "schema_version": {
+            "const": 1
+          },
+          "kind": {
+            "const": "link.uma-los.timeline"
+          },
+          "model": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "const": "uma-los-link-budget"
+              },
+              "revision": {
+                "const": "uma-los-timeline-v1"
+              }
+            },
+            "required": [
+              "id",
+              "revision"
+            ],
+            "additionalProperties": false
+          },
+          "carrier_hz": {
+            "type": "number"
+          },
+          "polarization": {
+            "const": "matched-single"
+          },
+          "radio": {
+            "$ref": "#/components/schemas/ResolvedBudgetRadio"
+          },
+          "nodes": {
+            "type": "object",
+            "properties": {
+              "gnb": {
+                "$ref": "#/components/schemas/TimelineResolvedNode"
+              },
+              "ue": {
+                "$ref": "#/components/schemas/TimelineResolvedNode"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ticks": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/components/schemas/TimelineTickState"
+              }
+            }
+          }
+        },
+        "required": [
+          "schema_version",
+          "kind",
+          "model",
+          "carrier_hz",
+          "polarization",
+          "radio",
+          "nodes",
+          "ticks"
+        ],
+        "additionalProperties": false,
+        "description": "Deterministic frozen snapshot of the validated scenario; identical bytes on re-resolution so persisted replay matches. Defaults are filled in for element parameters and radio; the model revision and polarization are pinned; nodes and ticks are preserved verbatim."
+      },
+      "TimelineResolvedNode": {
+        "type": "object",
+        "properties": {
+          "position_m": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "orientation": {
+            "$ref": "#/components/schemas/Orientation"
+          },
+          "panel": {
+            "$ref": "#/components/schemas/ArrayPanel"
+          },
+          "element_parameters": {
+            "$ref": "#/components/schemas/ElementParameters"
+          }
+        },
+        "required": [
+          "element_parameters"
+        ],
+        "additionalProperties": false,
+        "description": "A static node keeps its position_m and orientation; a dynamic node keeps neither and appears in every tick frame."
+      },
+      "TimelineProvenance": {
+        "type": "object",
+        "properties": {
+          "engine_version": {
+            "type": "string"
+          },
+          "model_id": {
+            "const": "uma-los-link-budget"
+          },
+          "model_revision": {
+            "const": "uma-los-timeline-v1"
+          },
+          "antenna": {
+            "$ref": "#/components/schemas/ModelProvenance"
+          },
+          "propagation": {
+            "$ref": "#/components/schemas/BudgetPropagationProvenance"
+          },
+          "boltzmann_j_per_k": {
+            "const": 1.380649e-23
+          },
+          "noise_figure_reference_temperature_k": {
+            "const": 290
+          },
+          "power_convention": {
+            "const": "total-conducted-unit-norm-v1"
+          },
+          "bandwidth_convention": {
+            "const": "matched-rectangular-channel-v1"
+          },
+          "noise_convention": {
+            "const": "source-plus-fixed-receiver-temperature-v1"
+          },
+          "subcarrier_spacing_role": {
+            "const": "validated-metadata-only"
+          },
+          "references": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "time_convention": {
+            "const": "slot-aligned-ticks-v1"
+          }
+        },
+        "required": [
+          "engine_version",
+          "model_id",
+          "model_revision",
+          "antenna",
+          "propagation",
+          "boltzmann_j_per_k",
+          "noise_figure_reference_temperature_k",
+          "power_convention",
+          "bandwidth_convention",
+          "noise_convention",
+          "subcarrier_spacing_role",
+          "references",
+          "time_convention"
+        ],
+        "additionalProperties": false,
+        "description": "Accepted link-budget provenance plus the slot-aligned tick time convention; tick execution and per-tick results are not implemented yet."
       }
     },
     "responses": {

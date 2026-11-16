@@ -1,5 +1,6 @@
 mod array;
 mod propagation;
+mod timeline;
 use crate::jobs::AdmissionError;
 use array::{
     ArrayInput, ArrayWorkload, BudgetInput, BudgetWorkload, DistanceInput, DistanceWorkload,
@@ -12,6 +13,7 @@ use sls_core::{
     Antenna, Direction as Ray, Element, EndpointResponse, Orientation as Rotation, OrientedLink,
     Parameters, Response,
 };
+pub(crate) use timeline::{TimelineInput, TimelineWorkload};
 
 #[derive(Deserialize)]
 #[serde(tag = "kind")]
@@ -30,6 +32,8 @@ pub(crate) enum Configuration {
     Array(ArrayInput),
     #[serde(rename = "antenna.array.sweep")]
     Sweep(SweepInput),
+    #[serde(rename = "link.uma-los.timeline")]
+    Timeline(TimelineInput),
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -149,6 +153,12 @@ impl Workload {
                 "3gpp-element",
                 "tr38901-19.1.0-orientation-v1",
             ),
+            Configuration::Timeline(input) => (
+                &input.model,
+                input.schema_version,
+                "uma-los-link-budget",
+                "uma-los-timeline-v1",
+            ),
         }
     }
 }
@@ -174,6 +184,7 @@ impl Evaluation for Workload {
             Configuration::Los(input) => return LosWorkload::new(input).resolved(),
             Configuration::Sweep(input) => return SweepWorkload::new(input).resolved(),
             Configuration::Array(input) => return ArrayWorkload::new(input).resolved(),
+            Configuration::Timeline(input) => return TimelineWorkload::new(input).resolved(),
             Configuration::Element(input) => json!({"kind":"antenna.element.evaluate",
                 "direction":{"zenith_deg":input.direction.zenith_deg,"azimuth_deg":input.direction.azimuth_deg},
                 "element_parameters":Pattern::new(input.element_parameters.as_ref()).resolved()}),
@@ -212,6 +223,9 @@ impl Evaluation for Workload {
         }
         if let Configuration::Array(input) = &self.input {
             return ArrayWorkload::new(input).provenance();
+        }
+        if let Configuration::Timeline(input) = &self.input {
+            return TimelineWorkload::new(input).provenance();
         }
         let mut provenance = json!({"engine_version":env!("CARGO_PKG_VERSION"),
             "model_id":"3gpp-element","model_revision":self.selection().3,
@@ -358,6 +372,11 @@ impl CooperativeEvaluation for Workload {
         progress: &dyn crate::EvaluationProgress,
     ) -> Result<crate::EvaluationOutcome, EvaluationFailure> {
         let scalar: Box<dyn ScalarObservation + '_> = match &self.input {
+            Configuration::Timeline(_) => {
+                return Err(EvaluationFailure::Runtime(
+                    "timeline execution lands in ticket 14".into(),
+                ));
+            }
             Configuration::Distance(input) => {
                 return DistanceWorkload::new(input).controlled(progress);
             }
