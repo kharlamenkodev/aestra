@@ -8,16 +8,19 @@ This local specification retains the original planning context and subsequent ex
 The project now implements the antenna and deterministic LOS/link-budget slices. No external issue
 tracker is required.
 
-## Current scope decision (2026-11-15)
+## Current scope decision (2026-11-16)
 
-Finish persistence (ticket 11) and JSON/CSV export (ticket 12). Tickets 13–16 are removed from
-the active implementation queue and marked **future-discussion**. PDSCH reference research, allocation,
-BLER/goodput prediction and the integrated PHY sweep are retained below as future discussion notes,
-not current delivery requirements. Stop automatic ticket implementation after ticket 12.
+Tickets 01–12 are complete, independently reviewed, committed and verified on main. Tickets 13–16
+remain **future-discussion**; PDSCH reference research, allocation, BLER/goodput prediction and the
+integrated PHY sweep are retained below as future discussion notes, not delivery requirements.
 
-The next discussion focus is radio-channel metrics and scenario creation/application workflows.
-No new workflow or numerical model is specified by this note. Existing Release 19 guidance,
-implemented numerical contracts and contributor rules remain applicable.
+The next milestone is **time-evolving scenarios**: a `link.uma-los.timeline` workload that advances
+one gNodeB and one UE through discrete slot-aligned ticks, reusing the accepted antenna and
+deterministic UMa LOS link-budget contracts. The scenario design was settled on 2026-11-16 and is
+recorded in [Time-evolving scenarios](#time-evolving-scenarios). No scheduler, MAC/RLC/PDCP protocol
+stack, traffic model, multi-node interference or stochastic channel is authorized by this note;
+those remain deferred. Existing Release 19 guidance, implemented numerical contracts and
+contributor rules remain applicable.
 
 ## Problem Statement
 
@@ -115,6 +118,54 @@ These are agreed configurable project defaults, not a claim that this combinatio
 42. As a radio engineer, I want a later PDSCH abstraction with configured MCS and allocation, so that I can connect link quality to transport-block errors.
 43. As a radio engineer, I want expected goodput for that allocation and error probability, so that I can evaluate delivered payload under the stated idealized assumptions.
 44. As a verification engineer, I want BLER-curve provenance and supported ranges, so that interpolation or extrapolation cannot silently invalidate a result.
+45. As a radio engineer, I want to run a time-evolving scenario in which the UE moves along a trajectory and the gNodeB beam tracks it, so that I can inspect link quality across a sequence of time steps.
+
+## Time-evolving scenarios
+
+Settled 2026-11-16, before implementation. This milestone advances the accepted single
+gNodeB/UE deterministic LOS link through time; it reuses the antenna and UMa LOS link-budget
+contracts and the existing job/queue/persistence/export machinery, adding a time axis only.
+
+### Scope and time model
+
+- One gNodeB and one UE. Node identity is generic (a `nodes` map) so a future multi-node
+  extension needs no format change, but **no interference, SINR, scheduling, multi-user or
+  multi-cell behavior is introduced** here.
+- Time advances in **fixed discrete ticks equal to NR slots**: the tick duration is derived
+  from `radio.subcarrier_spacing_hz`. Evaluation is deterministic — identical resolved inputs
+  yield identical ticks; no random seed, fading, or stochastic channel.
+- gNodeB steering is **automatic geometric tracking** toward the UE, derived per tick and never
+  stored in the scenario.
+
+### Scenario representation (TOML)
+
+A scenario is a TOML document submitted through the existing `sls run --config` path, with a
+static identity section and an ordered `ticks` sequence:
+
+- **Static identity**: `carrier_hz`, `model`, `radio`, and each node's `panel` and
+  `element_parameters`; immutable for the whole run.
+- **Dynamic state** is node-level: a static node declares `position_m` and `orientation` once in
+  the static section and never appears in `ticks`; a dynamic node appears in every frame with
+  its `{position_m, orientation}`.
+- Time is derived: tick `i` occurs at `t = i × slot_duration`; no timestamp is stored.
+- The per-tick node object is the extension point for a future per-tick traffic `rate`
+  (scheduler and PDCP/MAC/RLC are deferred).
+
+### Output and streaming
+
+Each tick produces one row: `tick`, `t_s`, the per-tick node positions and orientations, then
+the full link-budget observation (gNodeB/UE element/array/total gains, path loss, distances,
+breakpoint, branch, received signal/noise in W and dBm, SNR, bandwidths) — reusing the accepted
+column vocabulary so persistence, the TUI and JSON/CSV export apply unchanged.
+
+Large scenarios are streamed: the client parses the scenario locally and streams the static
+configuration and tick entries to the server over HTTP; the server stores them in job-owned
+storage and the worker reads ticks one at a time during execution, appending result rows
+incrementally. Scenario files stay on the client and the server never reads a file path; the run
+consumes an immutable job-owned copy, so later edits to the source file do not change an admitted
+run. There is no fixed tick-count limit, and the streamed scenario path is not subject to the
+ordinary request-size cap. The resolved per-tick format is intended to be emitted directly by a
+future scenario-maker application, so preview equals simulation.
 
 ## Implementation Decisions
 
@@ -212,12 +263,13 @@ Add a small number of process and terminal smoke checks for behavior the HTTP bo
 - Uplink, other NR physical channels, or a complete protocol stack.
 - Inter-cell or inter-user interference and SINR modeling.
 - NLOS, LOS-probability selection, outdoor-to-indoor penetration, shadow fading, and clustered multipath.
-- Mobility, Doppler evolution, temporal correlation, and spatial-consistency evolution.
+- Mobility, Doppler evolution, temporal correlation, and spatial-consistency evolution (deterministic endpoint trajectories over time are in scope; channel Doppler/temporal correlation are not).
 - Multiple PDSCH spatial layers, cross-polarized operation, beam search, practical CSI estimation, and feedback.
 - Adaptive MCS, HARQ retransmissions, scheduling, and non-full-buffer traffic in the first PHY abstraction.
+- Scheduling, traffic generation, and the PDCP/MAC/RLC protocol stack, including in the time-evolving scenarios.
 - Runtime waveform simulation, a required GPU, or a required Python numerical runtime.
 - TUI configuration editing, TUI job submission, interactive plots, and a graphical desktop/web interface in the initial interface.
-- Remote deployment, authentication, multi-user tenancy, and concurrent job execution in the first server.
+- Remote deployment, authentication, multi-user tenancy, and concurrent job execution in the first server (the streamed-scenario design is forward-compatible with a remote client, but the server remains loopback-only for now).
 - Automatic resumption/checkpointing of unfinished computation after server failure; no such behavior has been agreed.
 - A claim of full 3GPP simulator conformance or complete TR 38.901 calibration.
 
