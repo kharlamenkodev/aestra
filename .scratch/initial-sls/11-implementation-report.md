@@ -1,6 +1,6 @@
 # Ticket11 implementation report
 
-Status: **implemented, independently Kimi-accepted and integrated**, pending fresh main verification.
+Status: **implemented, independently Kimi-accepted, integrated and verified on main**.
 Final local verification passed the complete gate recorded below after the first review's validation
 finding was corrected. Independent re-review found zero Standards or Spec findings and accepted the
 ticket for parent commit/integration. The accepted state is recorded in
@@ -253,7 +253,10 @@ Evidence copies: `/tmp/opencode/sls11-exclusive-minimum-stages.tsv` and
 The final pass is finite worktree evidence, not a repaired-host or universal timing
 claim. Earlier failures remain above; no physical power-loss, arbitrary numeric
 integrity, automatic resumption, relocation migration, exports or later PHY scope
-is claimed. Independent Kimi re-review accepted the implementation; fresh main verification remains pending.
+is claimed. Independent Kimi re-review accepted the implementation. Fresh plain main CI at merge
+`6e72fef` also passed all 18 stages and 902/902 instrumented tests; its log is
+`/tmp/opencode/sls11-main-ci.log`, SHA-256
+`d02f11900c3d0cebedb4d9fd086a56e485961834db45ad3c01ad3c0738b7c8e1`.
 
 ## Separate manual EO / Angry Tests audit
 

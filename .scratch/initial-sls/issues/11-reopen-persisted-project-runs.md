@@ -4,7 +4,7 @@
 
 **Blocked by:** [10: Queue and cancel sweep jobs](10-queue-and-cancel-sweep-jobs.md).
 
-**Status:** completed, independently Kimi-accepted and integrated; complete worktree pipeline passed; fresh main verification pending
+**Status:** completed, independently Kimi-accepted, integrated and verified on main
 
 - [x] Before durable execution is implemented, record the chosen behavior for unfinished jobs after restart and reconcile it with the agreed cancellation/partial-result contract; automatic computation resumption remains out of scope.
 - [x] Persist completed results, immutable resolved configuration, model/specification/reference identifiers, and relevant run metadata independently of later source-configuration edits.
@@ -27,4 +27,4 @@ Source: [initial SLS specification](../spec.md). Every implementation ticket mus
 [contributor rules](../../../CONTRIBUTING.md), including EO/Angry Tests priority and the complete
 local pipeline after final code changes. Infrastructure already committed is not work to recreate.
 
-Implementation and evidence: [report](../11-implementation-report.md), [chosen recovery contract](../11-operational-contract.md), [independent acceptance](../11-kimi-accepted.txt). Fresh main verification remains pending.
+Implementation and evidence: [report](../11-implementation-report.md), [chosen recovery contract](../11-operational-contract.md), [independent acceptance](../11-kimi-accepted.txt). Fresh main verification passed all 18 stages and 902 instrumented tests.

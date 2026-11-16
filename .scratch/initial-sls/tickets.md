@@ -2,9 +2,8 @@
 
 ## Current delivery plan (2026-11-15)
 
-- Tickets 01–10: completed, independently reviewed, committed and verified on main.
-- Ticket 11: implemented and independently accepted; integrated, pending main verification.
-- Ticket 12: JSON/CSV export; next after ticket 11 main verification.
+- Tickets 01–11: completed, independently reviewed, committed and verified on main.
+- Ticket 12: JSON/CSV export; active final implementation ticket.
 - Tickets 13–16: **future-discussion**, removed from the active implementation queue.
   Their original notes and dependency edges are retained for discussion only.
 
@@ -15,13 +14,14 @@ antenna/LOS numerical contracts remain in effect.
 
 ## Current ticket11 handoff
 
-Ticket11 is **implemented, independently Kimi-accepted and integrated**, with the first review's Low
-schema validation finding corrected and no remaining Standards or Spec findings. Plain worktree CI
-passed 18/18 stages and 902/902 instrumented tests after the final source/test edit. Fresh main
-verification remains pending. See the [ticket11 report](11-implementation-report.md),
-[accepted re-review](11-kimi-accepted.txt) and
-[pre-implementation recovery contract](11-operational-contract.md). Product changes are limited to
-ticket11. The parent-approved scope documents from `2e68668` are preserved.
+Ticket11 is **complete, independently Kimi-accepted, integrated and verified on main**. The first
+review's Low schema validation finding was corrected; re-review found no remaining Standards or Spec
+findings. Both the final worktree gate and fresh main gate passed 18/18 stages and 902/902
+instrumented tests. The main merge is `6e72fef`; its gate log is
+`/tmp/opencode/sls11-main-ci.log` with SHA-256
+`d02f11900c3d0cebedb4d9fd086a56e485961834db45ad3c01ad3c0738b7c8e1`. See the
+[ticket11 report](11-implementation-report.md), [accepted re-review](11-kimi-accepted.txt) and
+[pre-implementation recovery contract](11-operational-contract.md).
 
 ## Historical handoff notes
 
@@ -93,7 +93,7 @@ the public core/API/process testing boundaries. Public testing boundaries were c
 | 09     | completed         | [Reproduce the LOS reference distance sweep](issues/09-reproduce-los-reference-distance-sweep.md)        | 06, 08         | Run the configured 35 m to 1 km reference sweep and compare its link-budget table against independently reproducible scientific references.                                      |
 | 10     | completed         | [Queue and cancel sweep jobs](issues/10-queue-and-cancel-sweep-jobs.md)                                  | 06             | Submit multiple sweeps, observe one executing job and queued work, and cancel queued or executing jobs from the API and monitor TUI.                                             |
 | 11     | completed         | [Reopen persisted project runs](issues/11-reopen-persisted-project-runs.md)                              | 10             | Close clients, restart the server, and reopen the same project to inspect completed run records and results with their original resolved inputs.                                 |
-| 12     | next              | [Export job results as JSON and CSV](issues/12-export-job-results-as-json-and-csv.md)                    | 06             | Export a completed observation or sweep through the TUI/public API and use its JSON or CSV values in external analysis without losing interpretation.                            |
+| 12     | in-progress       | [Export job results as JSON and CSV](issues/12-export-job-results-as-json-and-csv.md)                    | 06             | Export a completed observation or sweep through the TUI/public API and use its JSON or CSV values in external analysis without losing interpretation.                            |
 | 13     | future-discussion | [Pin a PDSCH operating-point and reference contract](issues/13-pin-pdsch-reference-contract.md)          | None           | Produce the bounded, reviewable receiver/allocation/curve contract and independent reference evidence required before implementing PHY abstraction.                              |
 | 14     | future-discussion | [Report PDSCH allocation and transport-block size](issues/14-report-pdsch-allocation-and-block-size.md)  | 03, 13         | Submit a supported configured MCS/allocation and inspect the resolved PDSCH resource accounting and transport-block size as a job result.                                        |
 | 15     | future-discussion | [Predict PDSCH BLER and expected goodput](issues/15-predict-pdsch-bler-and-goodput.md)                   | 08, 14         | Evaluate one supported PDSCH link using the LOS link quality and configured allocation, and inspect transport-block BLER and expected goodput.                                   |

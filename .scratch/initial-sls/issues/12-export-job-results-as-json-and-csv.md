@@ -4,7 +4,7 @@
 
 **Blocked by:** [06: Run validated antenna angular sweeps](06-run-validated-antenna-angular-sweeps.md).
 
-**Status:** ready-for-agent
+**Status:** in-progress; final scheduled implementation ticket
 
 - [ ] Define the exported schema, numerical precision, units/column naming, row ordering, and model/input provenance needed to interpret an exported run.
 - [ ] TUI export retrieves the same job results visible through the public API; a single-point result and a multirow sweep are both supported.
