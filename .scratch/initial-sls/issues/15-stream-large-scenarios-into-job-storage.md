@@ -2,7 +2,7 @@
 
 **Blocked by:** [14: Run the per-tick simulation loop](14-run-per-tick-simulation-loop.md).
 
-**Status:** ready-for-agent
+**Status:** completed
 
 > Read first: the ticket 13/14 briefs, `crates/sls-server/src/service.rs` (admission, `JsonBody`,
 > the 65536-byte cap), `jobs.rs` (submit/`JobLifecycle`), `record.rs` (`LocalRecord`/`Publish`),

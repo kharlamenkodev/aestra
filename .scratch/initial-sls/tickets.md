@@ -1,10 +1,10 @@
 # Initial SLS tickets
 
-## Current delivery plan (2026-11-16)
+## Current delivery plan (2026-11-17)
 
-- Tickets 01–14: completed, independently reviewed, committed and verified on main.
-- Tickets 15–17: **ready-for-agent** — the time-evolving scenarios milestone (streaming in/out and
-  the evaluation scenario).
+- Tickets 01–15: completed, independently reviewed, committed and verified on main.
+- Tickets 16–17: **ready-for-agent** — the time-evolving scenarios milestone (incremental result
+  streaming and the evaluation scenario).
 - The former PDSCH tickets are retained as unnumbered **drafts** for future discussion only.
 
 The next milestone is time-evolving scenarios; see the
@@ -12,6 +12,22 @@ The next milestone is time-evolving scenarios; see the
 No scheduler, MAC/RLC/PDCP stack, traffic model, multi-node interference or stochastic channel is
 authorized. The Release 19 baseline and implemented antenna/LOS numerical contracts remain in
 effect.
+
+## Current ticket15 handoff
+
+Ticket15 is **complete, independently accepted, integrated and verified on main**. Implemented by
+Kimi, reviewed by DeepSeek V4.1 Flash across four read-only rounds; the review surfaced a HIGH
+truncated-stream data-integrity defect (a mid-stream abort was silently accepted as a completed
+run) plus error-classification and test-discipline gaps, all resolved via the `X-Tick-Count` header,
+three-way 422/500/409 classification, and a narrow `TimelineEvaluation` contract. Both the final
+worktree gate and the fresh main gate passed 18/18 stages and 1055/1055 instrumented tests (smoke 19,
+unit 120, integration 757, E2E 159). The main merge is `dda74e1`; the main gate log is
+`/tmp/sls15-main-ci2.log` with SHA-256
+`9041a228837803c62c19f8b2f66dbf9fe2a2292482659f03b22f7932af98ebc5`. See the
+[ticket15 report](15-implementation-report.md). Also, the fast-test timeout was relaxed from 100 ms
+to 1 s (`918ed61`); one streaming test (`streams_many_ticks_without_a_request_size_cap`, 620 ticks)
+is borderline at ~1.004 s under coverage instrumentation and timed out once on main — flagged for a
+follow-up deep-suite classification.
 
 ## Current ticket14 handoff
 
@@ -135,7 +151,7 @@ the public core/API/process testing boundaries. Public testing boundaries were c
 | 12     | completed       | [Export job results as JSON and CSV](issues/12-export-job-results-as-json-and-csv.md)                    | 06         | Export a completed observation or sweep through the TUI/public API and use its JSON or CSV values in external analysis without losing interpretation.                            |
 | 13     | completed       | [Introduce the scenario file format and validation](issues/13-introduce-scenario-file-format.md)         | None       | Parse, validate and freeze a TOML scenario (static identity + slot-aligned ticks) into an immutable resolved snapshot, rejecting invalid scenarios with clear diagnostics.       |
 | 14     | completed       | [Run the per-tick simulation loop](issues/14-run-per-tick-simulation-loop.md)                            | 13         | Evaluate a scenario tick-by-tick with the accepted link-budget model and auto-track steering, producing, persisting and exposing the per-tick time series.                       |
-| 15     | ready-for-agent | [Stream large scenarios into job storage](issues/15-stream-large-scenarios-into-job-storage.md)          | 14         | Stream tick entries from client to server into job-owned storage with bounded memory, removing the request-size cap and the tick-count limit.                                    |
+| 15     | completed       | [Stream large scenarios into job storage](issues/15-stream-large-scenarios-into-job-storage.md)          | 14         | Stream tick entries from client to server into job-owned storage with bounded memory, removing the request-size cap and the tick-count limit.                                    |
 | 16     | ready-for-agent | [Stream results out incrementally](issues/16-stream-results-out-incrementally.md)                        | 14         | Write the time-series result incrementally per tick and read it back incrementally on /result and export, so large outputs stay memory-bounded.                                  |
 | 17     | ready-for-agent | [Create, run, and verify the evaluation scenario](issues/17-evaluation-scenario.md)                      | 15, 16     | Run the committed 20 000-tick evaluation scenario through sls and pass every acceptance check, including the SNR-versus-time PNG.                                                |
 
