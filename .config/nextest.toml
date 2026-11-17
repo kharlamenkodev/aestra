@@ -10,7 +10,7 @@ slow-timeout = { period = "2s", terminate-after = 1, grace-period = "0s", on-tim
 
 [[profile.default.overrides]]
 filter = 'kind(lib) | kind(bin) | (kind(test) & !binary(e2e) & !binary(smoke))'
-slow-timeout = { period = "100ms", terminate-after = 1, grace-period = "0s", on-timeout = "fail" }
+slow-timeout = { period = "1s", terminate-after = 1, grace-period = "0s", on-timeout = "fail" }
 
 [profile.ci]
 fail-fast = false

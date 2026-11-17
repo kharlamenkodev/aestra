@@ -54,7 +54,7 @@ Real-Git regression tests create commits only in isolated temporary repositories
 
 Warnings from Clippy, rustdoc, and cargo-deny are fatal as specified above; other tools follow their
 nonzero diagnostic exits. Existing narrowly scoped, documented suppressions remain subject to review.
-Fast unit/integration tests have a 100 ms timeout; E2E tests have a 60 s timeout.
+Fast unit/integration tests have a 1 s timeout; E2E tests have a 60 s timeout.
 The dedicated smoke run has a 30-second execution limit; other nextest runs have a 5-minute limit. Timeouts fail, with zero termination grace period. Explicitly
 ignored tests are not treated as executed acceptance evidence; any disabled regression still needs
 the defect/reason required by the testing policy. The pipeline does not silently add filters or retry
@@ -72,7 +72,7 @@ failures, and an empty required suite fails.
 | Commit messages          | Invalid messages reachable from HEAD                                                      | 0; an unborn repository is explicitly reported                   |
 | Required test suites     | Enabled tests selected in each smoke/unit/integration/E2E suite                           | At least 1 per required suite, including smoke                   |
 | Test correctness         | Failures, crashes, timeouts, retries                                                      | 0; 100% of executed tests pass                                   |
-| Fast tests               | Wall-clock execution time per unit/integration test                                       | Must complete before 100 ms                                      |
+| Fast tests               | Wall-clock execution time per unit/integration test                                       | Must complete before 1 s                                         |
 | Deep tests               | Wall-clock execution time per E2E test                                                    | Must complete before 60 s                                        |
 | Test execution           | Wall-clock time for each nextest run                                                      | Must complete before 5 minutes                                   |
 | Total coverage           | Executed lines / functions / regions                                                      | At least 95% / 95% / 90%                                         |

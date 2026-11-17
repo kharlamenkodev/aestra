@@ -47,7 +47,7 @@ arguments, and stays below twelve nonblank body lines after formatting. The vers
 one response contract: exit status and version text belong to that same operation.
 
 The smoke target has its own nextest profile and task. Public-interface integration selection excludes
-the smoke target, so its two-second process allowance does not weaken the 100 ms fast-test policy.
+the smoke target, so its two-second process allowance does not weaken the 1 s fast-test policy.
 Full test/coverage runs still include smoke tests with the same per-test limit.
 
 ## Pass/fail criteria

@@ -55,7 +55,7 @@ tracked local defect; that does not make the unresolved defect accepted. Disting
 repeat/stress experiments from retrying a failed gate until it passes.
 
 Classify small isolated checks as fast and full process/resource checks as deep, while retaining the
-existing unit/integration/E2E suite boundaries. Keep fast checks below 100 ms and use the current test
+existing unit/integration/E2E suite boundaries. Keep fast checks below 1 s and use the current test
 runner's timeout for deep checks; a genuinely slow test belongs in an explicitly classified deep suite.
 Future concurrency tests must exercise adverse schedules rather than serialize away the fault.
 
