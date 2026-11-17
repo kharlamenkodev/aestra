@@ -5,9 +5,8 @@ use super::support::space::{RuntimeSpace, TemporaryStorage};
 use serde_json::{Value, json};
 use sls_server::{
     EvaluationFailure, EvaluationOutcome, EvaluationProgress, Exchange, Failure, HttpClient,
-    HttpService, JobEvaluation, NumericalEvaluation, RunValidity, Service, Streaming,
+    HttpService, JobEvaluation, NumericalEvaluation, Service, Streaming,
 };
-use std::error::Error;
 use std::io::{BufRead, Read, Write};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -50,23 +49,7 @@ impl Scenario {
         job.stream(&self.frames())?;
         job.terminal()?;
         let (_, result) = job.result()?;
-        let rows = result["observation"]["rows"]
-            .as_array()
-            .ok_or("timeline rows")?;
-        Ok(json!(
-            rows.iter()
-                .map(|row| {
-                    json!({
-                        "tick": row["tick"],
-                        "t_s": row["t_s"],
-                        "gnb_position_m": row["gnb_position_m"],
-                        "ue_position_m": row["ue_position_m"],
-                        "gnb_orientation": row["gnb_orientation"],
-                        "ue_orientation": row["ue_orientation"],
-                    })
-                })
-                .collect::<Vec<_>>()
-        ))
+        projected(&result)
     }
     fn frame(position: f64) -> Value {
         json!({"ue":{"position_m":[position,0.0,1.5],
@@ -123,6 +106,27 @@ impl Scenario {
                         "peak_gain_dbi":8.0,"maximum_attenuation_db":30.0,"vertical_sidelobe_attenuation_db":30.0},
                     "panel":{"rows":1,"columns":1,"horizontal_spacing_wavelengths":0.5,"vertical_spacing_wavelengths":0.5}}}})
     }
+}
+
+/// The per-tick effective node state of a timeline result envelope.
+fn projected(result: &Value) -> Result<Value, Failure> {
+    let rows = result["observation"]["rows"]
+        .as_array()
+        .ok_or("timeline rows")?;
+    Ok(json!(
+        rows.iter()
+            .map(|row| {
+                json!({
+                    "tick": row["tick"],
+                    "t_s": row["t_s"],
+                    "gnb_position_m": row["gnb_position_m"],
+                    "ue_position_m": row["ue_position_m"],
+                    "gnb_orientation": row["gnb_orientation"],
+                    "ue_orientation": row["ue_orientation"],
+                })
+            })
+            .collect::<Vec<_>>()
+    ))
 }
 
 struct NotifiedEvaluation {
@@ -221,6 +225,29 @@ impl StreamedService {
             wrong.1["code"]
         ]))
     }
+    /// Perform one raw GET, reporting chunked transfer framing and the decoded body.
+    fn streamed_get(&self, path: &str) -> Result<(u16, Option<String>, Value), Failure> {
+        let agent = ureq::Agent::config_builder()
+            .proxy(None)
+            .max_redirects(0)
+            .timeout_global(Some(Duration::from_secs(1)))
+            .http_status_as_error(false)
+            .build()
+            .new_agent();
+        let mut response = agent
+            .get(&format!("http://127.0.0.1:{}{path}", self.port))
+            .call()?;
+        let framing = response
+            .headers()
+            .get("transfer-encoding")
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
+        Ok((
+            response.status().as_u16(),
+            framing,
+            response.body_mut().read_json()?,
+        ))
+    }
     /// Perform one raw POST with the supplied extra head lines and already-encoded body.
     fn raw_post(&self, path: &str, head: &str, body: &str) -> Result<(u16, Value), Failure> {
         let mut stream = std::net::TcpStream::connect(("127.0.0.1", self.port))?;
@@ -306,6 +333,16 @@ impl StreamedProject {
             .path()
             .join(".sls/jobs")
             .join(format!("{id}.ticks")))
+    }
+    fn result_path(&self, id: &str) -> Result<PathBuf, Failure> {
+        Ok(self
+            .root
+            .path()
+            .join(".sls/jobs")
+            .join(format!("{id}.result")))
+    }
+    fn result_exists(&self, id: &str) -> Result<bool, Failure> {
+        Ok(self.result_path(id)?.try_exists()?)
     }
 }
 impl Drop for StreamedProject {
@@ -816,6 +853,27 @@ fn returns_the_full_time_series_from_result() {
     );
 }
 
+struct StreamedResult;
+impl StreamedResult {
+    fn evidence() -> Result<Value, Failure> {
+        let run = Streamed::launch()?;
+        let job = run.admit()?;
+        job.stream(&Scenario::new(None).frames())?;
+        job.terminal()?;
+        let (status, framing, result) = run.project.service.streamed_get(&job.path("/result"))?;
+        Ok(json!([status, framing, projected(&result)?]))
+    }
+}
+
+#[test]
+fn returns_the_streamed_time_series_from_result() {
+    assert_eq!(
+        StreamedResult::evidence().expect("read the streamed timeline series"),
+        json!([200, "chunked", expected_series()]),
+        "the timeline result must stream chunked from the result store with the full ordered series"
+    );
+}
+
 fn failure_evidence(frames: Vec<Value>) -> Result<Value, Failure> {
     let run = Streamed::launch()?;
     let job = run.admit()?;
@@ -828,6 +886,7 @@ fn failure_evidence(frames: Vec<Value>) -> Result<Value, Failure> {
         terminal["result"].is_null(),
         status,
         problem["code"].clone(),
+        !run.project.result_exists(&job.id)?,
     ]))
 }
 
@@ -838,6 +897,7 @@ fn expected_zero_distance_failure() -> Value {
         true,
         json!(409),
         json!("result_not_available"),
+        true,
     ])
 }
 
@@ -858,6 +918,7 @@ fn expected_height_failure() -> Value {
         true,
         json!(409),
         json!("result_not_available"),
+        true,
     ])
 }
 
@@ -975,7 +1036,7 @@ impl GatedTimeline {
             visits,
         })
     }
-    fn cancelled_result(&self) -> Result<(u16, Value), Failure> {
+    fn cancelled_evidence(&self) -> Result<Value, Failure> {
         let run = self.launch()?;
         let first = run.visit()?;
         run.release(&first)?;
@@ -985,7 +1046,18 @@ impl GatedTimeline {
         let third = run.visit()?;
         run.release(&third)?;
         run.terminal()?;
-        run.result_exchange()
+        let (status, problem) = run.result_exchange()?;
+        let id = run.admitted["id"].as_str().ok_or("admitted ID missing")?;
+        let store = run
+            ._project
+            .path()
+            .join(".sls/jobs")
+            .join(format!("{id}.result"));
+        Ok(json!([
+            status,
+            problem["code"].clone(),
+            !store.try_exists()?
+        ]))
     }
     fn completed_run(&self) -> Result<BoundRun, Failure> {
         let run = self.launch()?;
@@ -1034,26 +1106,25 @@ impl BoundRun {
             .exchange("GET", &format!("{}/{id}", self.path), None)?
             .1)
     }
-    fn persisted(&self) -> Result<Value, Failure> {
+    fn short_summary_result(&self) -> Result<(u16, Value), Failure> {
         let id = self.admitted["id"].as_str().ok_or("admitted ID missing")?;
-        Ok(serde_json::from_slice(&std::fs::read(
-            self._project.path().join(".sls/jobs").join(id),
-        )?)?)
+        let record_path = self._project.path().join(".sls/jobs").join(id);
+        let mut record: Value = serde_json::from_slice(&std::fs::read(&record_path)?)?;
+        record["result"]["rows"] = json!(1);
+        std::fs::write(&record_path, serde_json::to_vec(&record)?)?;
+        Ok(self
+            .client
+            .exchange("GET", &format!("{}/{id}/result", self.path), None)?)
     }
-    fn missing_row_reason(&self) -> Result<String, Failure> {
-        let mut rows = self.persisted()?["result"]["rows"].clone();
-        rows.as_array_mut().ok_or("persisted rows")?.pop();
-        self.rejection("/result/rows", rows)
-    }
-    fn rejection(&self, pointer: &str, replacement: Value) -> Result<String, Failure> {
-        let mut record = self.persisted()?;
-        *record
-            .pointer_mut(pointer)
-            .ok_or("fixture mutation path missing")? = replacement;
-        match sls_server::RunRecord::new(&serde_json::to_vec(&record)?).validated() {
-            Ok(record) => Err(format!("unexpectedly accepted damaged record: {record}").into()),
-            Err(cause) => Ok(cause.source().ok_or("missing validity cause")?.to_string()),
-        }
+    fn missing_store_result(&self) -> Result<(u16, Value), Failure> {
+        let id = self.admitted["id"].as_str().ok_or("admitted ID missing")?;
+        std::fs::remove_file(
+            self._project
+                .path()
+                .join(".sls/jobs")
+                .join(format!("{id}.result")),
+        )?;
+        self.result_exchange()
     }
     fn cancel(&self) -> Result<u16, Failure> {
         let id = self.admitted["id"].as_str().ok_or("admitted ID missing")?;
@@ -1111,15 +1182,101 @@ fn reports_progress_per_tick() {
     );
 }
 
+/// One completed timeline whose job-owned result store has been damaged.
+struct DamagedStore<'a> {
+    run: &'a BoundRun,
+    damage: fn(&std::path::Path),
+}
+impl<'a> DamagedStore<'a> {
+    fn truncated(run: &'a BoundRun) -> Self {
+        Self {
+            run,
+            damage: truncate_store,
+        }
+    }
+    fn reordered_ticks(run: &'a BoundRun) -> Self {
+        Self {
+            run,
+            damage: reorder_store_ticks,
+        }
+    }
+    fn unflattenable_row(run: &'a BoundRun) -> Self {
+        Self {
+            run,
+            damage: break_store_row_position,
+        }
+    }
+    fn schema_invalid_row(run: &'a BoundRun) -> Self {
+        Self {
+            run,
+            damage: remove_store_row_convention,
+        }
+    }
+    fn rejection(&self) -> Result<(u16, Value), Failure> {
+        let id = self.run.admitted["id"]
+            .as_str()
+            .ok_or("admitted ID missing")?;
+        let store = self
+            .run
+            ._project
+            .path()
+            .join(".sls/jobs")
+            .join(format!("{id}.result"));
+        (self.damage)(&store);
+        Ok(self
+            .run
+            .client
+            .exchange("GET", &format!("{}/{id}/result", self.run.path), None)?)
+    }
+}
+
+fn truncate_store(store: &std::path::Path) {
+    let content = std::fs::read_to_string(store).expect("read result store");
+    let first = content.lines().next().expect("first store row");
+    std::fs::write(store, format!("{first}\n")).expect("shorten result store");
+}
+
+fn reorder_store_ticks(store: &std::path::Path) {
+    let content = std::fs::read_to_string(store).expect("read result store");
+    let mut lines = content.lines().map(str::to_owned).collect::<Vec<_>>();
+    lines[1] = lines[1].replacen("\"tick\":1", "\"tick\":0", 1);
+    std::fs::write(store, format!("{}\n", lines.join("\n"))).expect("rewrite store");
+}
+
+/// Rewrite the first store row with the supplied mutation.
+fn damage_first_row(store: &std::path::Path, damage: impl FnOnce(&mut Value)) {
+    let content = std::fs::read_to_string(store).expect("read result store");
+    let mut lines = content.lines().map(str::to_owned).collect::<Vec<_>>();
+    let mut row: Value = serde_json::from_str(&lines[0]).expect("parse first store row");
+    damage(&mut row);
+    lines[0] = serde_json::to_string(&row).expect("serialize damaged row");
+    std::fs::write(store, format!("{}\n", lines.join("\n"))).expect("rewrite store");
+}
+
+fn break_store_row_position(store: &std::path::Path) {
+    damage_first_row(store, |row| row["gnb_position_m"] = json!([0.0, 0.0]));
+}
+
+fn remove_store_row_convention(store: &std::path::Path) {
+    damage_first_row(store, |row| {
+        row.as_object_mut()
+            .expect("row object")
+            .remove("bandwidth_convention");
+    });
+}
+
 #[test]
 fn rejects_a_persisted_timeline_with_a_missing_row() {
     let run = GatedTimeline::new(Scenario::static_wire())
         .completed_run()
         .expect("complete a timeline");
+    let (status, problem) = DamagedStore::truncated(&run)
+        .rejection()
+        .expect("reject the damaged store");
     assert_eq!(
-        run.missing_row_reason().expect("reject the damaged record"),
-        "persisted result row count differs from snapshot",
-        "a persisted timeline with fewer rows than ticks must be rejected"
+        (status, problem["code"].clone()),
+        (500, json!("invalid_run_record")),
+        "a persisted timeline whose store has fewer rows than the summary must be rejected"
     );
 }
 
@@ -1128,23 +1285,284 @@ fn rejects_a_persisted_timeline_with_an_out_of_order_tick() {
     let run = GatedTimeline::new(Scenario::static_wire())
         .completed_run()
         .expect("complete a timeline");
+    let (status, problem) = DamagedStore::reordered_ticks(&run)
+        .rejection()
+        .expect("reject the damaged store");
     assert_eq!(
-        run.rejection("/result/rows/1/tick", json!(0))
-            .expect("reject the damaged record"),
-        "persisted result row tick mismatch",
-        "a persisted timeline whose row ticks do not match their indices must be rejected"
+        (status, problem["code"].clone()),
+        (500, json!("invalid_run_record")),
+        "a persisted timeline whose store ticks do not match their indices must be rejected"
+    );
+}
+
+#[test]
+fn rejects_a_succeeded_record_whose_summary_differs_from_its_snapshot() {
+    let run = GatedTimeline::new(Scenario::static_wire())
+        .completed_run()
+        .expect("complete a timeline");
+    let (status, problem) = run
+        .short_summary_result()
+        .expect("reject the inconsistent summary");
+    assert_eq!(
+        (
+            status,
+            problem["code"].clone(),
+            problem["cause"]["message"].clone()
+        ),
+        (
+            500,
+            json!("invalid_run_record"),
+            json!("invalid run record: persisted result row count differs from snapshot")
+        ),
+        "a persisted timeline whose summary row count differs from tick_count must be rejected"
+    );
+}
+
+#[test]
+fn rejects_a_succeeded_record_with_an_unflattenable_store_row() {
+    let run = GatedTimeline::new(Scenario::static_wire())
+        .completed_run()
+        .expect("complete a timeline");
+    let (status, problem) = DamagedStore::unflattenable_row(&run)
+        .rejection()
+        .expect("reject the unflattenable row");
+    assert_eq!(
+        (status, problem["code"].clone()),
+        (500, json!("invalid_run_record")),
+        "a stored row that cannot be flattened must be rejected by record validation, not mid-export"
+    );
+}
+
+#[test]
+fn rejects_a_succeeded_record_with_a_schema_invalid_store_row() {
+    let run = GatedTimeline::new(Scenario::static_wire())
+        .completed_run()
+        .expect("complete a timeline");
+    let (status, problem) = DamagedStore::schema_invalid_row(&run)
+        .rejection()
+        .expect("reject the schema-invalid row");
+    assert_eq!(
+        (status, problem["code"].clone()),
+        (500, json!("invalid_run_record")),
+        "a stored row that violates the persisted TimelineRow contract must be rejected"
+    );
+}
+
+/// One timeline whose result-store path is occupied by a directory, so terminal
+/// publication and the store discard both observe a storage fault.
+fn occupied_result_evidence() -> Result<Value, Failure> {
+    let run = Streamed::launch()?;
+    let job = run.admit()?;
+    std::fs::create_dir(run.project.result_path(&job.id)?)?;
+    let terminal = {
+        job.stream(&Scenario::new(None).frames())?;
+        job.terminal()?
+    };
+    let next = run.admit()?;
+    let second = next.two_phase(&Scenario::new(None).frames())?;
+    Ok(json!([
+        terminal["state"].clone(),
+        terminal["error"]["code"].clone(),
+        second[2].clone(),
+    ]))
+}
+
+#[test]
+fn publishes_the_failed_record_and_keeps_the_worker_when_the_store_cannot_be_discarded() {
+    assert_eq!(
+        occupied_result_evidence().expect("finish a timeline whose store cannot be discarded"),
+        json!(["failed", "worker_evaluation_failed", "succeeded"]),
+        "a discard fault after terminal publication must not strand the job or the worker"
+    );
+}
+
+fn missing_store_listing_evidence() -> Result<Value, Failure> {
+    let run = Streamed::launch()?;
+    let job = run.admit()?;
+    job.stream(&Scenario::new(None).frames())?;
+    job.terminal()?;
+    std::fs::remove_file(run.project.result_path(&job.id)?)?;
+    let (status, problem) = run
+        .project
+        .service
+        .client
+        .exchange("GET", &run.project.path, None)?;
+    Ok(json!([status, problem["code"].clone()]))
+}
+
+#[test]
+fn rejects_a_listing_when_a_timeline_result_store_is_missing() {
+    assert_eq!(
+        missing_store_listing_evidence().expect("reject the listing"),
+        json!([500, "job_storage_error"]),
+        "a job listing must reject a succeeded timeline whose result store is missing"
+    );
+}
+
+/// One timeline left running with a partial result store when its service dies,
+/// then recovered by a fresh boot of the same project.
+fn interrupted_store_evidence() -> Result<Value, Failure> {
+    let runtime = RuntimeSpace::new("sls interrupt runtime ").directory()?;
+    let project = RuntimeSpace::new("sls interrupt project ").directory()?;
+    let path = runtime.path().to_owned();
+    let (ready, readiness) = std::sync::mpsc::channel();
+    let (sender, visits) = std::sync::mpsc::channel();
+    let evaluation = Arc::new(BoundaryEvaluation::new(
+        sender,
+        NumericalEvaluation::new(env!("CARGO_PKG_VERSION")),
+    ));
+    let thread = std::thread::spawn(move || {
+        HttpService::with_evaluation(&path, evaluation).serve(&mut Readiness::new(ready))
+    });
+    let server = OwnedServer::new(runtime, thread, readiness);
+    let client = HttpClient::new(server.record()?.port);
+    let (_, opened) = client.exchange(
+        "POST",
+        "/v1/projects",
+        Some(&json!({"root":project.path()})),
+    )?;
+    let project_id = opened["id"].as_str().ok_or("project ID missing")?;
+    let path = format!("/v1/projects/{project_id}/jobs");
+    let (status, admitted) = client.exchange(
+        "POST",
+        &path,
+        Some(&json!({"configuration":Scenario::static_wire()})),
+    )?;
+    if status != 202 {
+        return Err(format!("timeline admission failed ({status}): {admitted}").into());
+    }
+    let id = admitted["id"]
+        .as_str()
+        .ok_or("admitted ID missing")?
+        .to_owned();
+    let frames = Scenario::new(None).frames();
+    let mut lines = frames
+        .iter()
+        .map(|tick| serde_json::to_string(tick).expect("serialize streamed tick"));
+    let (streamed, _) = client.stream(&format!("{path}/{id}/ticks"), 2, &mut lines)?;
+    if streamed != 202 {
+        return Err(format!("tick streaming failed ({streamed})").into());
+    }
+    let first = visits.recv_timeout(Duration::from_secs(1))?;
+    first.permit.send(())?;
+    let _held = visits.recv_timeout(Duration::from_secs(1))?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        match client.exchange("GET", "/v1/health", None) {
+            Err(_) => break,
+            Ok(_) if std::time::Instant::now() >= deadline => {
+                return Err("the interrupted service did not stop".into());
+            }
+            Ok(_) => std::thread::yield_now(),
+        }
+    }
+    drop(server);
+    let runtime_b = RuntimeSpace::new("sls recovery runtime ").directory()?;
+    let path_b = runtime_b.path().to_owned();
+    let (ready_b, readiness_b) = std::sync::mpsc::channel();
+    let thread_b =
+        std::thread::spawn(move || HttpService::new(&path_b).serve(&mut Readiness::new(ready_b)));
+    let server_b = OwnedServer::new(runtime_b, thread_b, readiness_b);
+    let client_b = HttpClient::new(server_b.record()?.port);
+    let (reopened, _) = client_b.exchange(
+        "POST",
+        "/v1/projects",
+        Some(&json!({"root":project.path()})),
+    )?;
+    if reopened != 200 && reopened != 201 {
+        return Err(format!("project reopen failed ({reopened})").into());
+    }
+    let (_, recovered) = client_b.exchange("GET", &format!("{path}/{id}"), None)?;
+    let store_exists = project
+        .path()
+        .join(".sls/jobs")
+        .join(format!("{id}.result"))
+        .try_exists()?;
+    Ok(json!([
+        recovered["state"].clone(),
+        recovered["error"]["code"].clone(),
+        !store_exists,
+    ]))
+}
+
+#[test]
+fn discards_the_partial_result_store_when_recovery_interrupts_a_timeline() {
+    assert_eq!(
+        interrupted_store_evidence().expect("recover the interrupted timeline"),
+        json!(["failed", "server_interrupted", true]),
+        "an interrupted timeline must be failed by recovery and its partial result store discarded"
+    );
+}
+
+#[test]
+fn fails_a_succeeded_record_with_a_missing_result_store() {
+    let run = GatedTimeline::new(Scenario::static_wire())
+        .completed_run()
+        .expect("complete a timeline");
+    let (status, problem) = run
+        .missing_store_result()
+        .expect("reject the record without its result store");
+    assert_eq!(
+        (status, problem["code"].clone()),
+        (500, json!("invalid_run_record")),
+        "a succeeded timeline record whose result store is missing must be an error"
+    );
+}
+
+struct TimelineManifest;
+impl TimelineManifest {
+    fn evidence(&self) -> Result<Value, Failure> {
+        let job =
+            ExportCase::new(Scenario::static_wire()).streamed_job(&Scenario::new(None).frames())?;
+        let (status, manifest) = job.manifest_response()?;
+        Ok(json!([
+            status,
+            manifest["row_count"],
+            manifest["schema_version"]
+        ]))
+    }
+}
+
+#[test]
+fn serves_the_timeline_manifest_from_the_result_summary() {
+    assert_eq!(
+        TimelineManifest
+            .evidence()
+            .expect("read the timeline manifest"),
+        json!([200, 2, 1]),
+        "the timeline manifest must carry the summary row count and the schema version"
+    );
+}
+
+struct TimelineExportFormat;
+impl TimelineExportFormat {
+    fn evidence(&self) -> Result<Value, Failure> {
+        let job =
+            ExportCase::new(Scenario::static_wire()).streamed_job(&Scenario::new(None).frames())?;
+        let rejected = job.export("?format=xml")?;
+        Ok(json!([rejected.status, rejected.value()?["code"]]))
+    }
+}
+
+#[test]
+fn rejects_an_unknown_timeline_export_format_before_streaming() {
+    assert_eq!(
+        TimelineExportFormat
+            .evidence()
+            .expect("reject the unknown export format"),
+        json!([400, "invalid_query"]),
+        "an unsupported timeline export format must fail with invalid_query"
     );
 }
 
 #[test]
 fn returns_409_for_a_cancelled_timeline() {
-    let (status, problem) = GatedTimeline::new(Scenario::static_wire())
-        .cancelled_result()
-        .expect("cancel a timeline at a tick boundary");
     assert_eq!(
-        (status, problem["code"].clone()),
-        (409, json!("result_not_available")),
-        "a timeline cancelled at a tick boundary must not expose a partial result"
+        GatedTimeline::new(Scenario::static_wire())
+            .cancelled_evidence()
+            .expect("cancel a timeline at a tick boundary"),
+        json!([409, "result_not_available", true]),
+        "a timeline cancelled at a tick boundary must not expose a partial result or store"
     );
 }
 
@@ -1277,5 +1695,88 @@ fn exports_the_timeline_as_json_and_csv() {
             .expect("export the timeline both ways"),
         expected_export(),
         "JSON and CSV must expose the same two-row timeline with the contracted columns and values"
+    );
+}
+
+struct LargeExportedTimeline;
+impl LargeExportedTimeline {
+    fn evidence(&self) -> Result<Value, Failure> {
+        let (ticks, bytes) = Scenario::large(2000);
+        let job = ExportCase::new(Scenario::static_wire()).streamed_job(&ticks)?;
+        let exported = job.export("")?;
+        let rows = exported.value()?["rows"]
+            .as_array()
+            .ok_or("export rows")?
+            .len();
+        Ok(json!([
+            bytes > 65536,
+            exported.status,
+            exported.transfer_encoding,
+            rows
+        ]))
+    }
+}
+
+#[test]
+fn exports_a_large_timeline_through_the_chunked_path() {
+    assert_eq!(
+        LargeExportedTimeline
+            .evidence()
+            .expect("export a large streamed timeline"),
+        json!([true, 200, "chunked", 2000]),
+        "a large timeline must export row by row through the chunked streaming path"
+    );
+}
+
+/// One completed timeline as observed through the project job listing.
+struct ListedTimeline;
+impl ListedTimeline {
+    fn evidence() -> Result<Value, Failure> {
+        let run = Streamed::launch()?;
+        let job = run.admit()?;
+        job.stream(&Scenario::new(None).frames())?;
+        job.terminal()?;
+        let (status, listed) =
+            run.project
+                .service
+                .client
+                .exchange("GET", &run.project.path, None)?;
+        Ok(json!([status, listed["items"][0]["result"].clone()]))
+    }
+}
+
+#[test]
+fn lists_a_succeeded_timeline_with_its_row_count_summary() {
+    assert_eq!(
+        ListedTimeline::evidence().expect("list the succeeded timeline"),
+        json!([200, {"rows": 2}]),
+        "the job listing must carry the persisted row count summary without streaming the store"
+    );
+}
+
+/// One large completed timeline exported both ways, normalized for comparison.
+struct RowAgreement {
+    json: Value,
+    csv: Value,
+}
+impl RowAgreement {
+    fn observed() -> Result<Self, Failure> {
+        let (ticks, _) = Scenario::large(300);
+        let job = ExportCase::new(Scenario::static_wire()).streamed_job(&ticks)?;
+        let csv = job.export("?format=csv").and_then(|csv| csv.csv_rows())?;
+        let json = job.export("")?.value()?;
+        Ok(Self {
+            json: super::export_support::normalized_numbers(&json["rows"]),
+            csv: super::export_support::normalized_numbers(&csv),
+        })
+    }
+}
+
+#[test]
+fn keeps_json_and_csv_export_row_for_row_equal() {
+    let agreement = RowAgreement::observed().expect("export both representations of one run");
+    assert_eq!(
+        agreement.json, agreement.csv,
+        "every streamed row must agree between the JSON and CSV exports"
     );
 }

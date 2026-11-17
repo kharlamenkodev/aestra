@@ -1,9 +1,11 @@
 //! Canonical JSON/CSV flattening, manifest and configuration fingerprint for completed runs.
 
 use crate::Failure;
+use crate::result_store::ResultStore;
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::path::PathBuf;
 
 /// A manifest column representation.
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
@@ -118,18 +120,34 @@ impl Rows {
 pub(crate) trait Recording {
     fn records(&self) -> Result<Value, Failure>;
 }
+
+/// One flattened row rendered as its column-keyed JSON object.
+pub(crate) struct Record<'a> {
+    columns: &'a [Column],
+    values: &'a [Value],
+}
+impl<'a> Record<'a> {
+    pub(crate) fn new(columns: &'a [Column], values: &'a [Value]) -> Self {
+        Self { columns, values }
+    }
+}
+impl Rendering for Record<'_> {
+    fn render(&self) -> Result<Value, Failure> {
+        if self.values.len() != self.columns.len() {
+            return Err("flattened row width differs from its columns".into());
+        }
+        let mut record = serde_json::Map::new();
+        for (column, value) in self.columns.iter().zip(self.values) {
+            record.insert(column.key.clone(), value.clone());
+        }
+        Ok(Value::Object(record))
+    }
+}
 impl Recording for Rows {
     fn records(&self) -> Result<Value, Failure> {
         let mut records = Vec::with_capacity(self.values.len());
         for row in &self.values {
-            if row.len() != self.columns.len() {
-                return Err("flattened row width differs from its columns".into());
-            }
-            let mut record = serde_json::Map::new();
-            for (column, value) in self.columns.iter().zip(row) {
-                record.insert(column.key.clone(), value.clone());
-            }
-            records.push(Value::Object(record));
+            records.push(Record::new(&self.columns, row).render()?);
         }
         Ok(Value::Array(records))
     }
@@ -143,21 +161,7 @@ impl Csv {
     pub(crate) fn new(columns: Vec<Column>) -> Self {
         Self { columns }
     }
-}
-
-/// Encodes one canonical table as RFC 4180 CSV.
-pub(crate) trait CsvEncoding {
-    fn encode(&self, rows: &Rows) -> Result<Vec<u8>, Failure>;
-}
-impl CsvEncoding for Csv {
-    fn encode(&self, rows: &Rows) -> Result<Vec<u8>, Failure> {
-        if rows.columns.len() != self.columns.len()
-            || self.columns.iter().zip(&rows.columns).any(|(left, right)| {
-                left.key != right.key || left.unit != right.unit || left.kind != right.kind
-            })
-        {
-            return Err("CSV columns differ from the flattened table".into());
-        }
+    fn header(&self) -> Vec<u8> {
         let mut encoded = String::new();
         for (index, column) in self.columns.iter().enumerate() {
             if index > 0 {
@@ -170,37 +174,68 @@ impl CsvEncoding for Csv {
             }
         }
         encoded.push_str("\r\n");
-        for row in &rows.values {
-            if row.len() != self.columns.len() {
-                return Err("CSV row width differs from its columns".into());
-            }
-            for (index, (column, value)) in self.columns.iter().zip(row).enumerate() {
-                if index > 0 {
-                    encoded.push(',');
-                }
-                let field = match column.kind {
-                    ColumnKind::Number => Reading::new(value, &column.key).number_text()?,
-                    ColumnKind::String => {
-                        Reading::new(value, &column.key).string_text()?.to_owned()
-                    }
-                };
-                let quoted = field.contains([',', '"', '\r', '\n']);
-                if quoted {
-                    encoded.push('"');
-                    for character in field.chars() {
-                        if character == '"' {
-                            encoded.push('"');
-                        }
-                        encoded.push(character);
-                    }
-                    encoded.push('"');
-                } else {
-                    encoded.push_str(&field);
-                }
-            }
-            encoded.push_str("\r\n");
+        encoded.into_bytes()
+    }
+    fn record(&self, values: &[Value]) -> Result<Vec<u8>, Failure> {
+        if values.len() != self.columns.len() {
+            return Err("CSV row width differs from its columns".into());
         }
+        let mut encoded = String::new();
+        for (index, (column, value)) in self.columns.iter().zip(values).enumerate() {
+            if index > 0 {
+                encoded.push(',');
+            }
+            let field = match column.kind {
+                ColumnKind::Number => Reading::new(value, &column.key).number_text()?,
+                ColumnKind::String => Reading::new(value, &column.key).string_text()?.to_owned(),
+            };
+            let quoted = field.contains([',', '"', '\r', '\n']);
+            if quoted {
+                encoded.push('"');
+                for character in field.chars() {
+                    if character == '"' {
+                        encoded.push('"');
+                    }
+                    encoded.push(character);
+                }
+                encoded.push('"');
+            } else {
+                encoded.push_str(&field);
+            }
+        }
+        encoded.push_str("\r\n");
         Ok(encoded.into_bytes())
+    }
+}
+
+/// Encodes one canonical table as RFC 4180 CSV, incrementally or buffered.
+pub(crate) trait CsvEncoding {
+    fn encode(&self, rows: &Rows) -> Result<Vec<u8>, Failure>;
+    /// The RFC 4180 `key [unit]` header record with its CRLF terminator.
+    fn header(&self) -> Vec<u8>;
+    /// One RFC 4180 record for a row aligned with these columns, with its CRLF terminator.
+    fn record(&self, values: &[Value]) -> Result<Vec<u8>, Failure>;
+}
+impl CsvEncoding for Csv {
+    fn encode(&self, rows: &Rows) -> Result<Vec<u8>, Failure> {
+        if rows.columns.len() != self.columns.len()
+            || self.columns.iter().zip(&rows.columns).any(|(left, right)| {
+                left.key != right.key || left.unit != right.unit || left.kind != right.kind
+            })
+        {
+            return Err("CSV columns differ from the flattened table".into());
+        }
+        let mut encoded = self.header();
+        for row in &rows.values {
+            encoded.extend_from_slice(&self.record(row)?);
+        }
+        Ok(encoded)
+    }
+    fn header(&self) -> Vec<u8> {
+        self.header()
+    }
+    fn record(&self, values: &[Value]) -> Result<Vec<u8>, Failure> {
+        self.record(values)
     }
 }
 
@@ -300,7 +335,9 @@ impl<'a> Selecting<'a> for Flattened<'a> {
             "propagation.uma-los.evaluate" => Box::new(LosFlatten::new(self.result)),
             "link.uma-los.evaluate" => Box::new(BudgetFlatten::new(self.result)),
             "link.uma-los.sweep" => Box::new(DistanceFlatten::new(self.result)),
-            "link.uma-los.timeline" => Box::new(TimelineFlatten::new(self.result)),
+            "link.uma-los.timeline" => {
+                return Err("timeline results stream from the job-owned result store".into());
+            }
             other => return Err(format!("unsupported export workload kind: {other}").into()),
         })
     }
@@ -968,29 +1005,21 @@ impl Flatten for DistanceFlatten<'_> {
     }
 }
 
-struct TimelineFlatten<'a> {
-    result: &'a Value,
+/// One serialized row at a time, for a lazily assembled response body.
+pub(crate) type StreamedRowBytes = Box<dyn Iterator<Item = Result<Vec<u8>, Failure>> + Send>;
+
+/// One stored result row bound for flattening against the timeline columns.
+pub(crate) struct StoredRow<'a> {
+    row: &'a Value,
 }
-impl<'a> TimelineFlatten<'a> {
-    fn new(result: &'a Value) -> Self {
-        Self { result }
+impl<'a> StoredRow<'a> {
+    /// Bind one parsed store row without validating it.
+    pub(crate) fn new(row: &'a Value) -> Self {
+        Self { row }
     }
-    fn column_list(&self) -> Vec<Column> {
-        let mut columns = vec![Column::number("tick", "1"), Column::number("t_s", "s")];
-        for position in ["gnb_position_m", "ue_position_m"] {
-            for axis in ["x", "y", "z"] {
-                columns.push(Column::number(format!("{position}_{axis}"), "m"));
-            }
-        }
-        for orientation in ["gnb_orientation", "ue_orientation"] {
-            for field in ["bearing_deg", "downtilt_deg", "slant_deg"] {
-                columns.push(Column::number(format!("{orientation}_{field}"), "deg"));
-            }
-        }
-        columns.extend(BudgetColumns::new().columns());
-        columns
-    }
-    fn values(&self, row: &Value) -> Result<Vec<Value>, Failure> {
+    /// Align this row with the flattened timeline columns.
+    pub(crate) fn values(&self) -> Result<Vec<Value>, Failure> {
+        let row = self.row;
         let mut values = vec![
             Reading::new(&row["tick"], "tick").number()?,
             Reading::new(&row["t_s"], "t_s").number()?,
@@ -1014,17 +1043,69 @@ impl<'a> TimelineFlatten<'a> {
         Ok(values)
     }
 }
-impl Flatten for TimelineFlatten<'_> {
-    fn columns(&self) -> Result<Vec<Column>, Failure> {
-        Ok(self.column_list())
+
+/// The flattened timeline table read one stored row at a time from the job-owned
+/// result store, keeping arbitrarily large results out of server memory.
+pub(crate) struct TimelineTable {
+    path: PathBuf,
+}
+impl TimelineTable {
+    /// Bind the job-owned result store path without touching the filesystem.
+    pub(crate) fn new(path: PathBuf) -> Self {
+        Self { path }
     }
-    fn rows(&self) -> Result<Rows, Failure> {
-        let rows = Reading::new(&self.result["rows"], "rows").vector()?;
-        let mut values = Vec::with_capacity(rows.len());
-        for row in rows {
-            values.push(self.values(row)?);
+    /// The ordered flattened columns shared by the JSON and CSV representations.
+    pub(crate) fn columns(&self) -> Vec<Column> {
+        let mut columns = vec![Column::number("tick", "1"), Column::number("t_s", "s")];
+        for position in ["gnb_position_m", "ue_position_m"] {
+            for axis in ["x", "y", "z"] {
+                columns.push(Column::number(format!("{position}_{axis}"), "m"));
+            }
         }
-        Ok(Rows::new(self.column_list(), values))
+        for orientation in ["gnb_orientation", "ue_orientation"] {
+            for field in ["bearing_deg", "downtilt_deg", "slant_deg"] {
+                columns.push(Column::number(format!("{orientation}_{field}"), "deg"));
+            }
+        }
+        columns.extend(BudgetColumns::new().columns());
+        columns
+    }
+}
+
+/// The streamed row representations of one flattened table.
+pub(crate) trait StreamingRows {
+    /// The stored rows serialized one JSON array element at a time.
+    fn json_elements(&self) -> Result<StreamedRowBytes, Failure>;
+    /// The flattened record objects serialized one JSON array element at a time.
+    fn json_records(&self) -> Result<StreamedRowBytes, Failure>;
+    /// The flattened rows encoded as RFC 4180 records one at a time.
+    fn csv_records(&self) -> Result<StreamedRowBytes, Failure>;
+}
+impl StreamingRows for TimelineTable {
+    fn json_elements(&self) -> Result<StreamedRowBytes, Failure> {
+        Ok(Box::new(ResultStore::new(&self.path).reader()?.map(
+            |row| row.and_then(|row| serde_json::to_vec(&row).map_err(Failure::from)),
+        )))
+    }
+    fn json_records(&self) -> Result<StreamedRowBytes, Failure> {
+        let columns = self.columns();
+        Ok(Box::new(ResultStore::new(&self.path).reader()?.map(
+            move |row| {
+                row.and_then(|row| {
+                    let values = StoredRow::new(&row).values()?;
+                    serde_json::to_vec(&Record::new(&columns, &values).render()?)
+                        .map_err(Failure::from)
+                })
+            },
+        )))
+    }
+    fn csv_records(&self) -> Result<StreamedRowBytes, Failure> {
+        let csv = Csv::new(self.columns());
+        Ok(Box::new(ResultStore::new(&self.path).reader()?.map(
+            move |row| {
+                row.and_then(|row| CsvEncoding::record(&csv, &StoredRow::new(&row).values()?))
+            },
+        )))
     }
 }
 

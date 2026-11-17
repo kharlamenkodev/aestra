@@ -7,6 +7,9 @@ its separate worktree, pending independent review.
 The [OpenAPI contract](openapi.yaml) and identical [runtime JSON artifact](implemented-openapi.json)
 describe this build. The [future proposal](future-server-api.md) remains a separate design;
 only the recorded persistence/recovery and export subset is adopted. Testing boundaries are confirmed.
+Timeline results are streamed: ticket 16 changed the timeline so each result row is appended
+per tick to job-owned storage, the persisted record holds only a `{"rows": N}` summary, and
+`/result` plus JSON/CSV export read the store back incrementally with chunked responses.
 
 ## Implemented operations
 
@@ -59,16 +62,29 @@ The [chosen operational contract](../../.scratch/initial-sls/11-operational-cont
 was recorded before changing durable execution. `.sls/jobs/<job UUID>` stores one
 schema-1 complete JSON record: original job/project/submitting-boot IDs, admission
 sequence, lifecycle metadata, complete resolved configuration and model/spec/reference
-provenance. Successful terminal metadata and the entire scientific result share one
-atomic file publication. There is no separate result reference that can become missing.
+provenance. Successful terminal metadata for the seven buffered workloads and their entire
+scientific result share one atomic file publication. A timeline job instead persists only a
+row-count summary `{"rows": N}` as its result, because its rows are appended per tick to the
+job-owned `.sls/jobs/<job UUID>.result` store (JSON Lines, one row per line) during execution;
+`finish` stores the summary in the record and the full table lives only in the store.
+There is no separate result reference that can become missing for the buffered workloads.
 A timeline scenario additionally owns `.sls/jobs/<job UUID>.ticks`, the append-only
-JSON Lines store of its streamed tick frames; it is job-owned data that survives
-restart exactly like the record, is read one line at a time during execution, and is
-the only recognized extension artifact in the job store. Record compatibility note:
+JSON Lines store of its streamed tick frames, and `.sls/jobs/<job UUID>.result`, the
+append-only JSON Lines store of its evaluated rows; both are job-owned data that survive
+restart exactly like the record and are read one line at a time. The job store also recognizes
+the transient `.pending`, `.lock` and `.progress` sidecars; those artifacts and the two
+job-owned stores are the only recognized files besides the record itself. A succeeded timeline record whose result store is
+missing, shorter than the summary, or corrupt (an unparsable line, or a row whose tick
+does not match its zero-based index) is rejected as an invalid run record, mirroring the
+"succeeded record missing its result" rule, so a terminal record can never silently point
+at an absent table. Record compatibility note:
 ticket 15 changed the timeline configuration contract inside the unreleased
 schema-1 record (tick frames moved out of `configuration.ticks` into the job-owned
 store, with a server-recorded `configuration.tick_count`); development records from
-before this change are not re-readable and no migration is implied.
+before this change are not re-readable and no migration is implied. Ticket 16 changed
+the persisted timeline result inside the unreleased schema-1 record from an embedded
+`rows` array to the `{"rows": N}` summary plus the job-owned `.result` store; development
+records from before this change are not re-readable and no migration is implied.
 Historical reads never read TOML, evaluate science, or fill omitted current defaults.
 The [pinned observation shapes](persisted-observations-v1.json) and public Rust
 `RunValidity` contract reject incompatible model/configuration/record versions,
@@ -183,7 +199,10 @@ Only succeeded atomically publishes complete result and terminal metadata togeth
 Failed/cancelled jobs retain truthful progress and diagnostics but no partial result;
 `/result` returns 409 result_not_available with `job_state`, allowing clients to distinguish pending from terminal unavailable results without downloading a successful table twice. Configuration, scientific model revisions
 and provenance are immutable. Ordinary evaluation failures and caught evaluator
-panics release the worker for subsequent FIFO jobs. A panic becomes failed with
+panics release the worker for subsequent FIFO jobs. A runtime or collaborator fault
+(a damaged or missing job-owned store, an incompatible admitted snapshot, or another
+boundary failure) completes the admitted job as failed with `worker_evaluation_failed`
+and a readable record; a panic becomes failed with
 worker_panicked; the panic hook retains its diagnostic, without runtime downcasting.
 Storage/channel/runtime faults that prevent truthful publication fail the service
 boot with the original cause; the service does not continue serving an eternally
@@ -306,7 +325,7 @@ nonempty shutdown actions return 400. Malformed JSON returns 400 `invalid_json`;
 relative or non-directory project roots return 422 `invalid_project_root`; missing JSON media type
 returns 415 `json_required`; oversized or unbounded request bodies return 413
 `request_too_large`. Streaming/chunked bodies are supported only for `POST .../ticks`.
-Buffered JSON responses normally advertise their exact Content-Length, including large tables and the API document; this avoids forcing clients into a streaming JSON decoder for already-buffered finite data. Errors use `application/problem+json`, with `type`, `title`, `status`, `detail`, stable `code`, and UUID
+Buffered JSON responses normally advertise their exact Content-Length, including large tables and the API document; this avoids forcing clients into a streaming JSON decoder for already-buffered finite data. Streaming/chunked response bodies are used for the timeline `/result` observation and for timeline JSON/CSV export (rows read one at a time from the job-owned result store); streaming/chunked _request_ bodies are supported only for `POST .../ticks`. Chunked framing requires an HTTP/1.1 client: an HTTP/1.0 client would make the server framework buffer the whole streamed body, so the bounded-memory guarantee holds only for HTTP/1.1 (all first-party clients speak HTTP/1.1). Errors use `application/problem+json`, with `type`, `title`, `status`, `detail`, stable `code`, and UUID
 `request_id`. All application responses include the matching `X-Request-Id` and `Cache-Control:
 no-store`. CORS is not enabled. Host must be `127.0.0.1:<port>` or `localhost:<port>`; other hosts receive
 400 `invalid_host`. This is a loopback-only, single-user protocol without authentication.
@@ -664,16 +683,21 @@ LOS link-budget model, resolving both endpoints' antenna/panel state from the
 effective per-tick node state (static node values from `nodes`, dynamic node
 values from the tick frame) and running the accepted
 `ArrayLink` + `LinkBudget` + `BudgetRadio` composition, so execution memory
-stays bounded to one tick frame at a time. gNodeB steering is automatic
+stays bounded to one tick frame and one result row at a time. Each evaluated row
+is appended immediately to the job-owned `.result` store (buffered and
+synchronized at the final checkpoint), never accumulated as an in-memory table;
+gNodeB steering is automatic
 geometric tracking toward the effective UE position; the UE stays
 `local-boresight`. Progress is `completed_ticks/total_ticks`: the worker checks
 cooperative cancellation before each tick and once after the final tick, so a
 tick already in flight finishes before cooperation; a cancellation at any tick
-boundary publishes no partial result and `/result` returns 409
+boundary publishes no partial result (the partial `.result` store is discarded by
+`finish`) and `/result` returns 409
 `result_not_available` with `job_state: "cancelled"`. A tick whose geometry or
 radio fails the accepted model fails the job with the link-budget error codes
-and no result. Success atomically publishes the whole ordered table with N/N
-progress.
+and no result. Success atomically publishes the terminal record with the
+`{"rows": N}` summary and N/N progress; the ordered table itself remains in the
+job-owned `.result` store.
 
 Each `observation.rows` entry is one tick: `tick` (zero-based), `t_s`
 (tick index times the slot duration: 15/30/60/120/240 kHz SCS give
@@ -687,8 +711,11 @@ prints the admitted job ID. JSON/CSV export uses the flattened column table
 (`tick`, `t_s`, per-axis positions, per-angle orientations, then the budget
 columns). The monitor renders eight rows per page with `n`/`p` navigation and
 explicit row/page counts. Queue/cancellation uses the shared lifecycle above;
-scenario input streaming is implemented (this section), while incremental
-_result_ streaming remains a separate future ticket.
+scenario input streaming (ticket 15) and incremental result streaming (ticket 16)
+are both implemented: `/result` and both export formats read the `.result` store
+one row at a time and send the response with chunked transfer framing, so the
+server never buffers the table; clients observe the identical JSON shapes and
+row order.
 
 ```json
 {

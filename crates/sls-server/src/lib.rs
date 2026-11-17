@@ -9,6 +9,7 @@ mod jobs;
 mod project;
 mod record;
 mod record_schema;
+mod result_store;
 mod run_record;
 mod service;
 mod tick_store;

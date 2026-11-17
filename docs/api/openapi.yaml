@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: SLS implemented local server API
   version: 0.1.0
-  description: "Implemented eight accepted antenna/LOS workloads, global FIFO and cancellation, project-local schema-1 run persistence, and read-only JSON/CSV export of completed runs. Reopening a project after restart fails unfinished prior-boot jobs with server_interrupted without resuming computation. Complete terminal snapshots/results remain immutable. A succeeded job exports one canonical flattened table plus a manifest; failed, cancelled or unfinished jobs return 409 result_not_available. Mutations require application/json and Content-Length <=65536, except the timeline tick stream, which is read incrementally with no request-size cap and no tick-count limit; responses include X-Request-Id and Cache-Control: no-store."
+  description: "Implemented eight accepted antenna/LOS workloads, global FIFO and cancellation, project-local schema-1 run persistence, and read-only JSON/CSV export of completed runs. Reopening a project after restart fails unfinished prior-boot jobs with server_interrupted without resuming computation. Complete terminal snapshots/results remain immutable. A succeeded job exports one canonical flattened table plus a manifest; failed, cancelled or unfinished jobs return 409 result_not_available. Mutations require application/json and Content-Length <=65536, except the timeline tick stream, which is read incrementally with no request-size cap and no tick-count limit. Timeline results are written incrementally per tick into job-owned storage and /result plus JSON/CSV export stream them back row by row (chunked), so large time series stay memory-bounded; the persisted record holds only a row-count summary. Responses include X-Request-Id and Cache-Control: no-store."
 servers:
   - url: http://127.0.0.1:{port}
     description: Port discovered from the local server registration, not a fixed application port.
@@ -432,8 +432,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
       description: Return the entire successful observation with configuration and provenance. Sweep rows are complete
-        and ordered, without row pagination; job-list pagination does not limit result rows. Failed or unfinished
-        jobs return 409 result_not_available.
+        and ordered, without row pagination; job-list pagination does not limit result rows. A succeeded timeline
+        returns the same envelope shape, but its observation rows are emitted incrementally from the job-owned
+        result store with chunked transfer framing, so arbitrarily large time series stay memory-bounded. Failed or
+        unfinished jobs return 409 result_not_available.
   /v1/projects/{project_id}/jobs/{job_id}/manifest:
     get:
       operationId: getManifest
@@ -542,7 +544,9 @@ paths:
           $ref: "#/components/responses/Problem"
       description: JSON returns {manifest, rows}; CSV returns the same rows with a unit-bearing `key [unit]` header and
         CRLF records. Only succeeded jobs export; no partial sweep or fabricated row is returned. An unsupported nonempty
-        format returns 400 invalid_query.
+        format returns 400 invalid_query. Timeline exports read the job-owned result store one row at a time and use
+        chunked transfer framing, so large time series export with bounded memory; JSON and CSV carry the identical
+        ordered rows.
 components:
   schemas:
     BudgetProvenance:
@@ -1283,6 +1287,7 @@ components:
             - unrepresentable_link_budget
             - invalid_distance_grid
             - invalid_distance_point
+            - worker_evaluation_failed
             - worker_panicked
             - server_interrupted
         message:
@@ -1349,7 +1354,9 @@ components:
         provenance:
           $ref: "#/components/schemas/Provenance"
         result:
-          $ref: "#/components/schemas/Observation"
+          oneOf:
+            - $ref: "#/components/schemas/Observation"
+            - $ref: "#/components/schemas/TimelineResultSummary"
         error:
           $ref: "#/components/schemas/JobError"
         record_version:
@@ -2742,7 +2749,22 @@ components:
       additionalProperties: false
       description: Complete per-tick time series in tick order; no partial success, no row pagination and no
         fabricated row. Ticks failing the accepted link budget fail the job without a result; cancellations expose
-        no partial table. Job-list cursors are separate.
+        no partial table. Job-list cursors are separate. A timeline /result response streams these rows from the
+        job-owned result store with chunked transfer framing, bounded to one row at a time server-side.
+    TimelineResultSummary:
+      type: object
+      properties:
+        rows:
+          type: integer
+          minimum: 1
+          description: The number of evaluated ticks; the ordered rows themselves live in the job-owned
+            <job_id>.result store and are streamed by /result and /export.
+      required:
+        - rows
+      additionalProperties: false
+      description: The persisted result of a succeeded timeline job. A succeeded record whose result store is
+        missing, shorter than the summary, or corrupt is rejected as an invalid_run_record, so a terminal record
+        can never silently point at an absent table.
     TimelineRow:
       type: object
       properties:

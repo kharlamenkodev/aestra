@@ -1,8 +1,11 @@
 use crate::Failure;
+use crate::export::StoredRow;
 use crate::record_schema::{ObservationSchemas, ObservationValidity};
+use crate::result_store::ResultStore;
 use crate::workload::{Configuration, Evaluation, Workload};
 use serde::Deserialize;
 use serde_json::Value;
+use std::path::Path;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use uuid::Uuid;
 
@@ -12,6 +15,11 @@ pub trait RunValidity {
     fn validated(&self) -> Result<Value, RunRecordError>;
 }
 /// Serialized run bytes at the project storage boundary.
+///
+/// This bytes-only boundary validates structure, schema and provenance, but it cannot verify
+/// job-owned store consistency (such as a timeline result store), because it has no project
+/// job directory. The server-side `StoredRun` validation binds the directory and applies the
+/// full consistency contract.
 pub struct RunRecord<'a> {
     bytes: &'a [u8],
 }
@@ -27,25 +35,39 @@ impl RunValidity for RunRecord<'_> {
             "../../../docs/api/persisted-observations-v1.json"
         ))
         .map_err(|cause| RunRecordError::new(Box::new(cause)))?;
-        StoredRun::new(self.bytes, &schema).validated()
+        StoredRun::new(self.bytes, &schema, None).validated()
     }
 }
 pub(crate) struct StoredRun<'a> {
     bytes: &'a [u8],
     schema: &'a ObservationSchemas,
+    directory: Option<&'a Path>,
 }
 impl<'a> StoredRun<'a> {
-    pub(crate) fn new(bytes: &'a [u8], schema: &'a ObservationSchemas) -> Self {
-        Self { bytes, schema }
+    pub(crate) fn new(
+        bytes: &'a [u8],
+        schema: &'a ObservationSchemas,
+        directory: Option<&'a Path>,
+    ) -> Self {
+        Self {
+            bytes,
+            schema,
+            directory,
+        }
     }
 }
 impl RunValidity for StoredRun<'_> {
     fn validated(&self) -> Result<Value, RunRecordError> {
-        self.decode().map_err(RunRecordError::new)
+        self.decode(true).map_err(RunRecordError::new)
     }
 }
 impl StoredRun<'_> {
-    fn decode(&self) -> Result<Value, Failure> {
+    /// Validate for a job listing: structure, summary and store existence only,
+    /// without streaming every stored row.
+    pub(crate) fn listed(&self) -> Result<Value, Failure> {
+        self.decode(false)
+    }
+    fn decode(&self, thorough: bool) -> Result<Value, Failure> {
         let record: Record = serde_json::from_slice(self.bytes)?;
         if record.record_version != 1 {
             return Err("unsupported run record_version; supported: 1".into());
@@ -140,8 +162,10 @@ impl StoredRun<'_> {
                         .as_ref()
                         .ok_or("successful record is missing its result")?,
                     self.schema,
+                    self.directory,
+                    &record.id,
                 )
-                .validate()?;
+                .validate(thorough)?;
             }
             "failed" => {
                 let error = record
@@ -260,16 +284,29 @@ struct StoredResult<'a> {
     configuration: &'a Value,
     result: &'a Value,
     schema: &'a ObservationSchemas,
+    directory: Option<&'a Path>,
+    id: &'a Uuid,
 }
 impl<'a> StoredResult<'a> {
-    fn new(configuration: &'a Value, result: &'a Value, schema: &'a ObservationSchemas) -> Self {
+    fn new(
+        configuration: &'a Value,
+        result: &'a Value,
+        schema: &'a ObservationSchemas,
+        directory: Option<&'a Path>,
+        id: &'a Uuid,
+    ) -> Self {
         Self {
             configuration,
             result,
             schema,
+            directory,
+            id,
         }
     }
-    fn validate(&self) -> Result<(), Failure> {
+    /// Validate one persisted result. Thorough validation additionally streams the
+    /// timeline result store, checking readability, row count, tick order and that
+    /// every row flattens; listing validation checks the summary and store existence.
+    fn validate(&self, thorough: bool) -> Result<(), Failure> {
         let kind = self.configuration["kind"]
             .as_str()
             .ok_or("missing workload kind")?;
@@ -286,18 +323,40 @@ impl<'a> StoredResult<'a> {
         };
         self.schema.validate(name, self.result)?;
         if kind == "link.uma-los.timeline" {
-            let rows = self.result["rows"]
-                .as_array()
-                .ok_or("persisted timeline result has no rows")?;
+            let summary = self.result["rows"]
+                .as_u64()
+                .ok_or("persisted timeline result has no row count")?;
             let ticks = self.configuration["tick_count"]
                 .as_u64()
                 .ok_or("persisted timeline has no tick_count")?;
-            if u64::try_from(rows.len())? != ticks {
+            if summary != ticks {
                 return Err("persisted result row count differs from snapshot".into());
             }
-            for (index, row) in rows.iter().enumerate() {
-                if row["tick"].as_u64() != Some(u64::try_from(index)?) {
-                    return Err("persisted result row tick mismatch".into());
+            if let Some(directory) = self.directory {
+                let path = directory.join(format!("{}.result", self.id));
+                if !thorough && !path.is_file() {
+                    return Err("stored timeline result store is missing".into());
+                }
+                if thorough {
+                    let store = ResultStore::new(&path);
+                    let mut count: u64 = 0;
+                    for row in store.reader()? {
+                        let row = row?;
+                        if row["tick"].as_u64() != Some(count) {
+                            return Err("stored result row tick mismatch".into());
+                        }
+                        // A JSON-valid row that is not flattenable or does not satisfy the
+                        // persisted TimelineRow contract would fail mid-export; reject it
+                        // here so the record, not the service, carries the fault.
+                        self.schema.validate("TimelineRow", &row)?;
+                        StoredRow::new(&row).values()?;
+                        count += 1;
+                    }
+                    if count != summary {
+                        return Err(
+                            "stored result row count differs from the persisted summary".into()
+                        );
+                    }
                 }
             }
         }

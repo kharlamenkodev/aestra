@@ -320,6 +320,8 @@ pub enum EvaluationFailure {
     Runtime(crate::Failure),
     /// The job-owned tick store is missing, unreadable or malformed.
     TickStore(crate::Failure),
+    /// The job-owned result store cannot be written, synchronized or read.
+    ResultStore(crate::Failure),
     /// Indexed distance evaluation failure.
     Distance(sls_core::DistanceError),
     /// Aggregate budget failure.
@@ -350,6 +352,7 @@ impl std::fmt::Display for EvaluationFailure {
             Self::Panicked => output.write_str("evaluator panicked; see server diagnostics"),
             Self::Runtime(error) => std::fmt::Display::fmt(error, output),
             Self::TickStore(error) => write!(output, "tick store failure: {error}"),
+            Self::ResultStore(error) => write!(output, "result store failure: {error}"),
             Self::Distance(error) => std::fmt::Display::fmt(error, output),
             Self::Budget(error) => std::fmt::Display::fmt(error, output),
             Self::Existing(error) => std::fmt::Display::fmt(error, output),
@@ -362,7 +365,10 @@ impl std::error::Error for EvaluationFailure {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         Some(match self {
             Self::Panicked => return None,
-            Self::Runtime(error) | Self::TickStore(error) | Self::Existing(error) => error.as_ref(),
+            Self::Runtime(error)
+            | Self::TickStore(error)
+            | Self::ResultStore(error)
+            | Self::Existing(error) => error.as_ref(),
             Self::Distance(error) => error,
             Self::Budget(error) => error,
             Self::Propagation(error) => error,

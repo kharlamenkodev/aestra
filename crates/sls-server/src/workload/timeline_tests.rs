@@ -1,4 +1,5 @@
 use super::{FrameContract, TimelineEvaluation, TimelineInput, TimelineWorkload};
+use crate::result_store::ResultStore;
 use crate::tick_store::TickStore;
 use crate::workload::array::{BudgetInput, BudgetWorkload};
 use crate::workload::{Evaluation, ScalarObservation};
@@ -57,6 +58,7 @@ fn budget_of(row: &Value) -> Value {
 struct Stored {
     _space: tempfile::TempDir,
     path: PathBuf,
+    result: PathBuf,
 }
 struct Scenario {
     configuration: Value,
@@ -103,6 +105,7 @@ impl Scenario {
             None => tempfile::tempdir().expect("owned store space"),
         };
         let path = space.path().join("scenario.ticks");
+        let result = space.path().join("scenario.result");
         let mut appender = TickStore::new(&path)
             .appender()
             .expect("open fixture appender");
@@ -112,22 +115,27 @@ impl Scenario {
         Stored {
             _space: space,
             path,
+            result,
         }
     }
     fn rows(&self) -> Vec<Value> {
         let stored = self.stored();
         let store = TickStore::new(&stored.path);
-        match TimelineWorkload::new(&self.decoded()).controlled(&store, &Permit) {
-            Ok(crate::EvaluationOutcome::Complete(result)) => {
-                result["rows"].as_array().expect("complete rows").clone()
-            }
+        let results = ResultStore::new(&stored.result);
+        match TimelineWorkload::new(&self.decoded()).controlled(&store, &results, &Permit) {
+            Ok(crate::EvaluationOutcome::Complete(_summary)) => ResultStore::new(&stored.result)
+                .reader()
+                .expect("open result store")
+                .collect::<Result<Vec<_>, _>>()
+                .expect("read result rows"),
             _ => panic!("a permitted timeline must complete"),
         }
     }
     fn verdict(&self, progress: &dyn crate::EvaluationProgress) -> &'static str {
         let stored = self.stored();
         let store = TickStore::new(&stored.path);
-        match TimelineWorkload::new(&self.decoded()).controlled(&store, progress) {
+        let results = ResultStore::new(&stored.result);
+        match TimelineWorkload::new(&self.decoded()).controlled(&store, &results, progress) {
             Ok(crate::EvaluationOutcome::Complete(_)) => "complete",
             Ok(crate::EvaluationOutcome::Cancelled) => "cancelled",
             Err(_) => "failed",

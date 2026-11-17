@@ -17,6 +17,7 @@ pub(crate) struct RawResponse {
     pub(crate) link: Option<String>,
     pub(crate) cache_control: Option<String>,
     pub(crate) request_id: Option<String>,
+    pub(crate) transfer_encoding: Option<String>,
 }
 
 impl RawResponse {
@@ -164,6 +165,7 @@ impl ExportSession {
         let link = header("Link");
         let cache_control = header("Cache-Control");
         let request_id = header("X-Request-Id");
+        let transfer_encoding = header("Transfer-Encoding");
         let body = response.body_mut().read_to_vec()?;
         Ok(RawResponse {
             status,
@@ -173,6 +175,7 @@ impl ExportSession {
             link,
             cache_control,
             request_id,
+            transfer_encoding,
         })
     }
 }
@@ -279,7 +282,9 @@ impl ExportCase {
         id: &str,
     ) -> Result<ExportJob, Failure> {
         launched.completion.wait_for(id)?;
-        let deadline = Instant::now() + Duration::from_secs(1);
+        // Bounded readiness matching the deep integration-suite classification:
+        // large streamed timelines evaluate for longer than one second.
+        let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             let (status, job) = launched
                 .client
@@ -516,10 +521,12 @@ impl TestService {
             HttpService::with_evaluation(&path, evaluation).serve(&mut Readiness::new(sender))
         });
         let server = OwnedServer::new(runtime, thread, receiver);
+        // The deep integration-suite budget: exporting a large streamed timeline
+        // evaluates and transfers for longer than one second.
         let agent = ureq::Agent::config_builder()
             .proxy(None)
             .max_redirects(0)
-            .timeout_global(Some(Duration::from_secs(1)))
+            .timeout_global(Some(Duration::from_secs(10)))
             .http_status_as_error(false)
             .build()
             .new_agent();
@@ -547,10 +554,12 @@ impl TestService {
             HttpService::with_evaluation(&path, evaluation).serve(&mut Readiness::new(sender))
         });
         let server = OwnedServer::new(runtime, thread, receiver);
+        // The deep integration-suite budget: exporting a large streamed timeline
+        // evaluates and transfers for longer than one second.
         let agent = ureq::Agent::config_builder()
             .proxy(None)
             .max_redirects(0)
-            .timeout_global(Some(Duration::from_secs(1)))
+            .timeout_global(Some(Duration::from_secs(10)))
             .http_status_as_error(false)
             .build()
             .new_agent();
@@ -659,7 +668,9 @@ impl Completion {
         Self { receiver }
     }
     fn wait_for(&self, id: &str) -> Result<(), Failure> {
-        let deadline = Instant::now() + Duration::from_secs(1);
+        // Bounded readiness matching the deep integration-suite classification:
+        // large streamed timelines evaluate for longer than one second.
+        let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             if self
                 .receiver

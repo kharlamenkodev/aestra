@@ -84,7 +84,7 @@ impl JobRecords for Jobs<'_> {
         for entry in entries {
             let entry = entry?;
             if let Some(extension) = entry.path().extension() {
-                if ["pending", "lock", "progress", "ticks"]
+                if ["pending", "lock", "progress", "ticks", "result"]
                     .iter()
                     .any(|known| extension == *known)
                 {
@@ -101,7 +101,7 @@ impl JobRecords for Jobs<'_> {
             }
             let name = entry.file_name();
             let id = name.to_str().ok_or("job file name must be UTF-8")?;
-            let job = JobSnapshot::new(self.directory, id, self.schema).observation()?;
+            let job = JobSnapshot::new(self.directory, id, self.schema).listed()?;
             if job["project_id"] != project {
                 return Err("project store contains a foreign job record".into());
             }
@@ -244,7 +244,7 @@ impl<'a> JobState<'a> {
         Ok(lock)
     }
     fn read(&self, id: &str) -> Result<Value, Failure> {
-        JobSnapshot::new(self.directory, id, self.schema).read()
+        JobSnapshot::new(self.directory, id, self.schema).read(true)
     }
     fn publish(&self, id: &str, job: &Value) -> Result<(), Failure> {
         LocalRecord::new(
@@ -369,6 +369,7 @@ impl JobLifecycle for JobState<'_> {
                         &error,
                         crate::EvaluationFailure::Runtime(_)
                             | crate::EvaluationFailure::TickStore(_)
+                            | crate::EvaluationFailure::ResultStore(_)
                     ) {
                         "worker_evaluation_failed"
                     } else if let crate::workload::EvaluationFailure::Distance(error) = &error {
@@ -427,6 +428,16 @@ impl JobLifecycle for JobState<'_> {
         }
         job["finished_at"] = json!(OffsetDateTime::now_utc().format(&Rfc3339)?);
         self.publish(id, &job)?;
+        if job["configuration"]["kind"] == "link.uma-los.timeline" && job["state"] != "succeeded" {
+            // The terminal record is committed first; cleaning up the partial table is
+            // best-effort so a removal fault cannot strand the job as running.
+            let _ = crate::result_store::ResultStore::new(
+                &self
+                    .directory
+                    .join(format!("{}.result", Uuid::parse_str(id)?)),
+            )
+            .discard();
+        }
         Ok(())
     }
 }
@@ -465,6 +476,8 @@ struct PointCount {
 }
 trait Snapshot {
     fn observation(&self) -> Result<Value, Failure>;
+    /// The listing view: same contract without streaming job-owned stores.
+    fn listed(&self) -> Result<Value, Failure>;
 }
 struct JobSnapshot<'a> {
     directory: &'a Path,
@@ -494,12 +507,16 @@ impl<'a> JobSnapshot<'a> {
                 .map_err(|_| "invalid progress record length")?,
         ))
     }
-    fn read(&self) -> Result<Value, Failure> {
-        let mut job = StoredRun::new(
-            &std::fs::read(self.directory.join(Uuid::parse_str(self.id)?.to_string()))?,
-            self.schema,
-        )
-        .validated()?;
+    fn read(&self, thorough: bool) -> Result<Value, Failure> {
+        let bytes = std::fs::read(self.directory.join(Uuid::parse_str(self.id)?.to_string()))?;
+        let stored = StoredRun::new(&bytes, self.schema, Some(self.directory));
+        let mut job = if thorough {
+            stored
+                .validated()
+                .map_err(|cause| -> Failure { Box::new(cause) })?
+        } else {
+            stored.listed()?
+        };
         if job["id"] != self.id {
             return Err("job record ID differs from filename".into());
         }
@@ -521,7 +538,11 @@ impl<'a> JobSnapshot<'a> {
 impl Snapshot for JobSnapshot<'_> {
     fn observation(&self) -> Result<Value, Failure> {
         let _lock = JobState::new(self.directory, self.schema).lock(self.id)?;
-        self.read()
+        self.read(true)
+    }
+    fn listed(&self) -> Result<Value, Failure> {
+        let _lock = JobState::new(self.directory, self.schema).lock(self.id)?;
+        self.read(false)
     }
 }
 
@@ -550,6 +571,14 @@ impl JobRecovery for Jobs<'_> {
                 interrupted["finished_at"] = json!(now);
                 interrupted["recovered_at"] = json!(now);
                 state.publish(id, &interrupted)?;
+                if interrupted["configuration"]["kind"] == "link.uma-los.timeline" {
+                    // An interrupted run may have appended partial rows; the record is
+                    // terminal without a result, so the partial table is best-effort cleanup.
+                    let _ = crate::result_store::ResultStore::new(
+                        &self.directory.join(format!("{id}.result")),
+                    )
+                    .discard();
+                }
             }
         }
         Ok(())

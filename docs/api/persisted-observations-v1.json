@@ -505,18 +505,16 @@
         "type": "object",
         "properties": {
           "rows": {
-            "type": "array",
-            "minItems": 1,
-            "items": {
-              "$ref": "#/components/schemas/TimelineRow"
-            }
+            "type": "integer",
+            "minimum": 1,
+            "description": "Number of evaluated ticks; the ordered rows themselves live in the job-owned <job_id>.result store (JSON Lines, one TimelineRow per line) and are streamed by /result and /export."
           }
         },
         "required": [
           "rows"
         ],
         "additionalProperties": false,
-        "description": "Complete per-tick time series in tick order; no partial success and no row pagination. Failures and cancellations expose no result. Job-list cursors are separate."
+        "description": "Row-count summary of the complete per-tick time series; no partial success and no row pagination. A succeeded record whose result store is missing, shorter or corrupt is invalid. Failures and cancellations expose no result. Job-list cursors are separate."
       },
       "TimelineRow": {
         "type": "object",
@@ -639,6 +637,7 @@
               "unrepresentable_link_budget",
               "invalid_distance_grid",
               "invalid_distance_point",
+              "worker_evaluation_failed",
               "worker_panicked",
               "server_interrupted"
             ]
