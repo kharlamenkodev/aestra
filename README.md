@@ -3,9 +3,15 @@
 Rust workspace for a one-gNodeB, one-UE downlink simulator. The agreed scope is in the
 [local specification](.scratch/initial-sls/spec.md).
 
-Running `sls` opens a minimal project monitor through an automatically discovered or started shared
-loopback server. Close with `q` plus Enter; use `sls server shutdown` to stop the service explicitly.
-The antenna model and numerical job execution are not implemented.
+Running `sls` opens a project monitor through an automatically discovered or started shared loopback
+server. Close with `q` plus Enter; use `sls server shutdown` to stop the service explicitly.
+
+The simulator implements the antenna and deterministic UMa LOS link-budget slices and their
+operational shell: analytical 3GPP element/array models, orientation, UMa LOS path loss, link budget,
+angular and distance sweeps, a FIFO queue with cooperative cancellation, project persistence, JSON/CSV
+export, and time-evolving (slot-aligned) scenarios with streamed input and output. See the
+[local specification](.scratch/initial-sls/spec.md) for scope and the
+[build and run guide](docs/build-and-run.md) for commands.
 
 ## Contributing
 
@@ -46,11 +52,11 @@ Ubuntu, the native build prerequisites are provided by `build-essential`, `pkg-c
 
 ## Workspace
 
-| Crate        | Responsibility                                                                  |
-| ------------ | ------------------------------------------------------------------------------- |
-| `sls-core`   | Numerical engine; currently an empty documented library                         |
-| `sls-server` | Shared-server lifecycle, discovery, HTTP and boot-local project registration    |
-| `sls-cli`    | Project monitor, server lifecycle commands, help/version and argument interface |
+| Crate        | Responsibility                                                                                |
+| ------------ | --------------------------------------------------------------------------------------------- |
+| `sls-core`   | Numerical engine: antenna element/array response, orientation, UMa LOS path loss, link budget |
+| `sls-server` | Shared-server lifecycle, discovery, HTTP and boot-local project registration                  |
+| `sls-cli`    | Project monitor, server lifecycle commands, help/version and argument interface               |
 
 Packages are private and cannot be published accidentally. A project distribution license has not
 yet been selected.
