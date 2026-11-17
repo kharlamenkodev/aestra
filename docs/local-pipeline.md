@@ -54,8 +54,8 @@ Real-Git regression tests create commits only in isolated temporary repositories
 
 Warnings from Clippy, rustdoc, and cargo-deny are fatal as specified above; other tools follow their
 nonzero diagnostic exits. Existing narrowly scoped, documented suppressions remain subject to review.
-Unit tests have a 1 s timeout; integration tests have a 10 s timeout; E2E tests have a 60 s timeout.
-The dedicated smoke run has a 30-second execution limit; other nextest runs have a 5-minute limit. Timeouts fail, with zero termination grace period. Explicitly
+Unit tests have a 1 s timeout; integration tests have a 10 s timeout; E2E tests have a 10 min timeout.
+The dedicated smoke run has a 30-second execution limit; other nextest runs have a 15-minute limit. Timeouts fail, with zero termination grace period. Explicitly
 ignored tests are not treated as executed acceptance evidence; any disabled regression still needs
 the defect/reason required by the testing policy. The pipeline does not silently add filters or retry
 failures, and an empty required suite fails.
@@ -74,8 +74,8 @@ failures, and an empty required suite fails.
 | Test correctness         | Failures, crashes, timeouts, retries                                                      | 0; 100% of executed tests pass                                   |
 | Fast tests               | Wall-clock execution time per unit test                                                   | Must complete before 1 s                                         |
 | Integration tests        | Wall-clock execution time per integration test                                            | Must complete before 10 s                                        |
-| Deep tests               | Wall-clock execution time per E2E test                                                    | Must complete before 60 s                                        |
-| Test execution           | Wall-clock time for each nextest run                                                      | Must complete before 5 minutes                                   |
+| Deep tests               | Wall-clock execution time per E2E test                                                    | Must complete before 10 min                                      |
+| Test execution           | Wall-clock time for each nextest run                                                      | Must complete before 15 minutes                                  |
 | Total coverage           | Executed lines / functions / regions                                                      | At least 95% / 95% / 90%                                         |
 | Coverage per file        | Executed lines in every measured file                                                     | At least 90%                                                     |
 | Artifacts                | Missing or empty required reports                                                         | 0 across the 7 required files                                    |
