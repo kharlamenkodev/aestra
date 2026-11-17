@@ -1,7 +1,7 @@
 [profile.default]
 # These are correctness gates, not benchmark measurements.
 retries = 0
-global-timeout = "5m"
+global-timeout = "15m"
 slow-timeout = { period = "30s", terminate-after = 2, grace-period = "0s", on-timeout = "fail" }
 
 [[profile.default.overrides]]
@@ -15,6 +15,10 @@ slow-timeout = { period = "1s", terminate-after = 1, grace-period = "0s", on-tim
 [[profile.default.overrides]]
 filter = 'kind(test) & !binary(e2e) & !binary(smoke)'
 slow-timeout = { period = "10s", terminate-after = 1, grace-period = "0s", on-timeout = "fail" }
+
+[[profile.default.overrides]]
+filter = 'binary(e2e)'
+slow-timeout = { period = "10m", terminate-after = 1, grace-period = "0s", on-timeout = "fail" }
 
 [profile.ci]
 fail-fast = false

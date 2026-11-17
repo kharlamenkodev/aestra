@@ -137,8 +137,8 @@ are tested separately but not included in coverage: stable Rust does not support
 instrumentation mode. There are currently no doctest examples to omit.
 
 Coverage gates require at least 95% lines, 95% functions, 90% regions, and 90% lines in each measured
-file. Unit tests must finish before 1 s, integration tests before 10 s, E2E tests before 60 s, and smoke tests
-before 2 s. The dedicated smoke run must finish before 30 s; other nextest runs before 5 minutes. See [the measured gates](local-pipeline.md#measured-gates-and-thresholds).
+file. Unit tests must finish before 1 s, integration tests before 10 s, E2E tests before 10 min, and smoke tests
+before 2 s. The dedicated smoke run must finish before 30 s; other nextest runs before 15 minutes. See [the measured gates](local-pipeline.md#measured-gates-and-thresholds).
 Stage durations are recorded without a build-speed threshold yet. Scientific correctness still
 requires independent references and numerical acceptance criteria.
 Do not run coverage and another coverage process simultaneously in the same checkout: collection
@@ -289,3 +289,10 @@ through the public HTTP API, compare them with `/result`, and reject unsupported
 `sls export` process smoke and one monitor `e <job-id>` E2E workflow cover the first-party clients.
 The numerical engine, all seven workloads, revisions and scientific fixtures remain unchanged; PHY
 and PDSCH work remains deferred.
+
+Ticket17 adds the committed 20 000-tick evaluation scenario under
+`docs/science/reference/scenario/` with an offline generator, a 70-digit mpmath
+start/end SNR and path loss reference, and an offline SNR-vs-time plot script;
+five deep E2E tests run it through the real executable (detach plus public job
+list polling, both streamed exports, service peak-RSS bound) against the
+independent reference. No production behavior changed.
