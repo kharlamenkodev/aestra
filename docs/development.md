@@ -137,7 +137,7 @@ are tested separately but not included in coverage: stable Rust does not support
 instrumentation mode. There are currently no doctest examples to omit.
 
 Coverage gates require at least 95% lines, 95% functions, 90% regions, and 90% lines in each measured
-file. Unit/integration tests must finish before 1 s, E2E tests before 60 s, and smoke tests
+file. Unit tests must finish before 1 s, integration tests before 10 s, E2E tests before 60 s, and smoke tests
 before 2 s. The dedicated smoke run must finish before 30 s; other nextest runs before 5 minutes. See [the measured gates](local-pipeline.md#measured-gates-and-thresholds).
 Stage durations are recorded without a build-speed threshold yet. Scientific correctness still
 requires independent references and numerical acceptance criteria.
