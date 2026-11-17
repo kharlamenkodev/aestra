@@ -6,6 +6,7 @@ use super::{
     AdmissionError, ElementParameters, Endpoint, EndpointPattern, EndpointPatternResponse,
     Evaluation, EvaluationFailure, Model, Orientation, Pattern, PatternResponse,
 };
+use crate::result_store::ResultStore;
 use crate::tick_store::TickStore;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -238,11 +239,12 @@ impl TimelineWorkload<'_> {
     fn table(
         &self,
         ticks: &TickStore,
+        results: &ResultStore,
         progress: &dyn crate::EvaluationProgress,
     ) -> Result<Option<Value>, EvaluationFailure> {
         let radio = Radio::new(self.input.radio.as_ref()).resolved();
         let slot_s = 15.0 / radio.subcarrier_spacing_hz;
-        let mut rows = Vec::new();
+        let mut appender = results.appender().map_err(EvaluationFailure::ResultStore)?;
         let mut count: u64 = 0;
         for line in ticks.reader().map_err(EvaluationFailure::TickStore)? {
             let frame: BTreeMap<String, TickState> =
@@ -267,25 +269,26 @@ impl TimelineWorkload<'_> {
                 gnb.positioned(4, &SteeringInput::Geometric {}),
                 ue.positioned(1, &SteeringInput::LocalBoresight {}),
             );
-            rows.push(
-                LinkBudget::new(
-                    link,
-                    BudgetRadio::new(
-                        radio.total_conducted_power_dbm,
-                        radio.channel_bandwidth_hz,
-                        radio.subcarrier_spacing_hz,
-                        radio.source_temperature_k,
-                        radio.ue_noise_figure_db,
-                    ),
-                )
-                .budget(&TimelineReport::new(
-                    &radio,
-                    index,
-                    slot_s * f64::from(order),
-                    [&gnb, &ue],
-                ))
-                .map_err(EvaluationFailure::Budget)?,
-            );
+            let row = LinkBudget::new(
+                link,
+                BudgetRadio::new(
+                    radio.total_conducted_power_dbm,
+                    radio.channel_bandwidth_hz,
+                    radio.subcarrier_spacing_hz,
+                    radio.source_temperature_k,
+                    radio.ue_noise_figure_db,
+                ),
+            )
+            .budget(&TimelineReport::new(
+                &radio,
+                index,
+                slot_s * f64::from(order),
+                [&gnb, &ue],
+            ))
+            .map_err(EvaluationFailure::Budget)?;
+            appender
+                .append(&row)
+                .map_err(EvaluationFailure::ResultStore)?;
         }
         if !progress
             .checkpoint(count)
@@ -293,16 +296,19 @@ impl TimelineWorkload<'_> {
         {
             return Ok(None);
         }
-        Ok(Some(json!({"rows": rows})))
+        appender.sync().map_err(EvaluationFailure::ResultStore)?;
+        Ok(Some(json!({"rows": count})))
     }
 }
 /// Execution of an admitted timeline scenario from its job-owned tick store.
 pub(crate) trait TimelineEvaluation {
-    /// Evaluate one tick at a time from the store, cooperating at each tick boundary.
+    /// Evaluate one tick at a time from the store, appending each result row to the
+    /// job-owned result store and cooperating at each tick boundary.
     /// A missing or damaged store fails this job without terminating the worker.
     fn controlled(
         &self,
         ticks: &TickStore,
+        results: &ResultStore,
         progress: &dyn crate::EvaluationProgress,
     ) -> Result<crate::EvaluationOutcome, EvaluationFailure>;
 }
@@ -310,12 +316,14 @@ impl TimelineEvaluation for TimelineWorkload<'_> {
     fn controlled(
         &self,
         ticks: &TickStore,
+        results: &ResultStore,
         progress: &dyn crate::EvaluationProgress,
     ) -> Result<crate::EvaluationOutcome, EvaluationFailure> {
-        self.table(ticks, progress).map(|result| match result {
-            Some(result) => crate::EvaluationOutcome::Complete(result),
-            None => crate::EvaluationOutcome::Cancelled,
-        })
+        self.table(ticks, results, progress)
+            .map(|result| match result {
+                Some(result) => crate::EvaluationOutcome::Complete(result),
+                None => crate::EvaluationOutcome::Cancelled,
+            })
     }
 }
 struct EndpointState<'a> {

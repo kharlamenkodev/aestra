@@ -1,6 +1,6 @@
 use super::{
     Column, ConfigurationHash, Csv, CsvEncoding, Fingerprinting, Flattened, Recording, Rows,
-    Selecting,
+    Selecting, StoredRow,
 };
 use crate::Failure;
 use serde_json::{Value, json};
@@ -654,22 +654,19 @@ fn encodes_the_angular_sweep_csv_header_and_row() {
 struct RejectsATimelinePositionWithoutThreeComponentsCase;
 impl RejectsATimelinePositionWithoutThreeComponentsCase {
     fn observation(&self) -> (serde_json::Value, serde_json::Value) {
+        let row = serde_json::from_str::<Value>(
+            r#"{"tick":0,"t_s":0.0,"gnb_position_m":[0,0],
+                "ue_position_m":[100,0,1.5],
+                "gnb_orientation":{"bearing_deg":0,"downtilt_deg":0,"slant_deg":0},
+                "ue_orientation":{"bearing_deg":180,"downtilt_deg":0,"slant_deg":0}}"#,
+        )
+        .expect("decode independent JSON reference");
         (
             json!(
-                FlattenFixture::new(
-                    serde_json::from_str::<Value>(r#"{"kind":"link.uma-los.timeline"}"#)
-                        .expect("decode independent JSON reference"),
-                    serde_json::from_str::<Value>(
-                        r#"{"rows":[{"tick":0,"t_s":0.0,"gnb_position_m":[0,0],
-                            "ue_position_m":[100,0,1.5],
-                            "gnb_orientation":{"bearing_deg":0,"downtilt_deg":0,"slant_deg":0},
-                            "ue_orientation":{"bearing_deg":180,"downtilt_deg":0,"slant_deg":0}}]}"#
-                    )
-                    .expect("decode independent JSON reference"),
-                )
-                .records()
-                .expect_err("reject a two-component position")
-                .to_string()
+                StoredRow::new(&row)
+                    .values()
+                    .expect_err("reject a two-component position")
+                    .to_string()
             ),
             json!("gnb_position_m must contain three components"),
         )

@@ -1,4 +1,5 @@
 use crate::Failure;
+use crate::result_store::ResultStore;
 use crate::tick_store::TickStore;
 use crate::workload::{
     Configuration, CooperativeEvaluation, TimelineEvaluation, TimelineWorkload, Workload,
@@ -27,7 +28,8 @@ pub enum EvaluationOutcome {
 pub trait JobEvaluation: Send + Sync {
     /// Evaluate the immutable admitted snapshot, cooperating at each point boundary.
     /// `directory` is the project-local job storage holding the admitted job record and,
-    /// for timeline scenarios, the job-owned `.ticks` store opened by the workload.
+    /// for timeline scenarios, the job-owned `.ticks` store opened by the workload and
+    /// the `.result` store receiving one appended row per evaluated tick.
     /// Complete requires every point and final progress; cancelled exposes no partial table.
     /// Runtime failures terminate the boot. Other failures terminate this job and release the queue.
     /// An unwinding evaluator must release its owned resources and remain usable for the next job;
@@ -70,7 +72,9 @@ impl JobEvaluation for NumericalEvaluation<'_> {
         if let Configuration::Timeline(input) = &configuration {
             let store_path = directory.join(format!("{id}.ticks"));
             let store = TickStore::new(&store_path);
-            return TimelineWorkload::new(input).controlled(&store, progress);
+            let result_path = directory.join(format!("{id}.result"));
+            let results = ResultStore::new(&result_path);
+            return TimelineWorkload::new(input).controlled(&store, &results, progress);
         }
         Workload::new(configuration).controlled(progress)
     }

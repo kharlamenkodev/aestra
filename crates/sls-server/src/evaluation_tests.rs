@@ -136,18 +136,34 @@ fn timeline_with_store() -> (tempfile::TempDir, Value) {
     (directory, timeline_job())
 }
 
-fn complete_rows(outcome: Result<EvaluationOutcome, EvaluationFailure>) -> Value {
+fn completed_summary(outcome: Result<EvaluationOutcome, EvaluationFailure>) -> Value {
     match outcome {
-        Ok(EvaluationOutcome::Complete(result)) => {
-            let rows = result["rows"].as_array().expect("rows");
-            json!(
-                rows.iter()
-                    .map(|row| json!([row["tick"], row["ue_position_m"]]))
-                    .collect::<Vec<_>>()
-            )
-        }
+        Ok(EvaluationOutcome::Complete(result)) => result,
         observed => panic!("a timeline job must complete from its store; observed {observed:?}"),
     }
+}
+
+fn stored_rows(directory: &std::path::Path) -> Value {
+    let rows: Vec<Value> = crate::result_store::ResultStore::new(
+        &directory.join("9c384ad3-17f8-42a3-ab88-31c15d9249c2.result"),
+    )
+    .reader()
+    .expect("open result store")
+    .collect::<Result<_, _>>()
+    .expect("read result rows");
+    rows.iter()
+        .map(|row| json!([row["tick"], row["ue_position_m"]]))
+        .collect()
+}
+
+fn completed_store_rows(directory: &std::path::Path, job: &Value) -> Result<Value, Failure> {
+    let outcome = NumericalEvaluation::new(env!("CARGO_PKG_VERSION")).evaluate(
+        job,
+        directory,
+        &Boundary::new(2),
+    );
+    completed_summary(outcome);
+    Ok(stored_rows(directory))
 }
 
 #[test]
@@ -159,7 +175,17 @@ fn evaluates_the_stored_tick_from_the_job_owned_store() {
         &Boundary::new(2),
     );
     assert_eq!(
-        complete_rows(outcome),
+        completed_summary(outcome),
+        json!({"rows": 1}),
+        "the timeline must complete with only the row count summary"
+    );
+}
+
+#[test]
+fn appends_the_evaluated_row_to_the_job_owned_result_store() {
+    let (directory, job) = timeline_with_store();
+    assert_eq!(
+        completed_store_rows(directory.path(), &job).expect("evaluate and read the result store"),
         json!([[0, [100.0, 0.0, 1.5]]]),
         "the stored tick must be evaluated as row zero with its own geometry"
     );
