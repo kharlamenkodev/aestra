@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: SLS implemented local server API
   version: 0.1.0
-  description: "Implemented eight accepted antenna/LOS workloads, global FIFO and cancellation, project-local schema-1 run persistence, and read-only JSON/CSV export of completed runs. Reopening a project after restart fails unfinished prior-boot jobs with server_interrupted without resuming computation. Complete terminal snapshots/results remain immutable. A succeeded job exports one canonical flattened table plus a manifest; failed, cancelled or unfinished jobs return 409 result_not_available. Mutations require application/json and Content-Length <=65536; responses include X-Request-Id and Cache-Control: no-store."
+  description: "Implemented eight accepted antenna/LOS workloads, global FIFO and cancellation, project-local schema-1 run persistence, and read-only JSON/CSV export of completed runs. Reopening a project after restart fails unfinished prior-boot jobs with server_interrupted without resuming computation. Complete terminal snapshots/results remain immutable. A succeeded job exports one canonical flattened table plus a manifest; failed, cancelled or unfinished jobs return 409 result_not_available. Mutations require application/json and Content-Length <=65536, except the timeline tick stream, which is read incrementally with no request-size cap and no tick-count limit; responses include X-Request-Id and Cache-Control: no-store."
 servers:
   - url: http://127.0.0.1:{port}
     description: Port discovered from the local server registration, not a fixed application port.
@@ -231,7 +231,70 @@ paths:
           $ref: "#/components/responses/Problem"
       description: Unknown schema, kind, model, revision, fields and malformed configuration return 422 invalid_configuration.
         Publication failure returns 500 job_storage_error. Scientific finite/range validation runs in the admitted
-        job and can produce a failed job. Client disconnection does not cancel admitted work.
+        job and can produce a failed job. Client disconnection does not cancel admitted work. Timeline scenarios
+        admit the static configuration only (no inline ticks; a non-empty inline ticks sequence returns 422
+        invalid_configuration) and are recorded queued without entering the worker queue; the client then streams
+        ticks through POST /v1/projects/{project_id}/jobs/{job_id}/ticks, after which the job is enqueued.
+  /v1/projects/{project_id}/jobs/{job_id}/ticks:
+    post:
+      operationId: streamJobTicks
+      summary: Stream timeline tick frames into job-owned storage
+      tags:
+        - Jobs
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/JobId"
+        - name: X-Tick-Count
+          in: header
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+          description: Exact number of tick frames the stream will carry; a stream whose line count differs from this declaration is rejected, so a client that aborts mid-stream cannot shorten a scenario silently.
+      requestBody:
+        required: true
+        content:
+          application/x-ndjson:
+            schema:
+              type: string
+              description: JSON Lines body; each line is one tick frame holding exactly the scenario's dynamic nodes. The body is buffered one line at a time, so bounded memory holds regardless of the tick count; a single tick line itself must fit in memory and no explicit line-length cap is enforced.
+      responses:
+        "202":
+          description: Every tick frame was validated and appended to the job-owned .ticks store; the job is now queued for the worker with its total tick count.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                format: uuid
+            Cache-Control:
+              schema:
+                const: no-store
+        "400":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+      description: The body is read incrementally as a stream with no Content-Length cap, no total-time
+        deadline and no tick-count limit; each line is validated against the admitted scenario's dynamic
+        nodes and appended to a pending store. When the declared line count is reached, the completed store
+        is published to .sls/jobs/{job_id}.ticks in the project store and the job is enqueued. A missing or
+        invalid X-Tick-Count header returns 400 invalid_tick_count. An empty stream, a stream truncated at a
+        line boundary, a malformed line, an invalid frame, or a line count differing from the declared count
+        returns 422 invalid_configuration, discards the partial store and never enqueues the job. A failure
+        to create, write or synchronize the job-owned store returns 500 job_storage_error. Only a queued
+        timeline job awaiting ticks accepts a stream; other jobs return 409 ticks_refused. Unknown or
+        wrong-project job IDs return 404 job_not_found.
   /v1/projects/{project_id}/jobs/{job_id}/cancel:
     post:
       operationId: cancelJob
@@ -1195,11 +1258,10 @@ components:
         completed_points:
           type: integer
           minimum: 0
-          maximum: 256
         total_points:
           type: integer
-          minimum: 1
-          maximum: 256
+          minimum: 0
+          description: Zero for a queued timeline scenario whose ticks have not been streamed yet.
       required:
         - completed_points
         - total_points
@@ -2782,20 +2844,22 @@ components:
             type: object
             additionalProperties:
               $ref: "#/components/schemas/TimelineTickState"
+          description: Absent or empty at admission; tick frames are streamed separately through the
+            /ticks endpoint, so a non-empty inline sequence is rejected with 422 invalid_configuration.
       required:
         - schema_version
         - kind
         - model
         - carrier_hz
         - nodes
-        - ticks
       additionalProperties: false
-      description: Time-evolving scenario for the accepted UMa LOS link budget. Node keys must be
-        exactly gnb and ue; each node is static (both position_m and orientation, then absent from every tick) or
-        dynamic (neither, then present in every tick); half-states fail admission. Ticks must be non-empty, each
-        frame holds exactly the dynamic nodes, positions finite in [-10000,10000] m, orientation angles finite in
-        [-180,180] deg. Each admitted tick is evaluated with the accepted link budget; gNodeB steering is automatic
-        geometric tracking toward the effective UE position and the UE stays local-boresight.
+      description: Static identity of a time-evolving scenario for the accepted UMa LOS link budget. Node keys
+        must be exactly gnb and ue; each node is static (both position_m and orientation) or dynamic (neither);
+        half-states fail admission. The ordered tick frames arrive as a streamed JSON Lines sequence through
+        POST /v1/projects/{project_id}/jobs/{job_id}/ticks, one frame per line holding exactly the dynamic
+        nodes, positions finite in [-10000,10000] m, orientation angles finite in [-180,180] deg. Each admitted
+        tick is evaluated with the accepted link budget; gNodeB steering is automatic geometric tracking toward
+        the effective UE position and the UE stays local-boresight.
     TimelineModelSelection:
       type: object
       properties:
@@ -2882,13 +2946,11 @@ components:
             ue:
               $ref: "#/components/schemas/TimelineResolvedNode"
           additionalProperties: false
-        ticks:
-          type: array
-          minItems: 1
-          items:
-            type: object
-            additionalProperties:
-              $ref: "#/components/schemas/TimelineTickState"
+        tick_count:
+          type: integer
+          minimum: 1
+          description: Number of streamed tick frames recorded when the tick stream completed; absent
+            while a queued scenario still awaits its ticks.
       required:
         - schema_version
         - kind
@@ -2897,11 +2959,11 @@ components:
         - polarization
         - radio
         - nodes
-        - ticks
       additionalProperties: false
-      description: Deterministic frozen snapshot of the validated scenario; identical bytes on re-resolution so
-        persisted replay matches. Defaults are filled in for element parameters and radio; the model revision and
-        polarization are pinned; nodes and ticks are preserved verbatim.
+      description: Deterministic frozen snapshot of the validated static scenario; identical bytes on
+        re-resolution so persisted replay matches. Defaults are filled in for element parameters and radio; the
+        model revision and polarization are pinned; nodes are preserved verbatim. The tick frames themselves live
+        in the job-owned .sls/jobs/{job_id}.ticks JSON Lines store and are read one at a time during execution.
     TimelineResolvedNode:
       type: object
       properties:

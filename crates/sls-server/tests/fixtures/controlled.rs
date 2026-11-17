@@ -106,6 +106,7 @@ impl JobEvaluation for ControlledEvaluation {
     fn evaluate(
         &self,
         job: &Value,
+        directory: &std::path::Path,
         progress: &dyn EvaluationProgress,
     ) -> Result<EvaluationOutcome, EvaluationFailure> {
         match self
@@ -125,9 +126,11 @@ impl JobEvaluation for ControlledEvaluation {
             }
             Decision::Continue => {}
         }
-        let outcome = self
-            .numerical
-            .evaluate(job, &ControlledBoundary::new(self, job, progress));
+        let outcome = self.numerical.evaluate(
+            job,
+            directory,
+            &ControlledBoundary::new(self, job, progress),
+        );
         self.decision(
             job,
             job["progress"]["total_points"]

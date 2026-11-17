@@ -66,12 +66,17 @@ impl Observation for TimelineWorkflow<'_> {
         let first = view.find("TICK 0");
         let second = view.find("TICK 1");
         let ordered = first.is_some() && second.is_some() && first < second;
+        let stored = std::fs::read_dir(self.project.join(".sls/jobs"))?
+            .flatten()
+            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "ticks"))
+            .count();
         self.monitor.close()?;
         Ok(json!({
             "exit": status,
             "ticks": rows.len(),
             "finite": finite,
             "ordered": ordered,
+            "stored": stored,
         }))
     }
 }

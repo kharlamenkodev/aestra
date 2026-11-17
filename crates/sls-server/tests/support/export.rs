@@ -3,7 +3,7 @@ use crate::support::space::{RuntimeSpace, TemporaryStorage};
 use serde_json::{Value, json};
 use sls_server::{
     EvaluationFailure, EvaluationOutcome, EvaluationProgress, Exchange, Failure, HttpFailure,
-    HttpService, JobEvaluation, NumericalEvaluation, Service,
+    HttpService, JobEvaluation, NumericalEvaluation, Service, Streaming,
 };
 use std::sync::Arc;
 use std::sync::mpsc;
@@ -238,6 +238,46 @@ impl ExportCase {
             return Err(format!("job admission failed ({status}): {admitted}").into());
         }
         let id = admitted["id"].as_str().ok_or("admitted ID missing")?;
+        Self::await_job(launched, &opened, &path, id)
+    }
+    pub(crate) fn streamed_job(&self, ticks: &[Value]) -> Result<ExportJob, Failure> {
+        let launched = TestService::new("sls export runtime ", "sls export project ").launch()?;
+        let (_, opened) = launched.client.exchange(
+            "POST",
+            "/v1/projects",
+            Some(&json!({"root":launched.project.path()})),
+        )?;
+        let project_id = opened["id"].as_str().ok_or("project ID missing")?;
+        let path = format!("/v1/projects/{project_id}/jobs");
+        let (status, admitted) = launched.client.exchange(
+            "POST",
+            &path,
+            Some(&json!({"configuration":self.configuration})),
+        )?;
+        if status != 202 {
+            return Err(format!("job admission failed ({status}): {admitted}").into());
+        }
+        let id = admitted["id"].as_str().ok_or("admitted ID missing")?;
+        let mut lines = ticks
+            .iter()
+            .map(|tick| serde_json::to_string(tick).expect("serialize fixture tick"));
+        let declared = u64::try_from(ticks.len())?;
+        let (status, completed) = sls_server::HttpClient::new(launched.client.port).stream(
+            &format!("{path}/{id}/ticks"),
+            declared,
+            &mut lines,
+        )?;
+        if status != 202 {
+            return Err(format!("tick streaming failed ({status}): {completed}").into());
+        }
+        Self::await_job(launched, &opened, &path, id)
+    }
+    fn await_job(
+        launched: LaunchedService,
+        opened: &Value,
+        path: &str,
+        id: &str,
+    ) -> Result<ExportJob, Failure> {
         launched.completion.wait_for(id)?;
         let deadline = Instant::now() + Duration::from_secs(1);
         loop {
@@ -258,7 +298,10 @@ impl ExportCase {
             client: launched.client,
             _server: launched.server,
             _project: launched.project,
-            project_id: project_id.to_owned(),
+            project_id: opened["id"]
+                .as_str()
+                .ok_or("project ID missing")?
+                .to_owned(),
             root: opened["root"]
                 .as_str()
                 .ok_or("project root missing")?
@@ -552,6 +595,7 @@ impl JobEvaluation for GatedEvaluation {
     fn evaluate(
         &self,
         job: &Value,
+        directory: &std::path::Path,
         progress: &dyn EvaluationProgress,
     ) -> Result<EvaluationOutcome, EvaluationFailure> {
         self.started
@@ -564,7 +608,7 @@ impl JobEvaluation for GatedEvaluation {
         release
             .recv_timeout(Duration::from_secs(1))
             .map_err(|cause| EvaluationFailure::Runtime(cause.into()))?;
-        self.numerical.evaluate(job, progress)
+        self.numerical.evaluate(job, directory, progress)
     }
 }
 
@@ -591,9 +635,10 @@ impl JobEvaluation for NotifiedEvaluation {
     fn evaluate(
         &self,
         job: &Value,
+        directory: &std::path::Path,
         progress: &dyn EvaluationProgress,
     ) -> Result<EvaluationOutcome, EvaluationFailure> {
-        let outcome = self.numerical.evaluate(job, progress);
+        let outcome = self.numerical.evaluate(job, directory, progress);
         self.complete
             .send(
                 job["id"]

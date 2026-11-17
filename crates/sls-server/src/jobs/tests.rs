@@ -35,8 +35,11 @@ impl StateTrial {
             if matches!(self.moment, Moment::Running) {
                 lifecycle.cancel("0b017800-88d7-4bbc-9952-ea33877f80c2", id)?;
             }
-            let outcome = NumericalEvaluation::new(env!("CARGO_PKG_VERSION"))
-                .evaluate(&running, &Progress::new(&lifecycle, id));
+            let outcome = NumericalEvaluation::new(env!("CARGO_PKG_VERSION")).evaluate(
+                &running,
+                directory.path(),
+                &Progress::new(&lifecycle, id),
+            );
             if matches!(self.moment, Moment::BeforeCommit) {
                 lifecycle.cancel("0b017800-88d7-4bbc-9952-ea33877f80c2", id)?;
             }

@@ -1,6 +1,10 @@
 use crate::Failure;
-use crate::workload::{Configuration, CooperativeEvaluation, Workload};
+use crate::tick_store::TickStore;
+use crate::workload::{
+    Configuration, CooperativeEvaluation, TimelineEvaluation, TimelineWorkload, Workload,
+};
 use serde_json::Value;
+use std::path::Path;
 
 /// A cooperative boundary after exactly this many successful evaluation points.
 pub trait EvaluationProgress {
@@ -11,6 +15,7 @@ pub trait EvaluationProgress {
 }
 
 /// The complete scientific result or an explicitly interrupted evaluation.
+#[derive(Debug)]
 pub enum EvaluationOutcome {
     /// All points evaluated; terminal publication still arbitrates cancellation.
     Complete(Value),
@@ -21,6 +26,8 @@ pub enum EvaluationOutcome {
 /// An owned evaluator used by the single server worker, independently of HTTP.
 pub trait JobEvaluation: Send + Sync {
     /// Evaluate the immutable admitted snapshot, cooperating at each point boundary.
+    /// `directory` is the project-local job storage holding the admitted job record and,
+    /// for timeline scenarios, the job-owned `.ticks` store opened by the workload.
     /// Complete requires every point and final progress; cancelled exposes no partial table.
     /// Runtime failures terminate the boot. Other failures terminate this job and release the queue.
     /// An unwinding evaluator must release its owned resources and remain usable for the next job;
@@ -28,6 +35,7 @@ pub trait JobEvaluation: Send + Sync {
     fn evaluate(
         &self,
         job: &Value,
+        directory: &Path,
         progress: &dyn EvaluationProgress,
     ) -> Result<EvaluationOutcome, crate::EvaluationFailure>;
 }
@@ -46,6 +54,7 @@ impl JobEvaluation for NumericalEvaluation<'_> {
     fn evaluate(
         &self,
         job: &Value,
+        directory: &Path,
         progress: &dyn EvaluationProgress,
     ) -> Result<EvaluationOutcome, crate::EvaluationFailure> {
         if job["provenance"]["engine_version"] != self.version {
@@ -55,6 +64,14 @@ impl JobEvaluation for NumericalEvaluation<'_> {
         }
         let configuration: Configuration = serde_json::from_value(job["configuration"].clone())
             .map_err(|cause| crate::EvaluationFailure::Runtime(cause.into()))?;
+        let id = job["id"]
+            .as_str()
+            .ok_or_else(|| crate::EvaluationFailure::Runtime("admitted job ID missing".into()))?;
+        if let Configuration::Timeline(input) = &configuration {
+            let store_path = directory.join(format!("{id}.ticks"));
+            let store = TickStore::new(&store_path);
+            return TimelineWorkload::new(input).controlled(&store, progress);
+        }
         Workload::new(configuration).controlled(progress)
     }
 }

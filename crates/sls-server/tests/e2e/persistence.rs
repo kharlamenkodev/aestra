@@ -48,13 +48,17 @@ impl JobEvaluation for GatedEvaluation {
     fn evaluate(
         &self,
         job: &Value,
+        directory: &Path,
         progress: &dyn EvaluationProgress,
     ) -> Result<EvaluationOutcome, EvaluationFailure> {
         self.gate
             .visit(job, 0)
             .map_err(EvaluationFailure::Runtime)?;
-        self.numerical
-            .evaluate(job, &GatedProgress::new(&self.gate, job, progress))
+        self.numerical.evaluate(
+            job,
+            directory,
+            &GatedProgress::new(&self.gate, job, progress),
+        )
     }
 }
 struct GatedProgress<'a> {
