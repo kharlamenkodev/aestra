@@ -2,16 +2,34 @@
 
 ## Current delivery plan (2026-11-17)
 
-- Tickets 01–16: completed, independently reviewed, committed and verified on main.
-- Ticket 17: **ready-for-agent** — the evaluation scenario, closing the time-evolving scenarios
-  milestone.
+- Tickets 01–17: **all complete**, independently reviewed, committed and verified on main. The
+  time-evolving scenarios milestone is done: the committed 20 000-tick evaluation scenario runs
+  through `sls` and passes every acceptance check.
 - The former PDSCH tickets are retained as unnumbered **drafts** for future discussion only.
 
-The next milestone is time-evolving scenarios; see the
-[specification](spec.md#time-evolving-scenarios) for the settled design and evaluation scenario.
-No scheduler, MAC/RLC/PDCP stack, traffic model, multi-node interference or stochastic channel is
-authorized. The Release 19 baseline and implemented antenna/LOS numerical contracts remain in
-effect.
+The time-evolving scenarios milestone is complete; see the
+[specification](spec.md#time-evolving-scenarios) for the design and the
+[evaluation scenario](spec.md#evaluation-scenario) for the acceptance gate. No scheduler,
+MAC/RLC/PDCP stack, traffic model, multi-node interference or stochastic channel was introduced;
+those remain future work. The Release 19 baseline and implemented antenna/LOS numerical contracts
+remain in effect.
+
+## Current ticket17 handoff
+
+Ticket17 is **complete, independently accepted, integrated and verified on main** — the final
+ticket. Implemented by Kimi, reviewed by DeepSeek V4.1 Flash across three read-only rounds. The
+committed evaluation scenario (20 000 ticks, UE `[100,0,1.5]→[200,0,1.5]` over 10 s @ 30 kHz) runs
+through the real `sls` executable with a 20 000-tick streamed pipeline and a ≤64 MiB (Linux) peak-RSS
+observation; start/end SNR and path loss agree with the 70-digit mpmath reference. Both the final
+worktree gate and the fresh main gate passed 18/18 stages and 1082/1082 instrumented tests (smoke 19,
+unit 129, integration 770, E2E 164). The main merge is `8326d3e`; the main gate log is
+`/tmp/sls17-main-ci.log` with SHA-256
+`2932f14711675481bccf33eb481627e2a3f36873458a30f1e0cb6fc7dd6466a7`. See the
+[ticket17 report](17-implementation-report.md) and the
+[scenario reference](https://raw.githubusercontent.com) under `docs/science/reference/scenario/`.
+Tracked follow-up: the first-party `sls run` wait and `sls export` client budgets are not verified at
+20 000 ticks (the acceptance uses `--detach` + polling + public-API export); extending them is a
+separate future ticket.
 
 ## Current ticket16 handoff
 
@@ -147,25 +165,25 @@ backlogs. The unnumbered PDSCH drafts retain the possible future PHY reference/d
 Each implementation ticket must preserve the one-UE/one-gNodeB, LOS, static, DL-only scope and use
 the public core/API/process testing boundaries. Public testing boundaries were confirmed in ticket 01 and are recorded in the development guide.
 
-| Ticket | Status          | Title                                                                                                    | Blocked by | What it delivers                                                                                                                                                                 |
-| ------ | --------------- | -------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 01     | completed       | [Align the CLI scaffold with contributor rules](issues/01-align-cli-scaffold-with-contributor-policy.md) | None       | Keep existing help/version/error behavior while making the current CLI tests and supporting objects conform to the project rules, so future work starts from compliant examples. |
-| 02     | completed       | [Open a project through the shared local server](issues/02-open-project-through-shared-local-server.md)  | 01         | Run sls in a directory and see that project's initially empty job table in the TUI, backed by an automatically started or discovered local server and a documented external API. |
-| 03     | completed       | [Evaluate a single antenna element as a job](issues/03-evaluate-single-element-antenna-response.md)      | 02         | Submit a configured 3GPP antenna-element observation from the CLI or an external client, obtain its gain, and inspect the completed job/result in the TUI.                       |
-| 04     | completed       | [Evaluate antennas in endpoint coordinates](issues/04-evaluate-oriented-endpoint-antennas.md)            | 03         | Configure gNodeB and UE orientations and inspect the element response for a specified link direction in global coordinates through the existing job workflow.                    |
-| 05     | completed       | [Evaluate normalized array beamforming](issues/05-evaluate-normalized-array-beamforming.md)              | 04         | Configure rectangular arrays and known endpoint positions, then inspect the directional array response and direct-path phase for an ideally steered one-layer link.              |
-| 06     | completed       | [Run validated antenna angular sweeps](issues/06-run-validated-antenna-angular-sweeps.md)                | 05         | Submit an angular sweep and inspect its deterministic per-point antenna results in the TUI or API, with a reproducible reference case for milestone 1.                           |
-| 07     | completed       | [Evaluate UMa LOS path loss](issues/07-evaluate-uma-los-path-loss.md)                                    | 03         | Submit one outdoor UMa LOS link geometry and inspect distance-dependent path loss through the core, API, CLI, and TUI job workflow.                                              |
-| 08     | completed       | [Evaluate received power, noise, and SNR](issues/08-evaluate-received-power-noise-and-snr.md)            | 05, 07     | Submit a one-gNodeB/one-UE LOS scenario and inspect a complete audited link budget, including the effects of array configuration and beam steering.                              |
-| 09     | completed       | [Reproduce the LOS reference distance sweep](issues/09-reproduce-los-reference-distance-sweep.md)        | 06, 08     | Run the configured 35 m to 1 km reference sweep and compare its link-budget table against independently reproducible scientific references.                                      |
-| 10     | completed       | [Queue and cancel sweep jobs](issues/10-queue-and-cancel-sweep-jobs.md)                                  | 06         | Submit multiple sweeps, observe one executing job and queued work, and cancel queued or executing jobs from the API and monitor TUI.                                             |
-| 11     | completed       | [Reopen persisted project runs](issues/11-reopen-persisted-project-runs.md)                              | 10         | Close clients, restart the server, and reopen the same project to inspect completed run records and results with their original resolved inputs.                                 |
-| 12     | completed       | [Export job results as JSON and CSV](issues/12-export-job-results-as-json-and-csv.md)                    | 06         | Export a completed observation or sweep through the TUI/public API and use its JSON or CSV values in external analysis without losing interpretation.                            |
-| 13     | completed       | [Introduce the scenario file format and validation](issues/13-introduce-scenario-file-format.md)         | None       | Parse, validate and freeze a TOML scenario (static identity + slot-aligned ticks) into an immutable resolved snapshot, rejecting invalid scenarios with clear diagnostics.       |
-| 14     | completed       | [Run the per-tick simulation loop](issues/14-run-per-tick-simulation-loop.md)                            | 13         | Evaluate a scenario tick-by-tick with the accepted link-budget model and auto-track steering, producing, persisting and exposing the per-tick time series.                       |
-| 15     | completed       | [Stream large scenarios into job storage](issues/15-stream-large-scenarios-into-job-storage.md)          | 14         | Stream tick entries from client to server into job-owned storage with bounded memory, removing the request-size cap and the tick-count limit.                                    |
-| 16     | completed       | [Stream results out incrementally](issues/16-stream-results-out-incrementally.md)                        | 14         | Write the time-series result incrementally per tick and read it back incrementally on /result and export, so large outputs stay memory-bounded.                                  |
-| 17     | ready-for-agent | [Create, run, and verify the evaluation scenario](issues/17-evaluation-scenario.md)                      | 15, 16     | Run the committed 20 000-tick evaluation scenario through sls and pass every acceptance check, including the SNR-versus-time PNG.                                                |
+| Ticket | Status    | Title                                                                                                    | Blocked by | What it delivers                                                                                                                                                                 |
+| ------ | --------- | -------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 01     | completed | [Align the CLI scaffold with contributor rules](issues/01-align-cli-scaffold-with-contributor-policy.md) | None       | Keep existing help/version/error behavior while making the current CLI tests and supporting objects conform to the project rules, so future work starts from compliant examples. |
+| 02     | completed | [Open a project through the shared local server](issues/02-open-project-through-shared-local-server.md)  | 01         | Run sls in a directory and see that project's initially empty job table in the TUI, backed by an automatically started or discovered local server and a documented external API. |
+| 03     | completed | [Evaluate a single antenna element as a job](issues/03-evaluate-single-element-antenna-response.md)      | 02         | Submit a configured 3GPP antenna-element observation from the CLI or an external client, obtain its gain, and inspect the completed job/result in the TUI.                       |
+| 04     | completed | [Evaluate antennas in endpoint coordinates](issues/04-evaluate-oriented-endpoint-antennas.md)            | 03         | Configure gNodeB and UE orientations and inspect the element response for a specified link direction in global coordinates through the existing job workflow.                    |
+| 05     | completed | [Evaluate normalized array beamforming](issues/05-evaluate-normalized-array-beamforming.md)              | 04         | Configure rectangular arrays and known endpoint positions, then inspect the directional array response and direct-path phase for an ideally steered one-layer link.              |
+| 06     | completed | [Run validated antenna angular sweeps](issues/06-run-validated-antenna-angular-sweeps.md)                | 05         | Submit an angular sweep and inspect its deterministic per-point antenna results in the TUI or API, with a reproducible reference case for milestone 1.                           |
+| 07     | completed | [Evaluate UMa LOS path loss](issues/07-evaluate-uma-los-path-loss.md)                                    | 03         | Submit one outdoor UMa LOS link geometry and inspect distance-dependent path loss through the core, API, CLI, and TUI job workflow.                                              |
+| 08     | completed | [Evaluate received power, noise, and SNR](issues/08-evaluate-received-power-noise-and-snr.md)            | 05, 07     | Submit a one-gNodeB/one-UE LOS scenario and inspect a complete audited link budget, including the effects of array configuration and beam steering.                              |
+| 09     | completed | [Reproduce the LOS reference distance sweep](issues/09-reproduce-los-reference-distance-sweep.md)        | 06, 08     | Run the configured 35 m to 1 km reference sweep and compare its link-budget table against independently reproducible scientific references.                                      |
+| 10     | completed | [Queue and cancel sweep jobs](issues/10-queue-and-cancel-sweep-jobs.md)                                  | 06         | Submit multiple sweeps, observe one executing job and queued work, and cancel queued or executing jobs from the API and monitor TUI.                                             |
+| 11     | completed | [Reopen persisted project runs](issues/11-reopen-persisted-project-runs.md)                              | 10         | Close clients, restart the server, and reopen the same project to inspect completed run records and results with their original resolved inputs.                                 |
+| 12     | completed | [Export job results as JSON and CSV](issues/12-export-job-results-as-json-and-csv.md)                    | 06         | Export a completed observation or sweep through the TUI/public API and use its JSON or CSV values in external analysis without losing interpretation.                            |
+| 13     | completed | [Introduce the scenario file format and validation](issues/13-introduce-scenario-file-format.md)         | None       | Parse, validate and freeze a TOML scenario (static identity + slot-aligned ticks) into an immutable resolved snapshot, rejecting invalid scenarios with clear diagnostics.       |
+| 14     | completed | [Run the per-tick simulation loop](issues/14-run-per-tick-simulation-loop.md)                            | 13         | Evaluate a scenario tick-by-tick with the accepted link-budget model and auto-track steering, producing, persisting and exposing the per-tick time series.                       |
+| 15     | completed | [Stream large scenarios into job storage](issues/15-stream-large-scenarios-into-job-storage.md)          | 14         | Stream tick entries from client to server into job-owned storage with bounded memory, removing the request-size cap and the tick-count limit.                                    |
+| 16     | completed | [Stream results out incrementally](issues/16-stream-results-out-incrementally.md)                        | 14         | Write the time-series result incrementally per tick and read it back incrementally on /result and export, so large outputs stay memory-bounded.                                  |
+| 17     | completed | [Create, run, and verify the evaluation scenario](issues/17-evaluation-scenario.md)                      | 15, 16     | Run the committed 20 000-tick evaluation scenario through sls and pass every acceptance check, including the SNR-versus-time PNG.                                                |
 
 ## Completion boundaries and parallel work
 

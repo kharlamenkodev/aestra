@@ -2,7 +2,7 @@
 
 **Blocked by:** [15: Stream large scenarios into job storage](15-stream-large-scenarios-into-job-storage.md), [16: Stream results out incrementally](16-stream-results-out-incrementally.md).
 
-**Status:** ready-for-agent
+**Status:** completed
 
 > Read first: the ticket 13–16 briefs, `docs/science/reference/distance/` (generate.py +
 > independent.json + README pattern), and `crates/sls-cli/tests/e2e/main.rs`.
