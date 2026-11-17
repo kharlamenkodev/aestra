@@ -135,3 +135,7 @@ run = ".config/ci/artifacts.sh"
 [tasks."test:smoke"]
 description = "Launch the real executable through the bounded black-box readiness suite"
 run = "cargo nextest run -p sls-cli --test smoke --profile smoke --all-features --locked --no-tests=fail --retries 0 --flaky-result fail"
+
+[tasks.install]
+description = "Install the sls binary into ~/.cargo/bin (release build)"
+run = "cargo install --path crates/sls-cli --locked"

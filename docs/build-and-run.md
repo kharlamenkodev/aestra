@@ -35,6 +35,26 @@ The binary lands at `target/debug/sls` (release: `cargo build --release -p sls-c
 it directly with `mise exec -- cargo run -p sls-cli -- <args>`; `mise` selects the pinned toolchain
 without needing shell activation.
 
+## Install
+
+Install the `sls` binary into your Cargo bin directory (`~/.cargo/bin`, which is usually on `PATH`)
+with a release build:
+
+```sh
+mise run install        # == cargo install --path crates/sls-cli --locked
+```
+
+The installed command is named `sls`. To install without mise (or to a specific prefix), use Cargo
+directly:
+
+```sh
+cargo install --path crates/sls-cli --locked            # ~/.cargo/bin/sls
+cargo install --path crates/sls-cli --root "$HOME/.local"   # $HOME/.local/bin/sls
+```
+
+The packages are `publish = false`, so `cargo install --path` is the intended install route (there is
+no crates.io release).
+
 ## Run
 
 All commands share one loopback server per user, discovered or started automatically. The project is
