@@ -14,7 +14,7 @@ for the complete published list.
 
 ## Required discipline
 
-- Keep tests below twelve lines, with one final assertion and an explicit failure message.
+- Keep tests below 40 lines, with one final assertion and an explicit failure message.
 - Name each test as a verb-led English sentence; use Rust snake_case spelling.
 - Exercise public contracts and concrete failure risks, including intermediate outcomes in separate tests.
 - Use distinctive inputs and independent fixtures; avoid shared setup/teardown and mock frameworks.
@@ -34,7 +34,7 @@ assertion or matcher that exposes the expected and observed values; a Boolean ex
 conceals why it failed is insufficient. Do not combine unrelated scenarios into a tuple or a Boolean
 conjunction just to satisfy the assertion count.
 
-The under-twelve-line limit counts nonblank lines inside the test body after rustfmt. Move reusable
+The under-40-line limit counts nonblank lines inside the test body after rustfmt. Move reusable
 fixture behavior into small compliant objects rather than compressing code or disabling formatting.
 The test remains one assertion expression; fixture composition supplies named inputs where necessary.
 

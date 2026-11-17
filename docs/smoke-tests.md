@@ -43,7 +43,7 @@ is also guarded across readiness failures. Cleanup runs on fixture drop, includi
 the user's discovery location. The scalar numerical smoke job uses the independently interpretable two half-beamwidth observation in the scientific contract. The oriented smoke checks only the completed job gain; focused E2E tests retain CLI/HTTP equality, full input immutability, process exit and global/local monitor geometry. Rendering integration tests separately verify complete gain/angle text from received results.
 
 Each test has one final assertion with diagnostics, uses a fixture object whose constructor only binds
-arguments, and stays below twelve nonblank body lines after formatting. The version assertion checks
+arguments, and stays below 40 nonblank body lines after formatting. The version assertion checks
 one response contract: exit status and version text belong to that same operation.
 
 The smoke target has its own nextest profile and task. Public-interface integration selection excludes
