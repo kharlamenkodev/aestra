@@ -61,6 +61,14 @@ schema-1 complete JSON record: original job/project/submitting-boot IDs, admissi
 sequence, lifecycle metadata, complete resolved configuration and model/spec/reference
 provenance. Successful terminal metadata and the entire scientific result share one
 atomic file publication. There is no separate result reference that can become missing.
+A timeline scenario additionally owns `.sls/jobs/<job UUID>.ticks`, the append-only
+JSON Lines store of its streamed tick frames; it is job-owned data that survives
+restart exactly like the record, is read one line at a time during execution, and is
+the only recognized extension artifact in the job store. Record compatibility note:
+ticket 15 changed the timeline configuration contract inside the unreleased
+schema-1 record (tick frames moved out of `configuration.ticks` into the job-owned
+store, with a server-recorded `configuration.tick_count`); development records from
+before this change are not re-readable and no migration is implied.
 Historical reads never read TOML, evaluate science, or fill omitted current defaults.
 The [pinned observation shapes](persisted-observations-v1.json) and public Rust
 `RunValidity` contract reject incompatible model/configuration/record versions,
@@ -263,7 +271,16 @@ Leaving UE at its identity default instead produces the rear response, -22 dBi.
 Run `sls run --config sls.toml` in the selected project. It discovers/starts the same service,
 submits through the public API, waits by default and prints the JSON result. `--detach` prints only
 the admitted UUID, without waiting. A failed job or rejected submission exits nonzero with its error.
-Client wait is bounded to ten seconds; reaching that deadline retains admitted server work.
+Client wait is bounded to ten seconds; reaching that deadline retains admitted server work. For a
+`link.uma-los.timeline` configuration the client parses the TOML locally, validates and
+serializes the parsed `[[ticks]]` entries to one JSON line per tick before submitting
+anything (a configuration without `[[ticks]]` or with nonfinite tick numbers is rejected
+locally, before any server contact), then submits the static configuration, streams the
+prepared lines through the public `/ticks` route with the declared count, and waits as
+usual. The client therefore materializes one line per tick in memory; server-side
+processing stays bounded to a single line at a time. If streaming fails after admission,
+the client cancels the admitted job before reporting the error. Scenario files stay on
+the client and the server never reads a file path.
 
 ```toml
 schema_version = 1
@@ -284,10 +301,11 @@ must contain all five names documented by OpenAPI; unknown fields are rejected. 
 Editing the TOML file later does not change the admitted snapshot.
 
 Mutations require `application/json` (optional media-type parameters allowed) and a Content-Length
-of at most 65536 bytes. Unknown project-request fields and nonempty shutdown actions return 400.
-Malformed JSON returns 400 `invalid_json`; unavailable, relative or non-directory project roots return
-422 `invalid_project_root`; missing JSON media type returns 415 `json_required`; oversized or
-unbounded request bodies return 413 `request_too_large`. Streaming/chunked mutations are not supported.
+of at most 65536 bytes, except the timeline tick stream below. Unknown project-request fields and
+nonempty shutdown actions return 400. Malformed JSON returns 400 `invalid_json`; unavailable,
+relative or non-directory project roots return 422 `invalid_project_root`; missing JSON media type
+returns 415 `json_required`; oversized or unbounded request bodies return 413
+`request_too_large`. Streaming/chunked bodies are supported only for `POST .../ticks`.
 Buffered JSON responses normally advertise their exact Content-Length, including large tables and the API document; this avoids forcing clients into a streaming JSON decoder for already-buffered finite data. Errors use `application/problem+json`, with `type`, `title`, `status`, `detail`, stable `code`, and UUID
 `request_id`. All application responses include the matching `X-Request-Id` and `Cache-Control:
 no-store`. CORS is not enabled. Host must be `127.0.0.1:<port>` or `localhost:<port>`; other hosts receive
@@ -579,44 +597,75 @@ detach prints its job ID. The monitor shows eight complete rows per page with
 n/p navigation, including the final page. Angular-sweep navigation is unchanged.
 Queue/cancellation uses the shared lifecycle above. The shared persistence and JSON/CSV export contracts apply; PHY remains deferred.
 
-### Timeline scenario admission
+### Timeline scenario admission (two-phase streaming)
 
 `link.uma-los.timeline`, schema 1, model `uma-los-link-budget`, revision
-`uma-los-timeline-v1`, admits one time-evolving UMa LOS scenario: a static
-identity (`carrier_hz`, optional `polarization`, optional `radio`, per-node
-`panel`/`element_parameters`) plus an ordered non-empty `ticks` sequence. Node
-keys must be exactly `gnb` and `ue`. Each node is either static — declaring both
-`position_m` and `orientation` and then appearing in no tick — or dynamic —
-declaring neither and appearing in every tick with its
-`{position_m, orientation}`; any half-state fails admission. Positions must be
-finite within [-10000,10000] m and orientation angles finite within
-[-180,180] deg, both for every dynamic tick state and for a static node's
-declared `position_m`/`orientation`. `polarization` defaults to `matched-single`;
-radio resolves the accepted budget defaults (46 dBm, 20 MHz, 30 kHz metadata SCS,
-290 K, 7 dB NF) and `subcarrier_spacing_hz` must be one of 15000, 30000, 60000,
-120000, 240000. Unknown fields, nodes other than `gnb`/`ue`, malformed frames,
-unsupported schema/model/revision/polarization/subcarrier-spacing, empty tick
-sequences and nonfinite or out-of-range positions/orientations fail admission
-with 422 `invalid_configuration` before queueing.
+`uma-los-timeline-v1`, admits one time-evolving UMa LOS scenario in two phases
+so scenario size is not bounded by the ordinary request cap:
 
-Admission freezes the validated scenario into an immutable, deterministic
-snapshot: defaults filled in for element parameters and radio, the model
-revision and polarization pinned, `nodes`/`ticks` preserved verbatim, so
-re-resolution yields identical bytes and persisted replay matches. Provenance
-reuses the accepted link-budget provenance and adds
+1. `POST /v1/projects/{project_id}/jobs` with the static configuration (an
+   optional empty or absent `ticks` sequence) returns 202 with the job id. The
+   static identity is `carrier_hz`, optional `polarization`, optional `radio`
+   and per-node `panel`/`element_parameters`. Node keys must be exactly `gnb`
+   and `ue`; each node is either static — declaring both `position_m` and
+   `orientation` — or dynamic — declaring neither; any half-state fails
+   admission. Static-node positions must be finite within [-10000,10000] m and
+   orientation angles finite within [-180,180] deg. `polarization` defaults to
+   `matched-single`; radio resolves the accepted budget defaults (46 dBm,
+   20 MHz, 30 kHz metadata SCS, 290 K, 7 dB NF) and `subcarrier_spacing_hz`
+   must be one of 15000, 30000, 60000, 120000, 240000. A non-empty inline
+   `ticks` sequence is rejected: tick frames must be streamed. The job is
+   recorded `queued` with zero total points and is not yet enqueued; unknown
+   fields, nodes other than `gnb`/`ue`, unsupported
+   schema/model/revision/polarization/subcarrier-spacing and nonfinite or
+   out-of-range static values fail admission with 422 `invalid_configuration`.
+2. `POST /v1/projects/{project_id}/jobs/{job_id}/ticks` with a streamed JSON
+   Lines body (one tick frame per line, each holding exactly the dynamic nodes
+   with positions in [-10000,10000] m and orientation angles in [-180,180] deg)
+   and a required `X-Tick-Count: N` header (N ≥ 1) declaring the exact number
+   of tick frames the stream carries. The body is read incrementally with no
+   Content-Length cap, no total-time deadline and no tick-count limit; memory
+   stays bounded to one line at a time, so a single tick line itself must fit
+   in memory and no explicit line-length cap is enforced. Each validated frame
+   is appended to a pending store; when the declared count is reached, the
+   completed store is published under the job lock to the job-owned
+   `.sls/jobs/<job_id>.ticks` store, the server records the admitted
+   `tick_count` and only then enqueues the job to the worker, returning 202
+   with the updated snapshot. A missing or invalid `X-Tick-Count` header
+   returns 400 `invalid_tick_count`. An empty stream, a stream truncated at a
+   line boundary (the line count then differs from the declared count), a
+   malformed line or an invalid frame returns 422 `invalid_configuration`,
+   discards the partial store and never enqueues the job — a client that
+   aborts mid-stream cannot shorten a scenario silently. A failure to create,
+   write or synchronize the job-owned store returns 500 `job_storage_error`.
+   Unknown or wrong-project job IDs return 404 `job_not_found`; jobs that are
+   not queued timeline scenarios awaiting ticks (including a racing
+   cancellation or a second stream) return 409 `ticks_refused`.
+
+Admission freezes the validated static scenario into an immutable,
+deterministic snapshot: defaults filled in for element parameters and radio,
+the model revision and polarization pinned, `nodes` preserved verbatim, so
+re-resolution yields identical bytes and persisted replay matches; the snapshot
+adds `tick_count` once the stream completes. The tick frames are job-owned
+data in the project store and survive restart exactly like the job record; the
+job-list store recognizes `.ticks` files and rejects other unknown files.
+Provenance reuses the accepted link-budget provenance and adds
 `time_convention: "slot-aligned-ticks-v1"`; tick time derives from the tick
 index and the slot duration implied by `subcarrier_spacing_hz`, and no
 timestamp is stored. The shared admission snapshot/provenance and persistence
-contracts apply.
+contracts apply. Cancelling a queued scenario that still awaits ticks retains
+the record without a result, like any queued cancellation.
 
 ### Timeline execution and result
 
-An admitted scenario runs on the shared worker: each tick is evaluated with the
-accepted UMa LOS link-budget model, resolving both endpoints' antenna/panel
-state from the effective per-tick node state (static node values from `nodes`,
-dynamic node values from the tick frame) and running the accepted
-`ArrayLink` + `LinkBudget` + `BudgetRadio` composition. gNodeB steering is
-automatic geometric tracking toward the effective UE position; the UE stays
+An admitted scenario runs on the shared worker: the timeline workload opens the
+job-owned tick store and evaluates one tick at a time with the accepted UMa
+LOS link-budget model, resolving both endpoints' antenna/panel state from the
+effective per-tick node state (static node values from `nodes`, dynamic node
+values from the tick frame) and running the accepted
+`ArrayLink` + `LinkBudget` + `BudgetRadio` composition, so execution memory
+stays bounded to one tick frame at a time. gNodeB steering is automatic
+geometric tracking toward the effective UE position; the UE stays
 `local-boresight`. Progress is `completed_ticks/total_ticks`: the worker checks
 cooperative cancellation before each tick and once after the final tick, so a
 tick already in flight finishes before cooperation; a cancellation at any tick
@@ -638,7 +687,8 @@ prints the admitted job ID. JSON/CSV export uses the flattened column table
 (`tick`, `t_s`, per-axis positions, per-angle orientations, then the budget
 columns). The monitor renders eight rows per page with `n`/`p` navigation and
 explicit row/page counts. Queue/cancellation uses the shared lifecycle above;
-streaming and incremental results remain separate future tickets.
+scenario input streaming is implemented (this section), while incremental
+_result_ streaming remains a separate future ticket.
 
 ```json
 {
@@ -665,20 +715,13 @@ streaming and incremental results remain separate future tickets.
         "vertical_spacing_wavelengths": 0.5
       }
     }
-  },
-  "ticks": [
-    {
-      "ue": {
-        "position_m": [100, 0, 1.5],
-        "orientation": { "bearing_deg": 180, "downtilt_deg": 0, "slant_deg": 0 }
-      }
-    },
-    {
-      "ue": {
-        "position_m": [100.005, 0, 1.5],
-        "orientation": { "bearing_deg": 180, "downtilt_deg": 0, "slant_deg": 0 }
-      }
-    }
-  ]
+  }
 }
+```
+
+The tick frames are streamed afterwards, one JSON object per line, for example:
+
+```text
+{"ue":{"position_m":[100,0,1.5],"orientation":{"bearing_deg":180,"downtilt_deg":0,"slant_deg":0}}}
+{"ue":{"position_m":[100.005,0,1.5],"orientation":{"bearing_deg":180,"downtilt_deg":0,"slant_deg":0}}}
 ```

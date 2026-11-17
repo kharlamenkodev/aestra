@@ -51,8 +51,16 @@ impl JobRecords for Jobs<'_> {
             .format(&Rfc3339)
             .map_err(|error| AdmissionError::Storage(error.into()))?;
         let id = Uuid::new_v4();
+        let total = if resolved["kind"] == "link.uma-los.timeline" {
+            0
+        } else {
+            resolved["grid"]["resolved_directions_deg"]
+                .as_array()
+                .or_else(|| resolved["grid"]["resolved_distances_m"].as_array())
+                .map_or(1, Vec::len)
+        };
         let job = json!({"id":id,"project_id":project,"submitted_server_id":boot,
-            "record_version":1,"state":"queued","cancellation_requested":false,"admission_sequence":sequence,"progress":{"completed_points":0,"total_points":resolved["grid"]["resolved_directions_deg"].as_array().or_else(|| resolved["grid"]["resolved_distances_m"].as_array()).or_else(|| resolved["ticks"].as_array()).map_or(1, Vec::len)},
+            "record_version":1,"state":"queued","cancellation_requested":false,"admission_sequence":sequence,"progress":{"completed_points":0,"total_points":total},
             "created_at":now,"configuration":resolved,
             "provenance":workload.provenance()});
         std::fs::create_dir_all(self.directory)
@@ -76,7 +84,7 @@ impl JobRecords for Jobs<'_> {
         for entry in entries {
             let entry = entry?;
             if let Some(extension) = entry.path().extension() {
-                if ["pending", "lock", "progress"]
+                if ["pending", "lock", "progress", "ticks"]
                     .iter()
                     .any(|known| extension == *known)
                 {
@@ -194,6 +202,26 @@ impl JobActivity for ActiveJobs<'_> {
         Ok(false)
     }
 }
+/// Recording of a completed streamed tick sequence for a queued timeline scenario.
+pub(crate) trait TickAdmission {
+    /// Publish the completed pending store and record the admitted tick count under the
+    /// job lock; the caller enqueues the job afterwards. Rejects jobs that stopped
+    /// awaiting ticks, so a racing cancellation or second stream is a 409, not a 500.
+    fn admit_ticks(
+        &self,
+        project: &str,
+        id: &str,
+        count: u64,
+        pending: &Path,
+    ) -> Result<Value, TickCompletionError>;
+}
+/// The failure modes of completing a streamed tick sequence.
+pub(crate) enum TickCompletionError {
+    /// The job is unknown, not a timeline scenario or no longer awaiting ticks.
+    NotAwaiting,
+    /// The pending store or the job record could not be published.
+    Storage(Failure),
+}
 pub(crate) struct JobState<'a> {
     directory: &'a Path,
     schema: &'a ObservationSchemas,
@@ -224,6 +252,35 @@ impl<'a> JobState<'a> {
             &serde_json::to_vec(job)?,
         )
         .publish()
+    }
+}
+impl TickAdmission for JobState<'_> {
+    fn admit_ticks(
+        &self,
+        project: &str,
+        id: &str,
+        count: u64,
+        pending: &Path,
+    ) -> Result<Value, TickCompletionError> {
+        use crate::tick_store::TickStore;
+        let _lock = self.lock(id).map_err(TickCompletionError::Storage)?;
+        let mut job = self.read(id).map_err(TickCompletionError::Storage)?;
+        if job["project_id"] != project
+            || job["configuration"]["kind"] != "link.uma-los.timeline"
+            || job["state"] != "queued"
+            || job["configuration"].get("tick_count").is_some()
+        {
+            return Err(TickCompletionError::NotAwaiting);
+        }
+        let uuid = Uuid::parse_str(id).map_err(|_| TickCompletionError::NotAwaiting)?;
+        TickStore::new(&self.directory.join(format!("{uuid}.ticks")))
+            .publish(pending)
+            .map_err(TickCompletionError::Storage)?;
+        job["configuration"]["tick_count"] = json!(count);
+        job["progress"]["total_points"] = json!(count);
+        self.publish(id, &job)
+            .map_err(TickCompletionError::Storage)?;
+        Ok(job)
     }
 }
 impl JobLifecycle for JobState<'_> {
@@ -308,7 +365,11 @@ impl JobLifecycle for JobState<'_> {
                     job["state"] = json!("failed");
                     let code = if matches!(&error, crate::EvaluationFailure::Panicked) {
                         "worker_panicked"
-                    } else if matches!(&error, crate::EvaluationFailure::Runtime(_)) {
+                    } else if matches!(
+                        &error,
+                        crate::EvaluationFailure::Runtime(_)
+                            | crate::EvaluationFailure::TickStore(_)
+                    ) {
                         "worker_evaluation_failed"
                     } else if let crate::workload::EvaluationFailure::Distance(error) = &error {
                         match error {

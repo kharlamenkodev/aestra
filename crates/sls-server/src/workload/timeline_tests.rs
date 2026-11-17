@@ -1,7 +1,9 @@
-use super::{TimelineInput, TimelineWorkload};
+use super::{FrameContract, TimelineEvaluation, TimelineInput, TimelineWorkload};
+use crate::tick_store::TickStore;
 use crate::workload::array::{BudgetInput, BudgetWorkload};
-use crate::workload::{CooperativeEvaluation, Evaluation, ScalarObservation};
+use crate::workload::{Evaluation, ScalarObservation};
 use serde_json::{Value, json};
+use std::path::PathBuf;
 
 struct Permit;
 impl crate::EvaluationProgress for Permit {
@@ -52,8 +54,13 @@ fn budget_of(row: &Value) -> Value {
     row
 }
 
+struct Stored {
+    _space: tempfile::TempDir,
+    path: PathBuf,
+}
 struct Scenario {
     configuration: Value,
+    ticks: Value,
 }
 impl Scenario {
     fn valid() -> Self {
@@ -68,12 +75,8 @@ impl Scenario {
                         "panel":{"rows":4,"columns":4,"horizontal_spacing_wavelengths":0.5,
                             "vertical_spacing_wavelengths":0.5}},
                     "ue":{"panel":{"rows":1,"columns":1,"horizontal_spacing_wavelengths":0.5,
-                        "vertical_spacing_wavelengths":0.5}}},
-                "ticks":[
-                    {"ue":{"position_m":[100,0,1.5],
-                        "orientation":{"bearing_deg":180,"downtilt_deg":0,"slant_deg":0}}},
-                    {"ue":{"position_m":[100.005,0,1.5],
-                        "orientation":{"bearing_deg":180,"downtilt_deg":0,"slant_deg":0}}}]}),
+                            "vertical_spacing_wavelengths":0.5}}}}),
+            ticks: Scenario::verbatim_ticks(),
         }
     }
     fn decoded(&self) -> TimelineInput {
@@ -81,7 +84,7 @@ impl Scenario {
     }
     fn moving() -> Self {
         let mut scenario = Self::valid();
-        scenario.configuration["ticks"][1]["ue"]["position_m"] = json!([200, 0, 1.5]);
+        scenario.ticks[1]["ue"]["position_m"] = json!([200, 0, 1.5]);
         scenario
     }
     fn panel_less() -> Self {
@@ -94,8 +97,27 @@ impl Scenario {
         }
         scenario
     }
+    fn stored(&self) -> Stored {
+        let space = match std::env::var_os("SLS_TEST_RUNTIME_ROOT") {
+            Some(root) => tempfile::tempdir_in(root).expect("owned store space"),
+            None => tempfile::tempdir().expect("owned store space"),
+        };
+        let path = space.path().join("scenario.ticks");
+        let mut appender = TickStore::new(&path)
+            .appender()
+            .expect("open fixture appender");
+        for frame in self.ticks.as_array().expect("fixture frames") {
+            appender.append(frame).expect("append fixture tick");
+        }
+        Stored {
+            _space: space,
+            path,
+        }
+    }
     fn rows(&self) -> Vec<Value> {
-        match TimelineWorkload::new(&self.decoded()).controlled(&Permit) {
+        let stored = self.stored();
+        let store = TickStore::new(&stored.path);
+        match TimelineWorkload::new(&self.decoded()).controlled(&store, &Permit) {
             Ok(crate::EvaluationOutcome::Complete(result)) => {
                 result["rows"].as_array().expect("complete rows").clone()
             }
@@ -103,14 +125,16 @@ impl Scenario {
         }
     }
     fn verdict(&self, progress: &dyn crate::EvaluationProgress) -> &'static str {
-        match TimelineWorkload::new(&self.decoded()).controlled(progress) {
+        let stored = self.stored();
+        let store = TickStore::new(&stored.path);
+        match TimelineWorkload::new(&self.decoded()).controlled(&store, progress) {
             Ok(crate::EvaluationOutcome::Complete(_)) => "complete",
             Ok(crate::EvaluationOutcome::Cancelled) => "cancelled",
             Err(_) => "failed",
         }
     }
     fn budget(&self, tick: usize) -> Value {
-        let position = self.configuration["ticks"][tick]["ue"]["position_m"].clone();
+        let position = self.ticks[tick]["ue"]["position_m"].clone();
         let input = serde_json::from_value::<BudgetInput>(json!({
             "schema_version":1,"model":{"id":"uma-los-link-budget"},"carrier_hz":3.5e9,
             "gnb":{"position_m":[0,0,25]},
@@ -125,6 +149,10 @@ impl Scenario {
         TimelineWorkload::new(&self.decoded())
             .resolved()
             .map_err(|error| error.to_string())
+    }
+    fn contract() -> FrameContract {
+        let resolved = Self::valid().resolved().expect("resolved scenario");
+        FrameContract::new(&resolved["nodes"])
     }
     fn verbatim_ticks() -> Value {
         json!([
@@ -147,19 +175,133 @@ impl Scenario {
                     "panel":{"rows":4,"columns":4,"horizontal_spacing_wavelengths":0.5,"vertical_spacing_wavelengths":0.5}},
                 "ue":{"element_parameters":{"horizontal_3db_beamwidth_deg":65.0,"vertical_3db_beamwidth_deg":65.0,
                         "peak_gain_dbi":8.0,"maximum_attenuation_db":30.0,"vertical_sidelobe_attenuation_db":30.0},
-                    "panel":{"rows":1,"columns":1,"horizontal_spacing_wavelengths":0.5,"vertical_spacing_wavelengths":0.5}}},
-            "ticks":Scenario::verbatim_ticks()})
+                    "panel":{"rows":1,"columns":1,"horizontal_spacing_wavelengths":0.5,"vertical_spacing_wavelengths":0.5}}}})
+    }
+    fn completed_snapshot() -> Value {
+        let mut snapshot = Self::frozen_snapshot();
+        snapshot["tick_count"] = json!(2);
+        snapshot
+    }
+    fn completed_static_wire() -> Value {
+        let mut snapshot = Self::completed_snapshot();
+        snapshot
+            .as_object_mut()
+            .expect("configuration object")
+            .remove("tick_count");
+        snapshot
     }
 }
 
 #[test]
 fn resolves_a_valid_scenario_with_a_static_gnb_and_dynamic_ue() {
     assert_eq!(
-        Scenario::valid()
+        Scenario::valid().resolved(),
+        Ok(Scenario::frozen_snapshot()),
+        "a static gnb and a dynamic ue must resolve without inline ticks"
+    );
+}
+
+#[test]
+fn rejects_inline_ticks_at_admission() {
+    let mut scenario = Scenario::valid();
+    scenario.configuration["ticks"] = Scenario::verbatim_ticks();
+    assert_eq!(
+        scenario
             .resolved()
-            .map(|snapshot| snapshot["ticks"].clone()),
-        Ok(Scenario::verbatim_ticks()),
-        "a static gnb and a dynamic ue must resolve with ticks preserved verbatim"
+            .map_err(|message| message.contains("streamed")),
+        Err(true),
+        "inline tick sequences must be rejected so scenarios are streamed into job storage"
+    );
+}
+
+#[test]
+fn rejects_a_supplied_tick_count_at_admission() {
+    let mut scenario = Scenario::valid();
+    scenario.configuration["tick_count"] = json!(2);
+    assert_eq!(
+        scenario
+            .resolved()
+            .map_err(|message| message.contains("tick_count")),
+        Err(true),
+        "a client-supplied tick_count must be rejected before queueing"
+    );
+}
+
+#[test]
+fn reresolves_the_completed_snapshot_after_tick_count_is_recorded() {
+    let configuration =
+        serde_json::from_value::<crate::workload::Configuration>(Scenario::completed_static_wire())
+            .expect("frozen wire");
+    assert_eq!(
+        crate::workload::Workload::new(configuration)
+            .resolved()
+            .map_err(|error| error.to_string()),
+        Ok(Scenario::frozen_snapshot()),
+        "re-resolving the stored static snapshot after tick_count removal must yield identical bytes"
+    );
+}
+
+#[test]
+fn validates_a_streamed_frame_for_the_dynamic_nodes() {
+    let frame = Scenario::verbatim_ticks()[0].clone();
+    let accepted = Scenario::contract().frame(frame).expect("valid frame");
+    assert_eq!(
+        accepted,
+        Scenario::verbatim_ticks()[0].clone(),
+        "a frame carrying exactly the dynamic nodes must validate"
+    );
+}
+
+#[test]
+fn rejects_a_frame_missing_a_dynamic_node() {
+    let mut frame = Scenario::verbatim_ticks()[0].clone();
+    frame.as_object_mut().expect("frame object").remove("ue");
+    assert_eq!(
+        Scenario::contract()
+            .frame(frame)
+            .map_err(|cause| cause.to_string()),
+        Err("each tick must contain exactly the dynamic nodes".to_owned()),
+        "a frame missing a dynamic node must be rejected during streaming"
+    );
+}
+
+#[test]
+fn rejects_a_frame_with_an_extra_node() {
+    let mut frame = Scenario::verbatim_ticks()[0].clone();
+    frame["relay"] = json!({"position_m":[50,0,1.5],
+        "orientation":{"bearing_deg":0,"downtilt_deg":0,"slant_deg":0}});
+    assert_eq!(
+        Scenario::contract()
+            .frame(frame)
+            .map_err(|cause| cause.to_string()),
+        Err("each tick must contain exactly the dynamic nodes".to_owned()),
+        "a frame carrying a node that is not dynamic must be rejected during streaming"
+    );
+}
+
+#[test]
+fn rejects_an_out_of_range_frame_position() {
+    let mut frame = Scenario::verbatim_ticks()[0].clone();
+    frame["ue"]["position_m"] = json!([-20000, 0, 1.5]);
+    assert_eq!(
+        Scenario::contract()
+            .frame(frame)
+            .map_err(|cause| cause.to_string()),
+        Err("position_m must be finite within [-10000,10000]".to_owned()),
+        "an out-of-range frame position must be rejected during streaming"
+    );
+}
+
+#[test]
+fn rejects_an_out_of_range_frame_orientation() {
+    let mut frame = Scenario::verbatim_ticks()[0].clone();
+    frame["ue"]["orientation"]["bearing_deg"] = json!(300);
+    assert_eq!(
+        Scenario::contract()
+            .frame(frame)
+            .map_err(|cause| cause.to_string()),
+        Err("orientation must be finite within [-180,180]".to_owned()),
+        "an out-of-range frame orientation must be rejected during streaming"
     );
 }
 
@@ -248,50 +390,6 @@ fn rejects_an_unsupported_model_or_revision() {
 }
 
 #[test]
-fn rejects_a_dynamic_node_missing_from_a_tick() {
-    let mut scenario = Scenario::valid();
-    scenario.configuration["ticks"][0]
-        .as_object_mut()
-        .expect("tick frame")
-        .remove("ue");
-    assert_eq!(
-        scenario
-            .resolved()
-            .map_err(|message| message.contains("every tick")),
-        Err(true),
-        "a tick missing a dynamic node must be rejected before queueing"
-    );
-}
-
-#[test]
-fn rejects_a_static_node_present_in_a_tick() {
-    let mut scenario = Scenario::valid();
-    scenario.configuration["ticks"][0]["gnb"] = json!({
-        "position_m":[0,0,25],"orientation":{"bearing_deg":0,"downtilt_deg":0,"slant_deg":0}});
-    assert_eq!(
-        scenario
-            .resolved()
-            .map_err(|message| message.contains("static nodes")),
-        Err(true),
-        "a tick containing a static node must be rejected before queueing"
-    );
-}
-
-#[test]
-fn rejects_an_extra_node_in_a_tick() {
-    let mut scenario = Scenario::valid();
-    scenario.configuration["ticks"][0]["relay"] = json!({
-        "position_m":[50,0,1.5],"orientation":{"bearing_deg":0,"downtilt_deg":0,"slant_deg":0}});
-    assert_eq!(
-        scenario
-            .resolved()
-            .map_err(|message| message.contains("exactly the dynamic nodes")),
-        Err(true),
-        "a tick carrying a node that is not dynamic must be rejected before queueing"
-    );
-}
-
-#[test]
 fn rejects_a_half_static_node() {
     let mut scenario = Scenario::valid();
     scenario.configuration["nodes"]["ue"]["position_m"] = json!([100, 0, 1.5]);
@@ -331,45 +429,6 @@ fn rejects_an_out_of_range_static_node_orientation() {
 }
 
 #[test]
-fn rejects_a_nonfinite_tick_position() {
-    let mut input = Scenario::valid().decoded();
-    input.ticks[0].get_mut("ue").expect("ue tick").position_m[0] = f64::NAN;
-    assert_eq!(
-        TimelineWorkload::new(&input)
-            .resolved()
-            .map_err(|error| error.to_string().contains("position_m")),
-        Err(true),
-        "a nonfinite tick position must be rejected before queueing"
-    );
-}
-
-#[test]
-fn rejects_an_out_of_range_tick_position() {
-    let mut scenario = Scenario::valid();
-    scenario.configuration["ticks"][0]["ue"]["position_m"] = json!([-20000, 0, 1.5]);
-    assert_eq!(
-        scenario
-            .resolved()
-            .map_err(|message| message.contains("[-10000,10000]")),
-        Err(true),
-        "an out-of-range tick position must be rejected before queueing"
-    );
-}
-
-#[test]
-fn rejects_an_out_of_range_tick_orientation() {
-    let mut scenario = Scenario::valid();
-    scenario.configuration["ticks"][0]["ue"]["orientation"]["bearing_deg"] = json!(300);
-    assert_eq!(
-        scenario
-            .resolved()
-            .map_err(|message| message.contains("[-180,180]")),
-        Err(true),
-        "an out-of-range tick orientation must be rejected before queueing"
-    );
-}
-
-#[test]
 fn rejects_an_unsupported_subcarrier_spacing() {
     let mut scenario = Scenario::valid();
     scenario.configuration["radio"] = json!({"subcarrier_spacing_hz":45000});
@@ -383,38 +442,11 @@ fn rejects_an_unsupported_subcarrier_spacing() {
 }
 
 #[test]
-fn rejects_an_empty_tick_sequence() {
-    let mut scenario = Scenario::valid();
-    scenario.configuration["ticks"] = json!([]);
-    assert_eq!(
-        scenario
-            .resolved()
-            .map_err(|message| message.contains("empty")),
-        Err(true),
-        "an empty tick sequence must be rejected before queueing"
-    );
-}
-
-#[test]
 fn pins_the_resolved_snapshot_defaults() {
     assert_eq!(
         Scenario::valid().resolved(),
         Ok(Scenario::frozen_snapshot()),
         "the frozen snapshot must pin element, radio, model and polarization defaults"
-    );
-}
-
-#[test]
-fn reresolves_the_frozen_snapshot_identically() {
-    let snapshot = Scenario::valid().resolved().expect("resolved scenario");
-    let configuration =
-        serde_json::from_value::<crate::workload::Configuration>(snapshot).expect("frozen wire");
-    assert_eq!(
-        crate::workload::Workload::new(configuration)
-            .resolved()
-            .map_err(|error| error.to_string()),
-        Ok(Scenario::frozen_snapshot()),
-        "re-resolving the frozen snapshot must yield identical bytes for persisted replay"
     );
 }
 
@@ -533,7 +565,7 @@ fn cancels_before_the_first_tick_is_evaluated() {
 #[test]
 fn fails_a_scenario_whose_first_tick_geometry_is_out_of_domain() {
     let mut scenario = Scenario::valid();
-    scenario.configuration["ticks"][0]["ue"]["position_m"] = json!([0, 0, 1.5]);
+    scenario.ticks[0]["ue"]["position_m"] = json!([0, 0, 1.5]);
     assert_eq!(
         scenario.verdict(&Permit),
         "failed",
@@ -544,7 +576,7 @@ fn fails_a_scenario_whose_first_tick_geometry_is_out_of_domain() {
 #[test]
 fn cancels_a_scenario_whose_first_tick_would_fail() {
     let mut scenario = Scenario::valid();
-    scenario.configuration["ticks"][0]["ue"]["position_m"] = json!([0, 0, 1.5]);
+    scenario.ticks[0]["ue"]["position_m"] = json!([0, 0, 1.5]);
     assert_eq!(
         scenario.verdict(&CancelAt::new(0)),
         "cancelled",

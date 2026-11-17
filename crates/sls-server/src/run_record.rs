@@ -51,8 +51,9 @@ impl StoredRun<'_> {
             return Err("unsupported run record_version; supported: 1".into());
         }
         Uuid::parse_str(&record.project_id)?;
+        let timeline = record.configuration["kind"] == "link.uma-los.timeline";
         if record.admission_sequence == 0
-            || record.progress.total_points == 0
+            || (record.progress.total_points == 0 && !timeline)
             || record.progress.completed_points > record.progress.total_points
         {
             return Err("invalid persisted admission sequence or progress".into());
@@ -68,10 +69,19 @@ impl StoredRun<'_> {
         {
             OffsetDateTime::parse(timestamp, &Rfc3339)?;
         }
-        let input = Configuration::deserialize(&record.configuration)?;
+        let mut admitted = record.configuration.clone();
+        let tick_count = if timeline {
+            admitted
+                .as_object_mut()
+                .ok_or("persisted configuration must be an object")?
+                .remove("tick_count")
+        } else {
+            None
+        };
+        let input = Configuration::deserialize(&admitted)?;
         let workload = Workload::new(input);
         let resolved = workload.resolved()?;
-        if resolved != record.configuration {
+        if resolved != admitted {
             return Err("persisted configuration must contain complete resolved inputs".into());
         }
         let mut expected = workload.provenance();
@@ -91,12 +101,20 @@ impl StoredRun<'_> {
         {
             return Err("invalid or incompatible persisted scientific provenance".into());
         }
-        let total = record.configuration["grid"]["resolved_directions_deg"]
-            .as_array()
-            .or_else(|| record.configuration["grid"]["resolved_distances_m"].as_array())
-            .or_else(|| record.configuration["ticks"].as_array())
-            .map_or(1, Vec::len);
-        if record.progress.total_points != u64::try_from(total)? {
+        let total = if timeline {
+            match tick_count {
+                None => 0,
+                Some(count) => count.as_u64().ok_or("invalid persisted tick_count")?,
+            }
+        } else {
+            u64::try_from(
+                record.configuration["grid"]["resolved_directions_deg"]
+                    .as_array()
+                    .or_else(|| record.configuration["grid"]["resolved_distances_m"].as_array())
+                    .map_or(1, Vec::len),
+            )?
+        };
+        if record.progress.total_points != total {
             return Err("persisted progress total differs from snapshot".into());
         }
         let terminal = ["succeeded", "failed", "cancelled"].contains(&record.state.as_str());
@@ -271,10 +289,10 @@ impl<'a> StoredResult<'a> {
             let rows = self.result["rows"]
                 .as_array()
                 .ok_or("persisted timeline result has no rows")?;
-            let ticks = self.configuration["ticks"]
-                .as_array()
-                .ok_or("persisted timeline has no ticks")?;
-            if rows.len() != ticks.len() {
+            let ticks = self.configuration["tick_count"]
+                .as_u64()
+                .ok_or("persisted timeline has no tick_count")?;
+            if u64::try_from(rows.len())? != ticks {
                 return Err("persisted result row count differs from snapshot".into());
             }
             for (index, row) in rows.iter().enumerate() {

@@ -113,6 +113,7 @@ impl JobEvaluation for GatedEvaluation {
     fn evaluate(
         &self,
         job: &Value,
+        directory: &std::path::Path,
         progress: &dyn EvaluationProgress,
     ) -> Result<EvaluationOutcome, EvaluationFailure> {
         let (release, receiver) = mpsc::channel();
@@ -122,7 +123,7 @@ impl JobEvaluation for GatedEvaluation {
         receiver
             .recv_timeout(Duration::from_secs(1))
             .map_err(|cause| EvaluationFailure::Runtime(cause.into()))?;
-        self.numerical.evaluate(job, progress)
+        self.numerical.evaluate(job, directory, progress)
     }
 }
 struct Readiness {

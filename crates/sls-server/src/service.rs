@@ -2,8 +2,13 @@ use crate::archive::{ProjectStore, Projects};
 use crate::discovery::{BootCleanup, BootDirectory, RuntimeDirectory, RuntimeStorage};
 use crate::executor::{Queue, Worker, WorkerLifetime, WorkerSession};
 use crate::export::{Exporting, Selecting};
-use crate::jobs::{AdmissionError, JobLifecycle, JobReadError, JobRecords, JobState, Jobs};
+use crate::jobs::{
+    AdmissionError, JobLifecycle, JobReadError, JobRecords, JobState, Jobs, TickAdmission,
+    TickCompletionError,
+};
 use crate::record_schema::ObservationSchemas;
+use crate::tick_store::{StreamedTicks, TickRejection, TickStore};
+use crate::workload::FrameContract;
 use crate::{Failure, ServiceRecord};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -271,6 +276,82 @@ impl<'a> ExportQuery<'a> {
     }
 }
 
+impl Routes<'_> {
+    fn stream_ticks(
+        &self,
+        project: &str,
+        id: &str,
+        directory: &Path,
+        request: &mut Request,
+    ) -> Reply {
+        let jobs = Jobs::new(directory, self.schema);
+        let job = match jobs.job(project, id) {
+            Ok(job) => job,
+            Err(error) => return StoredProblem::new(error).reply(),
+        };
+        if job["configuration"]["kind"] != "link.uma-los.timeline" {
+            return Problem::new(
+                409,
+                "ticks_refused",
+                "Only timeline scenarios accept streamed ticks",
+            )
+            .reply();
+        }
+        if job["state"] != "queued" || job["configuration"].get("tick_count").is_some() {
+            return Problem::new(409, "ticks_refused", "Job is not awaiting streamed ticks")
+                .reply();
+        }
+        let declared = match request
+            .headers()
+            .iter()
+            .find(|header| header.field.equiv("X-Tick-Count"))
+            .map(|header| header.value.as_str().parse::<u64>())
+        {
+            Some(Ok(count)) if count >= 1 => count,
+            _ => {
+                return Problem::new(
+                    400,
+                    "invalid_tick_count",
+                    "An X-Tick-Count header declaring at least one tick is required",
+                )
+                .reply();
+            }
+        };
+        let contract = FrameContract::new(&job["configuration"]["nodes"]);
+        let pending = directory.join(format!("{}.pending", Uuid::new_v4()));
+        let streamed = StreamedTicks::new(pending.clone(), contract, declared);
+        let mut reader = std::io::BufReader::new(request.as_reader());
+        let count = match streamed.accept(&mut reader) {
+            Ok(count) => count,
+            Err(TickRejection::Invalid(cause)) => {
+                return FailureProblem::new(422, "invalid_configuration", cause.as_ref()).reply();
+            }
+            Err(TickRejection::Storage(cause)) => {
+                return FailureProblem::new(500, "job_storage_error", cause.as_ref()).reply();
+            }
+        };
+        match JobState::new(directory, self.schema).admit_ticks(project, id, count, &pending) {
+            Ok(job) => {
+                let _ = TickStore::new(&pending).discard();
+                match self.worker.enqueue(directory.to_owned(), id.to_owned()) {
+                    Ok(()) => Reply::new(202, job, false),
+                    Err(error) => {
+                        Problem::new(500, "worker_unavailable", &error.to_string()).reply()
+                    }
+                }
+            }
+            Err(TickCompletionError::NotAwaiting) => {
+                let _ = TickStore::new(&pending).discard();
+                Problem::new(409, "ticks_refused", "Job is not awaiting streamed ticks").reply()
+            }
+            Err(TickCompletionError::Storage(cause)) => {
+                let _ = TickStore::new(&pending).discard();
+                FailureProblem::new(500, "job_storage_error", cause.as_ref()).reply()
+            }
+        }
+    }
+}
+
 impl Routing for Routes<'_> {
     fn reply(&mut self, request: &mut Request) -> Reply {
         let host = request
@@ -287,7 +368,16 @@ impl Routing for Routes<'_> {
         let url = request.url().to_owned();
         let (path, query) = url.split_once('?').unwrap_or((&url, ""));
         let method = request.method().as_str().to_owned();
-        let body = if method == "POST" {
+        let url_parts: Vec<&str> = path.split('/').collect();
+        let streamed_ticks = method == "POST"
+            && url_parts.len() == 7
+            && url_parts[1] == "v1"
+            && url_parts[2] == "projects"
+            && Uuid::parse_str(url_parts[3]).is_ok()
+            && url_parts[4] == "jobs"
+            && Uuid::parse_str(url_parts[5]).is_ok()
+            && url_parts[6] == "ticks";
+        let body = if method == "POST" && !streamed_ticks {
             match JsonBody::new(request).json() {
                 Ok(body) => Some(body),
                 Err(reply) => return reply,
@@ -375,7 +465,8 @@ impl Routing for Routes<'_> {
                                 && Uuid::parse_str(parts[5]).is_ok())
                             || (parts.len() == 7
                                 && Uuid::parse_str(parts[5]).is_ok()
-                                && ((method == "POST" && parts[6] == "cancel")
+                                && ((method == "POST"
+                                    && ["cancel", "ticks"].contains(&parts[6]))
                                     || (method == "GET"
                                         && ["manifest", "result", "export"].contains(&parts[6])))));
                     if !canonical_project && !canonical_jobs {
@@ -433,6 +524,9 @@ impl Routing for Routes<'_> {
                                 &Projects::new(self.projects),
                             ) {
                                 Ok(job) => {
+                                    if job["configuration"]["kind"] == "link.uma-los.timeline" {
+                                        return Reply::new(202, job, false);
+                                    }
                                     let delivery = job["id"]
                                         .as_str()
                                         .ok_or("admitted ID missing")
@@ -458,6 +552,9 @@ impl Routing for Routes<'_> {
                                         .reply()
                                 }
                             };
+                        }
+                        if method == "POST" && parts.len() == 7 && parts[6] == "ticks" {
+                            return self.stream_ticks(project_id, parts[5], &directory, request);
                         }
                         if method == "POST" && parts.len() == 7 && parts[6] == "cancel" {
                             if body != Some(json!({})) {

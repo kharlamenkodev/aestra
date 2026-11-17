@@ -218,8 +218,8 @@ fn completes_a_tiny_timeline_scenario() {
         Workflow::new("timeline-smoke")
             .observe()
             .expect("complete a tiny timeline scenario through the real executable"),
-        serde_json::json!({"exit": 0, "ticks": 2, "finite": true, "ordered": true}),
-        "a two-tick scenario must complete with a finite SNR and two ordered rows in the monitor"
+        serde_json::json!({"exit": 0, "ticks": 2, "finite": true, "ordered": true, "stored": 1}),
+        "a two-tick scenario must stream into job storage and complete with two ordered rows"
     );
 }
 

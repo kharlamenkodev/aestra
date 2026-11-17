@@ -33,10 +33,10 @@ impl Table for TimelineTable<'_> {
         let rows = self.result["observation"]["rows"]
             .as_array()
             .ok_or("timeline rows missing")?;
-        let ticks = self.result["configuration"]["ticks"]
-            .as_array()
-            .ok_or("resolved timeline ticks missing")?;
-        if rows.is_empty() || rows.len() != ticks.len() {
+        let ticks = self.result["configuration"]["tick_count"]
+            .as_u64()
+            .ok_or("resolved timeline tick count missing")?;
+        if rows.is_empty() || u64::try_from(rows.len())? != ticks {
             return Err("timeline table is empty or incomplete".into());
         }
         let parsed: Vec<Row> = serde_json::from_value(json!(rows))?;
@@ -112,9 +112,7 @@ mod tests {
                     "noise_convention":"source-plus-fixed-receiver-temperature-v1"})
             };
             let result = serde_json::json!({
-                "configuration":{"kind":"link.uma-los.timeline",
-                    "ticks":(0..9).map(|_| serde_json::json!({"ue":{"position_m":[100,0,1.5],
-                        "orientation":{"bearing_deg":180,"downtilt_deg":0,"slant_deg":0}}})).collect::<Vec<_>>()},
+                "configuration":{"kind":"link.uma-los.timeline","tick_count":9},
                 "provenance":{"model_revision":"uma-los-timeline-v1"},
                 "observation":{"rows":(0..9).map(row).collect::<Vec<_>>()}});
             let text = TimelineTable::new(&result, self.page).text()?;

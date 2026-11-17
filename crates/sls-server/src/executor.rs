@@ -126,7 +126,7 @@ impl WorkerExecution for WorkerInbox {
             if let Some(job) = jobs.start(&id)? {
                 let progress = JobBoundary::new(&directory, &id, &self.stopping, &self.schema);
                 let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    self.evaluation.evaluate(&job, &progress)
+                    self.evaluation.evaluate(&job, &directory, &progress)
                 }))
                 .unwrap_or(Err(EvaluationFailure::Panicked));
                 if let Err(EvaluationFailure::Runtime(cause)) = outcome {

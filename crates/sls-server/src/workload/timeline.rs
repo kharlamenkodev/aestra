@@ -3,10 +3,10 @@ use super::array::{
     SteeringInput,
 };
 use super::{
-    AdmissionError, CooperativeEvaluation, ElementParameters, Endpoint, EndpointPattern,
-    EndpointPatternResponse, Evaluation, EvaluationFailure, Model, Orientation, Pattern,
-    PatternResponse,
+    AdmissionError, ElementParameters, Endpoint, EndpointPattern, EndpointPatternResponse,
+    Evaluation, EvaluationFailure, Model, Orientation, Pattern, PatternResponse,
 };
+use crate::tick_store::TickStore;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sls_core::{
@@ -25,7 +25,11 @@ pub(crate) struct TimelineInput {
     polarization: Option<String>,
     radio: Option<RadioInput>,
     nodes: BTreeMap<String, NodeConfig>,
-    ticks: Vec<BTreeMap<String, TickState>>,
+    #[serde(default)]
+    ticks: Option<Vec<BTreeMap<String, TickState>>>,
+    /// Recorded by the server when streamed ticks complete; never client-supplied.
+    #[serde(default)]
+    tick_count: Option<u64>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -35,7 +39,7 @@ struct NodeConfig {
     panel: Option<PanelInput>,
     element_parameters: Option<ElementParameters>,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct TickState {
     position_m: [f64; 3],
@@ -48,6 +52,45 @@ pub(crate) struct TimelineWorkload<'a> {
 impl<'a> TimelineWorkload<'a> {
     pub(crate) fn new(input: &'a TimelineInput) -> Self {
         Self { input }
+    }
+}
+
+/// The accepted finite ranges for any node state, static or per-tick.
+pub(crate) struct NodeLimits {
+    position_m: std::ops::RangeInclusive<f64>,
+    orientation_deg: std::ops::RangeInclusive<f64>,
+}
+impl NodeLimits {
+    pub(crate) fn accepted() -> Self {
+        Self {
+            position_m: -10000.0..=10000.0,
+            orientation_deg: -180.0..=180.0,
+        }
+    }
+    /// Check one position/orientation pair, returning the violated contract message.
+    pub(crate) fn check(
+        &self,
+        position_m: &[f64; 3],
+        orientation: &Orientation,
+    ) -> Result<(), &'static str> {
+        if !position_m
+            .iter()
+            .all(|value| self.position_m.contains(value))
+        {
+            return Err("position_m must be finite within [-10000,10000]");
+        }
+        let angles = [
+            orientation.bearing_deg,
+            orientation.downtilt_deg,
+            orientation.slant_deg,
+        ];
+        if !angles
+            .iter()
+            .all(|value| self.orientation_deg.contains(value))
+        {
+            return Err("orientation must be finite within [-180,180]");
+        }
+        Ok(())
     }
 }
 impl Evaluation for TimelineWorkload<'_> {
@@ -98,95 +141,33 @@ impl Evaluation for TimelineWorkload<'_> {
                 "nodes must contain exactly the gnb and ue nodes",
             ));
         }
-        for (name, node) in &input.nodes {
-            match (&node.position_m, &node.orientation) {
-                (Some(position), Some(orientation)) => {
-                    if !position
-                        .iter()
-                        .all(|value| value.is_finite() && (-10000.0..=10000.0).contains(value))
-                    {
-                        return Err(AdmissionError::Unsupported(
-                            "position_m must be finite within [-10000,10000]",
-                        ));
-                    }
-                    let angles = [
-                        orientation.bearing_deg,
-                        orientation.downtilt_deg,
-                        orientation.slant_deg,
-                    ];
-                    if !angles
-                        .iter()
-                        .all(|value| value.is_finite() && (-180.0..=180.0).contains(value))
-                    {
-                        return Err(AdmissionError::Unsupported(
-                            "orientation must be finite within [-180,180]",
-                        ));
-                    }
-                    if input.ticks.iter().any(|tick| tick.contains_key(name)) {
-                        return Err(AdmissionError::Unsupported(
-                            "static nodes must not appear in ticks",
-                        ));
-                    }
-                }
-                (None, None) => {
-                    if input.ticks.iter().any(|tick| !tick.contains_key(name)) {
-                        return Err(AdmissionError::Unsupported(
-                            "dynamic nodes must appear in every tick",
-                        ));
-                    }
-                }
-                _ => {
-                    return Err(AdmissionError::Unsupported(
-                        "each node must declare both position_m and orientation or neither",
-                    ));
-                }
-            }
+        if input.ticks.as_ref().is_some_and(|ticks| !ticks.is_empty()) {
+            return Err(AdmissionError::Unsupported(
+                "timeline ticks must be streamed through POST /v1/projects/{id}/jobs/{job}/ticks",
+            ));
         }
-        let dynamic: Vec<&str> = input
-            .nodes
-            .iter()
-            .filter(|(_, node)| node.position_m.is_none())
-            .map(|(name, _)| name.as_str())
-            .collect();
-        for tick in &input.ticks {
-            if tick.len() != dynamic.len() || dynamic.iter().any(|name| !tick.contains_key(*name)) {
+        if input.tick_count.is_some() {
+            return Err(AdmissionError::Unsupported(
+                "tick_count is recorded when streamed ticks complete",
+            ));
+        }
+        let limits = NodeLimits::accepted();
+        for node in input.nodes.values() {
+            if let (Some(position), Some(orientation)) = (&node.position_m, &node.orientation) {
+                limits
+                    .check(position, orientation)
+                    .map_err(AdmissionError::Unsupported)?;
+            } else if node.position_m.is_some() || node.orientation.is_some() {
                 return Err(AdmissionError::Unsupported(
-                    "each tick must contain exactly the dynamic nodes",
+                    "each node must declare both position_m and orientation or neither",
                 ));
             }
-            for state in tick.values() {
-                if !state
-                    .position_m
-                    .iter()
-                    .all(|value| value.is_finite() && (-10000.0..=10000.0).contains(value))
-                {
-                    return Err(AdmissionError::Unsupported(
-                        "position_m must be finite within [-10000,10000]",
-                    ));
-                }
-                let angles = [
-                    state.orientation.bearing_deg,
-                    state.orientation.downtilt_deg,
-                    state.orientation.slant_deg,
-                ];
-                if !angles
-                    .iter()
-                    .all(|value| value.is_finite() && (-180.0..=180.0).contains(value))
-                {
-                    return Err(AdmissionError::Unsupported(
-                        "orientation must be finite within [-180,180]",
-                    ));
-                }
-            }
-        }
-        if input.ticks.is_empty() {
-            return Err(AdmissionError::Unsupported("ticks must not be empty"));
         }
         Ok(json!({"schema_version":1,"kind":"link.uma-los.timeline",
             "model":{"id":"uma-los-link-budget","revision":"uma-los-timeline-v1"},
             "carrier_hz":input.carrier_hz,"polarization":"matched-single",
             "radio":serde_json::to_value(&radio).map_err(AdmissionError::Configuration)?,
-            "nodes":self.nodes()?, "ticks":self.ticks()}))
+            "nodes":self.nodes()?}))
     }
 
     fn provenance(&self) -> Value {
@@ -219,27 +200,6 @@ impl TimelineWorkload<'_> {
             nodes.insert(name.clone(), entry);
         }
         Ok(Value::Object(nodes))
-    }
-    fn ticks(&self) -> Value {
-        let ticks = self
-            .input
-            .ticks
-            .iter()
-            .map(|tick| {
-                let mut frame = serde_json::Map::new();
-                for (name, state) in tick {
-                    frame.insert(
-                        name.clone(),
-                        json!({"position_m":state.position_m,"orientation":{
-                            "bearing_deg":state.orientation.bearing_deg,
-                            "downtilt_deg":state.orientation.downtilt_deg,
-                            "slant_deg":state.orientation.slant_deg}}),
-                    );
-                }
-                Value::Object(frame)
-            })
-            .collect::<Vec<_>>();
-        Value::Array(ticks)
     }
     fn state<'a>(
         &'a self,
@@ -277,17 +237,21 @@ impl TimelineWorkload<'_> {
     }
     fn table(
         &self,
+        ticks: &TickStore,
         progress: &dyn crate::EvaluationProgress,
     ) -> Result<Option<Value>, EvaluationFailure> {
         let radio = Radio::new(self.input.radio.as_ref()).resolved();
         let slot_s = 15.0 / radio.subcarrier_spacing_hz;
-        let count = self.input.ticks.len();
-        let mut rows = Vec::with_capacity(count);
-        for (tick, frame) in self.input.ticks.iter().enumerate() {
-            let index =
-                u64::try_from(tick).map_err(|cause| EvaluationFailure::Runtime(cause.into()))?;
-            // Tick counts are bounded far below u32 by the admission request cap; every
-            // u32 is exact in binary64, so the derived tick time keeps full precision.
+        let mut rows = Vec::new();
+        let mut count: u64 = 0;
+        for line in ticks.reader().map_err(EvaluationFailure::TickStore)? {
+            let frame: BTreeMap<String, TickState> =
+                serde_json::from_value(line.map_err(EvaluationFailure::TickStore)?)
+                    .map_err(|cause| EvaluationFailure::TickStore(cause.into()))?;
+            let index = count;
+            count += 1;
+            // Tick counts have no admission cap; only u32 is exact in binary64, so the
+            // derived tick time keeps full precision within that range.
             let order =
                 u32::try_from(index).map_err(|cause| EvaluationFailure::Runtime(cause.into()))?;
             if !progress
@@ -296,8 +260,8 @@ impl TimelineWorkload<'_> {
             {
                 return Ok(None);
             }
-            let gnb = self.state("gnb", frame)?;
-            let ue = self.state("ue", frame)?;
+            let gnb = self.state("gnb", &frame)?;
+            let ue = self.state("ue", &frame)?;
             let link = ArrayLink::new(
                 self.input.carrier_hz,
                 gnb.positioned(4, &SteeringInput::Geometric {}),
@@ -324,9 +288,7 @@ impl TimelineWorkload<'_> {
             );
         }
         if !progress
-            .checkpoint(
-                u64::try_from(count).map_err(|cause| EvaluationFailure::Runtime(cause.into()))?,
-            )
+            .checkpoint(count)
             .map_err(EvaluationFailure::Runtime)?
         {
             return Ok(None);
@@ -334,12 +296,23 @@ impl TimelineWorkload<'_> {
         Ok(Some(json!({"rows": rows})))
     }
 }
-impl CooperativeEvaluation for TimelineWorkload<'_> {
+/// Execution of an admitted timeline scenario from its job-owned tick store.
+pub(crate) trait TimelineEvaluation {
+    /// Evaluate one tick at a time from the store, cooperating at each tick boundary.
+    /// A missing or damaged store fails this job without terminating the worker.
     fn controlled(
         &self,
+        ticks: &TickStore,
+        progress: &dyn crate::EvaluationProgress,
+    ) -> Result<crate::EvaluationOutcome, EvaluationFailure>;
+}
+impl TimelineEvaluation for TimelineWorkload<'_> {
+    fn controlled(
+        &self,
+        ticks: &TickStore,
         progress: &dyn crate::EvaluationProgress,
     ) -> Result<crate::EvaluationOutcome, EvaluationFailure> {
-        self.table(progress).map(|result| match result {
+        self.table(ticks, progress).map(|result| match result {
             Some(result) => crate::EvaluationOutcome::Complete(result),
             None => crate::EvaluationOutcome::Cancelled,
         })
@@ -424,6 +397,44 @@ impl BudgetReport for TimelineReport<'_> {
             row[orientation.as_str()] = geometry["orientation"].clone();
         }
         row
+    }
+}
+
+/// The streamed-frame admission contract derived from an admitted scenario's nodes.
+pub(crate) struct FrameContract {
+    dynamic: Vec<String>,
+}
+impl FrameContract {
+    /// Bind the dynamic node names of a resolved scenario without validating frames.
+    pub(crate) fn new(nodes: &Value) -> Self {
+        Self {
+            dynamic: nodes
+                .as_object()
+                .map(|nodes| {
+                    nodes
+                        .iter()
+                        .filter(|(_, node)| node.get("position_m").is_none())
+                        .map(|(name, _)| name.clone())
+                        .collect()
+                })
+                .unwrap_or_default(),
+        }
+    }
+    /// Validate one streamed tick frame and return its canonical storage form.
+    pub(crate) fn frame(&self, line: Value) -> Result<Value, crate::Failure> {
+        let frame: BTreeMap<String, TickState> = serde_json::from_value(line)?;
+        if frame.len() != self.dynamic.len()
+            || self.dynamic.iter().any(|name| !frame.contains_key(name))
+        {
+            return Err("each tick must contain exactly the dynamic nodes".into());
+        }
+        let limits = NodeLimits::accepted();
+        for state in frame.values() {
+            limits
+                .check(&state.position_m, &state.orientation)
+                .map_err(|message| -> crate::Failure { message.into() })?;
+        }
+        serde_json::to_value(frame).map_err(|cause| cause.into())
     }
 }
 

@@ -190,9 +190,10 @@ impl JobEvaluation for NotifiedEvaluation {
     fn evaluate(
         &self,
         job: &Value,
+        directory: &std::path::Path,
         progress: &dyn EvaluationProgress,
     ) -> Result<EvaluationOutcome, EvaluationFailure> {
-        let outcome = self.numerical.evaluate(job, progress);
+        let outcome = self.numerical.evaluate(job, directory, progress);
         self.complete
             .send(
                 job["id"]

@@ -10,9 +10,7 @@ impl ReceivedTimeline {
         Self { change }
     }
     fn text(&self) -> Result<String, Failure> {
-        let mut result = json!({"configuration":{"kind":"link.uma-los.timeline",
-            "ticks":[{"ue":{"position_m":[100,0,1.5],"orientation":{"bearing_deg":180,"downtilt_deg":0,"slant_deg":0}}},
-                {"ue":{"position_m":[100.005,0,1.5],"orientation":{"bearing_deg":180,"downtilt_deg":0,"slant_deg":0}}}]},
+        let mut result = json!({"configuration":{"kind":"link.uma-los.timeline","tick_count":2},
             "provenance":{"model_revision":"uma-los-timeline-v1"},
             "observation":{"rows":[
                 {"tick":0,"t_s":0.0,"gnb_position_m":[0,0,25],"ue_position_m":[100,0,1.5],
@@ -98,21 +96,19 @@ fn rejects_missing_rows() {
     );
 }
 #[test]
-fn rejects_missing_ticks() {
+fn rejects_a_missing_tick_count() {
     assert_eq!(
-        ReceivedTimeline::new(Some(("/configuration/ticks", Value::Null))).rejection("ticks"),
+        ReceivedTimeline::new(Some(("/configuration/tick_count", Value::Null)))
+            .rejection("tick count"),
         Ok(()),
         "malformed timeline tables must fail explicitly"
     );
 }
 #[test]
-fn rejects_incomplete_table() {
+fn rejects_an_incomplete_table() {
     assert_eq!(
-        ReceivedTimeline::new(Some((
-            "/configuration/ticks",
-            json!([{"ue":{"position_m":[100,0,1.5],"orientation":{"bearing_deg":180,"downtilt_deg":0,"slant_deg":0}}}])
-        )))
-        .rejection("incomplete"),
+        ReceivedTimeline::new(Some(("/configuration/tick_count", json!(1))))
+            .rejection("incomplete"),
         Ok(()),
         "malformed timeline tables must fail explicitly"
     );

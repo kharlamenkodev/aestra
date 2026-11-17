@@ -13,7 +13,7 @@ use sls_core::{
     Antenna, Direction as Ray, Element, EndpointResponse, Orientation as Rotation, OrientedLink,
     Parameters, Response,
 };
-pub(crate) use timeline::{TimelineInput, TimelineWorkload};
+pub(crate) use timeline::{FrameContract, TimelineEvaluation, TimelineInput, TimelineWorkload};
 
 #[derive(Deserialize)]
 #[serde(tag = "kind")]
@@ -71,7 +71,7 @@ struct Endpoint {
     orientation: Option<Orientation>,
     element_parameters: Option<ElementParameters>,
 }
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct Orientation {
     bearing_deg: f64,
@@ -96,6 +96,7 @@ pub(crate) trait ScalarObservation {
     fn observation(&self) -> Result<Value, EvaluationFailure>;
 }
 pub(crate) trait CooperativeEvaluation {
+    /// Execute with cooperation at each point boundary.
     fn controlled(
         &self,
         progress: &dyn crate::EvaluationProgress,
@@ -317,6 +318,8 @@ pub enum EvaluationFailure {
     Panicked,
     /// Runtime, collaborator or serialization failure retaining the original cause.
     Runtime(crate::Failure),
+    /// The job-owned tick store is missing, unreadable or malformed.
+    TickStore(crate::Failure),
     /// Indexed distance evaluation failure.
     Distance(sls_core::DistanceError),
     /// Aggregate budget failure.
@@ -346,6 +349,7 @@ impl std::fmt::Display for EvaluationFailure {
         match self {
             Self::Panicked => output.write_str("evaluator panicked; see server diagnostics"),
             Self::Runtime(error) => std::fmt::Display::fmt(error, output),
+            Self::TickStore(error) => write!(output, "tick store failure: {error}"),
             Self::Distance(error) => std::fmt::Display::fmt(error, output),
             Self::Budget(error) => std::fmt::Display::fmt(error, output),
             Self::Existing(error) => std::fmt::Display::fmt(error, output),
@@ -358,7 +362,7 @@ impl std::error::Error for EvaluationFailure {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         Some(match self {
             Self::Panicked => return None,
-            Self::Runtime(error) | Self::Existing(error) => error.as_ref(),
+            Self::Runtime(error) | Self::TickStore(error) | Self::Existing(error) => error.as_ref(),
             Self::Distance(error) => error,
             Self::Budget(error) => error,
             Self::Propagation(error) => error,
@@ -372,13 +376,17 @@ impl CooperativeEvaluation for Workload {
         progress: &dyn crate::EvaluationProgress,
     ) -> Result<crate::EvaluationOutcome, EvaluationFailure> {
         let scalar: Box<dyn ScalarObservation + '_> = match &self.input {
-            Configuration::Timeline(input) => {
-                return TimelineWorkload::new(input).controlled(progress);
+            Configuration::Timeline(_) => {
+                return Err(EvaluationFailure::Runtime(
+                    "timeline execution requires the job-owned tick store".into(),
+                ));
             }
             Configuration::Distance(input) => {
                 return DistanceWorkload::new(input).controlled(progress);
             }
-            Configuration::Sweep(input) => return SweepWorkload::new(input).controlled(progress),
+            Configuration::Sweep(input) => {
+                return SweepWorkload::new(input).controlled(progress);
+            }
             Configuration::Budget(input) => Box::new(BudgetWorkload::new(input)),
             Configuration::Los(input) => Box::new(LosWorkload::new(input)),
             Configuration::Array(input) => Box::new(ArrayWorkload::new(input)),
