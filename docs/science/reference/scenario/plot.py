@@ -1,8 +1,8 @@
-"""Offline SNR-versus-time plot for the committed evaluation scenario.
+"""Offline SNR-versus-distance plot for the committed evaluation scenario.
 
 Reads any CSV exported from a completed timeline job (the public
 ``/export?format=csv`` route; small results also work through
-``sls export <job-id> --format csv``) and writes ``snr-vs-time.png`` beside
+``sls export <job-id> --format csv``) and writes ``snr-vs-distance.png`` beside
 this script. Never run by tests or CI.
 
     /tmp/sls17-plot/bin/python docs/science/reference/scenario/plot.py export.csv
@@ -27,13 +27,17 @@ def main() -> None:
     if not rows:
         raise SystemExit(f"exported CSV {source} has no rows")
     figure, axis = plt.subplots(figsize=(8, 4.5))
-    axis.plot(series(rows, "t_s [s]"), series(rows, "snr_db [dB]"), linewidth=1)
-    axis.set_xlabel("t [s]")
+    axis.plot(
+        series(rows, "propagation_horizontal_distance_m [m]"),
+        series(rows, "snr_db [dB]"),
+        linewidth=1,
+    )
+    axis.set_xlabel("horizontal distance [m]")
     axis.set_ylabel("SNR [dB]")
     axis.set_title("Evaluation scenario: UE moving 100 m along +x at 10 m/s, 3.5 GHz UMa LOS")
     axis.grid(True, alpha=0.3)
     figure.tight_layout()
-    target = ROOT/"snr-vs-time.png"
+    target = ROOT/"snr-vs-distance.png"
     figure.savefig(target, dpi=150)
     print(target)
 

@@ -10,7 +10,7 @@
 ## Goal & non-goals
 
 **Goal.** Provide the milestone's acceptance gate: a committed 20 000-tick evaluation scenario that
-runs through `sls`, plus an offline SNR-vs-time plot, and an E2E test that verifies every acceptance
+runs through `sls`, plus an offline SNR-vs-distance plot, and an E2E test that verifies every acceptance
 check.
 
 **Non-goals.** No new product behavior (this ticket only adds the scenario, its generator/plot
@@ -28,7 +28,7 @@ scripts, and an E2E test). No Python in the Rust runtime or in CI. No changes to
   `{bearing_deg:0, downtilt_deg:0, slant_deg:0}` repeated per tick (the UE is a dynamic node).
 - **Independent reference** — `independent.json` (70-digit mpmath, like the distance reference): the
   start-tick and end-tick SNR and path loss.
-- **Plot** — `plot.py` (matplotlib, offline): reads the exported CSV and writes `snr-vs-time.png`
+- **Plot** — `plot.py` (matplotlib, offline): reads the exported CSV and writes `snr-vs-distance.png`
   (SNR on the y-axis vs `t_s` on the x-axis). Not part of `sls` or the CI runtime.
 - **E2E** — `crates/sls-cli/tests/e2e/main.rs`: run the scenario through the real executable and
   assert the acceptance checks.
@@ -38,7 +38,7 @@ scripts, and an E2E test). No Python in the Rust runtime or in CI. No changes to
 - `docs/science/reference/scenario/evaluation.toml` — the committed scenario.
 - `docs/science/reference/scenario/generate.py` — regenerates it.
 - `docs/science/reference/scenario/independent.json` — start/end SNR + path loss reference.
-- `docs/science/reference/scenario/plot.py` — produces `snr-vs-time.png` from the exported CSV.
+- `docs/science/reference/scenario/plot.py` — produces `snr-vs-distance.png` from the exported CSV.
 - `docs/science/reference/scenario/README.md` — provenance + reproduction.
 - `crates/sls-cli/tests/e2e/main.rs` — add the evaluation E2E test (+ any support fixture).
 - `docs/smoke-tests.md` / `docs/development.md` — a one-line note (per the ticket pattern).
@@ -108,7 +108,7 @@ The E2E test asserts, in one test per observation (verb-led, one assertion, <12 
 
 - **E2E** (the acceptance checks above) — the primary deliverable; runs the full streamed pipeline.
 - **Offline** — `generate.py` reproduces `evaluation.toml` byte-for-byte; `plot.py` produces a
-  nonempty `snr-vs-time.png` from the exported CSV (documented, run manually, not in CI).
+  nonempty `snr-vs-distance.png` from the exported CSV (documented, run manually, not in CI).
 - **No unit/integration/smoke** additions this ticket (the underlying behavior is covered by 13–16).
 
 ## Acceptance criteria & definition of done
@@ -121,5 +121,5 @@ The E2E test asserts, in one test per observation (verb-led, one assertion, <12 
       tolerance.
 - [ ] JSON/CSV export succeeds with the expected columns.
 - [ ] The run stays memory-bounded (streamed in and out).
-- [ ] The offline plotting script produces the SNR-vs-time PNG from the exported CSV/JSON.
+- [ ] The offline plotting script produces the SNR-vs-distance PNG from the exported CSV/JSON.
 - [ ] The E2E test runs and verifies the scenario; `mise run fmt` + full `mise run ci` green.

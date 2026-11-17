@@ -186,7 +186,7 @@ Acceptance checks:
 - Start and end SNR and path loss agree with an independent reference within the accepted tolerance.
 - JSON/CSV export succeeds with the expected columns.
 - The run stays memory-bounded (streamed in and out).
-- A static SNR-versus-time PNG is produced from the exported CSV/JSON by an offline plotting
+- A static SNR-versus-distance PNG is produced from the exported CSV/JSON by an offline plotting
   script; the Rust runtime gains no plotting or Python dependency.
 
 ## Implementation Decisions

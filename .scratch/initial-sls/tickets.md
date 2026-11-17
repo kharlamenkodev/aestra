@@ -183,7 +183,7 @@ the public core/API/process testing boundaries. Public testing boundaries were c
 | 14     | completed | [Run the per-tick simulation loop](issues/14-run-per-tick-simulation-loop.md)                            | 13         | Evaluate a scenario tick-by-tick with the accepted link-budget model and auto-track steering, producing, persisting and exposing the per-tick time series.                       |
 | 15     | completed | [Stream large scenarios into job storage](issues/15-stream-large-scenarios-into-job-storage.md)          | 14         | Stream tick entries from client to server into job-owned storage with bounded memory, removing the request-size cap and the tick-count limit.                                    |
 | 16     | completed | [Stream results out incrementally](issues/16-stream-results-out-incrementally.md)                        | 14         | Write the time-series result incrementally per tick and read it back incrementally on /result and export, so large outputs stay memory-bounded.                                  |
-| 17     | completed | [Create, run, and verify the evaluation scenario](issues/17-evaluation-scenario.md)                      | 15, 16     | Run the committed 20 000-tick evaluation scenario through sls and pass every acceptance check, including the SNR-versus-time PNG.                                                |
+| 17     | completed | [Create, run, and verify the evaluation scenario](issues/17-evaluation-scenario.md)                      | 15, 16     | Run the committed 20 000-tick evaluation scenario through sls and pass every acceptance check, including the SNR-versus-distance PNG.                                            |
 
 ## Completion boundaries and parallel work
 

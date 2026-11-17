@@ -13,7 +13,7 @@ first tick is exactly `[100,0,1.5]` and the last exactly `[200,0,1.5]`.
 [generate.py](generate.py) regenerates it offline (never run by tests or CI);
 [independent.json](independent.json) holds the independent 70-digit start/end
 SNR and path loss; [plot.py](plot.py) renders the exported CSV as
-`snr-vs-time.png`. The milestone checks are enforced by
+`snr-vs-distance.png`. The milestone checks are enforced by
 `crates/sls-cli/tests/e2e/scenario.rs` through the real executable.
 
 ## Independent reference and provenance
@@ -103,8 +103,8 @@ uv pip install --python /tmp/sls17-plot/bin/python matplotlib
 /tmp/sls17-plot/bin/python docs/science/reference/scenario/plot.py /tmp/sls17-project/export.csv
 ```
 
-writes `snr-vs-time.png` beside this script (SNR on the y-axis against `t_s`
-on the x-axis). The PNG is a generated artifact and is not committed;
+writes `snr-vs-distance.png` beside this script (SNR on the y-axis against
+horizontal distance on the x-axis). The PNG is a generated artifact and is not committed;
 `plot.py` regenerates it from any exported CSV.
 
 ## Observed limits

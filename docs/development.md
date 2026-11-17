@@ -292,7 +292,7 @@ and PDSCH work remains deferred.
 
 Ticket17 adds the committed 20 000-tick evaluation scenario under
 `docs/science/reference/scenario/` with an offline generator, a 70-digit mpmath
-start/end SNR and path loss reference, and an offline SNR-vs-time plot script;
+start/end SNR and path loss reference, and an offline SNR-vs-distance plot script;
 five deep E2E tests run it through the real executable (detach plus public job
 list polling, both streamed exports, service peak-RSS bound) against the
 independent reference. No production behavior changed.
