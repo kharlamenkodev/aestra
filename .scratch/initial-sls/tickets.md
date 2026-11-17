@@ -2,9 +2,9 @@
 
 ## Current delivery plan (2026-11-17)
 
-- Tickets 01–15: completed, independently reviewed, committed and verified on main.
-- Tickets 16–17: **ready-for-agent** — the time-evolving scenarios milestone (incremental result
-  streaming and the evaluation scenario).
+- Tickets 01–16: completed, independently reviewed, committed and verified on main.
+- Ticket 17: **ready-for-agent** — the evaluation scenario, closing the time-evolving scenarios
+  milestone.
 - The former PDSCH tickets are retained as unnumbered **drafts** for future discussion only.
 
 The next milestone is time-evolving scenarios; see the
@@ -12,6 +12,18 @@ The next milestone is time-evolving scenarios; see the
 No scheduler, MAC/RLC/PDCP stack, traffic model, multi-node interference or stochastic channel is
 authorized. The Release 19 baseline and implemented antenna/LOS numerical contracts remain in
 effect.
+
+## Current ticket16 handoff
+
+Ticket16 is **complete, independently accepted, integrated and verified on main**. Implemented by
+Kimi, reviewed by DeepSeek V4.1 Flash across three read-only rounds; the review surfaced two
+availability defects (a non-flattenable stored row could kill the server; a cleanup failure could
+strand a job), a persisted-row schema-validation regression, and a latent `worker_evaluation_failed`
+enum omission, all resolved. Both the final worktree gate and the fresh main gate passed 18/18
+stages and 1077/1077 instrumented tests (smoke 19, unit 129, integration 770, E2E 159). The main
+merge is `729f08c`; the main gate log is `/tmp/sls16-main-ci.log` with SHA-256
+`04f24217b18458adc101a4301800344fa536e395dd3e05316c30f376436987eb`. See the
+[ticket16 report](16-implementation-report.md).
 
 ## Current ticket15 handoff
 
@@ -152,7 +164,7 @@ the public core/API/process testing boundaries. Public testing boundaries were c
 | 13     | completed       | [Introduce the scenario file format and validation](issues/13-introduce-scenario-file-format.md)         | None       | Parse, validate and freeze a TOML scenario (static identity + slot-aligned ticks) into an immutable resolved snapshot, rejecting invalid scenarios with clear diagnostics.       |
 | 14     | completed       | [Run the per-tick simulation loop](issues/14-run-per-tick-simulation-loop.md)                            | 13         | Evaluate a scenario tick-by-tick with the accepted link-budget model and auto-track steering, producing, persisting and exposing the per-tick time series.                       |
 | 15     | completed       | [Stream large scenarios into job storage](issues/15-stream-large-scenarios-into-job-storage.md)          | 14         | Stream tick entries from client to server into job-owned storage with bounded memory, removing the request-size cap and the tick-count limit.                                    |
-| 16     | ready-for-agent | [Stream results out incrementally](issues/16-stream-results-out-incrementally.md)                        | 14         | Write the time-series result incrementally per tick and read it back incrementally on /result and export, so large outputs stay memory-bounded.                                  |
+| 16     | completed       | [Stream results out incrementally](issues/16-stream-results-out-incrementally.md)                        | 14         | Write the time-series result incrementally per tick and read it back incrementally on /result and export, so large outputs stay memory-bounded.                                  |
 | 17     | ready-for-agent | [Create, run, and verify the evaluation scenario](issues/17-evaluation-scenario.md)                      | 15, 16     | Run the committed 20 000-tick evaluation scenario through sls and pass every acceptance check, including the SNR-versus-time PNG.                                                |
 
 ## Completion boundaries and parallel work

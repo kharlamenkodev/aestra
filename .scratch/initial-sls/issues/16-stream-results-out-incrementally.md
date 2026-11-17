@@ -2,7 +2,7 @@
 
 **Blocked by:** [14: Run the per-tick simulation loop](14-run-per-tick-simulation-loop.md).
 
-**Status:** ready-for-agent
+**Status:** completed
 
 > Read first: the ticket 13/14/15 briefs, `service.rs` (`/result`, `Reply`), `export.rs`
 > (flatten/CSV), `run_record.rs` (`StoredResult::validate`), `jobs.rs` (`finish`), and
