@@ -13,6 +13,7 @@ use arrays::ArrayWorkflow;
 mod endpoints;
 use endpoints::EndpointWorkflow;
 mod timeline;
+use scenario::EvaluationWorkflow;
 use sls_server::{Exchange, Failure, HttpClient, ServiceRecord};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::process::CommandExt;
@@ -21,6 +22,8 @@ use std::process::{ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 use timeline::TimelineWorkflow;
+
+mod scenario;
 
 pub trait Observation {
     fn observe(&self) -> Result<serde_json::Value, Failure>;
@@ -140,6 +143,29 @@ impl Observation for Workflow<'_> {
         }
         if self.scenario.starts_with("timeline-") {
             return TimelineWorkflow::new(&runtime, &project, &first).observe();
+        }
+        if self.scenario.starts_with("evaluation-") {
+            // The peak-RSS memory observation reads procfs and is compiled in
+            // only on Linux; other platforms run the same workflow without it.
+            #[cfg(target_os = "linux")]
+            return EvaluationWorkflow::new(
+                &runtime,
+                &project,
+                &client,
+                record.port,
+                record.pid,
+                self.scenario == "evaluation-export",
+            )
+            .observe();
+            #[cfg(not(target_os = "linux"))]
+            return EvaluationWorkflow::new(
+                &runtime,
+                &project,
+                &client,
+                record.port,
+                self.scenario == "evaluation-export",
+            )
+            .observe();
         }
         if self.scenario.starts_with("element-") {
             return ElementWorkflow::new(&runtime, &project, &client, &first, self.scenario)

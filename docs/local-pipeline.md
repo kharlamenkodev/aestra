@@ -103,7 +103,10 @@ Stage durations include child command/build/network work and are machine/cache d
 cold and warm baselines before setting per-build or overall local performance caps. Hosted jobs
 retain their existing 20-minute outer timeout. Numerical error tolerances, throughput, memory,
 mutation-score, and branch-coverage budgets remain unset until the corresponding models, reference
-data, benchmark environment, and supported instrumentation exist. EO/Angry Tests structural and
+data, benchmark environment, and supported instrumentation exist. Scoped exception: the ticket-17
+evaluation scenario pins one service peak-RSS regression bound (64 MiB, roughly sixfold its measured
+≈10.5 MiB) in its E2E test; it trips if the streamed pipeline starts buffering tick frames or result
+rows in memory, and it is not a general memory budget. EO/Angry Tests structural and
 semantic rules remain review gates; this pipeline does not claim to measure them automatically.
 
 ## Reports and coverage policy

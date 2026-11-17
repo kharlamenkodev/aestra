@@ -504,6 +504,8 @@ mod budget;
 
 mod distance;
 
+mod scenario;
+
 #[test]
 fn displays_the_actual_monitor_cancellation_outcome() {
     assert_eq!(
