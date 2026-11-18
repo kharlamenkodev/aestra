@@ -11,3 +11,11 @@ workspace = true
 [dependencies]
 toml = "1.2"
 serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[[bin]]
+name = "sls-preset-assets"
+path = "src/bin/sls-preset-assets.rs"
+required-features = []

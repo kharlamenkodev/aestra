@@ -20,7 +20,7 @@ job, mirroring the CLI.
 ## Goal & non-goals
 
 **Goal.** Clicking "Start simulation" on the Move Away card submits
-`/presets/move-away/configuration.json` + `/presets/move-away/ticks.jsonl` through the public
+`/move-away/configuration.json` + `/move-away/ticks.jsonl` through the public
 API, records the preset label for the new job id (`sls-ui.presets` local map), closes the modal,
 and the list shows the job running to success with the derived name `Move Away — <time>`.
 
@@ -59,8 +59,8 @@ export type Preset = {
   label: string;
   description: string;
   tags: string[]; // "link.uma-los.timeline", "20 000 ticks", "10 s"
-  configUrl: string; // "/presets/move-away/configuration.json"
-  ticksUrl: string; // "/presets/move-away/ticks.jsonl"
+  configUrl: string; // "/move-away/configuration.json"
+  ticksUrl: string; // "/move-away/ticks.jsonl"
 };
 
 export async function submitPreset(projectId: string, preset: Preset): Promise<string>;

@@ -30,7 +30,7 @@ card promises: `snr_db` at the crossing tick exceeds the start and end ticks, an
 
 - The UI work is additive: extend the `Preset` catalog with
   `{ id: "perpendicular-crossing", label: "Perpendicular Crossing", ... }` using the committed
-  asset URLs (`/presets/perpendicular-crossing/...`), and render the second card with its exact
+  asset URLs (`/perpendicular-crossing/...`), and render the second card with its exact
   tags (`link.uma-los.timeline`, `30 000 ticks`, `30 s`), description, and trajectory line
   (`UE [100,−150,1.5] → [100,+150,1.5] · 10 m/s`). `submitPreset` is unchanged.
 - The spot-check test lives in `crates/sls-server/tests/http/timeline.rs` style — an owned
@@ -62,8 +62,8 @@ export const PERPENDICULAR_CROSSING: Preset = {
     "The UE crosses the beam at a fixed range, ±150 m across boresight. SNR traces a parabola peaking at closest approach.",
   tags: ["link.uma-los.timeline", "30 000 ticks", "30 s"],
   trajectory: "UE [100,−150,1.5] → [100,+150,1.5] · 10 m/s",
-  configUrl: "/presets/perpendicular-crossing/configuration.json",
-  ticksUrl: "/presets/perpendicular-crossing/ticks.jsonl",
+  configUrl: "/perpendicular-crossing/configuration.json",
+  ticksUrl: "/perpendicular-crossing/ticks.jsonl",
 };
 ```
 

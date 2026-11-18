@@ -1,0 +1,45 @@
+{
+  "carrier_hz": 3500000000,
+  "kind": "link.uma-los.timeline",
+  "model": {
+    "id": "uma-los-link-budget",
+    "revision": "uma-los-timeline-v1"
+  },
+  "nodes": {
+    "gnb": {
+      "orientation": {
+        "bearing_deg": 0,
+        "downtilt_deg": 0,
+        "slant_deg": 0
+      },
+      "panel": {
+        "columns": 4,
+        "horizontal_spacing_wavelengths": 0.5,
+        "rows": 4,
+        "vertical_spacing_wavelengths": 0.5
+      },
+      "position_m": [
+        0,
+        0,
+        25
+      ]
+    },
+    "ue": {
+      "panel": {
+        "columns": 1,
+        "horizontal_spacing_wavelengths": 0.5,
+        "rows": 1,
+        "vertical_spacing_wavelengths": 0.5
+      }
+    }
+  },
+  "polarization": "matched-single",
+  "radio": {
+    "channel_bandwidth_hz": 20000000,
+    "source_temperature_k": 290,
+    "subcarrier_spacing_hz": 30000,
+    "total_conducted_power_dbm": 46,
+    "ue_noise_figure_db": 7
+  },
+  "schema_version": 1
+}

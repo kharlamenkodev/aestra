@@ -1,5 +1,7 @@
 //! Translation of a TOML scenario document into the wire submission shapes.
 
+use std::path::Path;
+
 use toml::Value;
 
 /// One translated scenario: the static configuration and, for timelines, one line per tick.
@@ -50,6 +52,38 @@ impl Translation for ScenarioTranslator {
             configuration: serde_json::to_value(configuration)?,
             ticks: lines,
         })
+    }
+}
+
+/// Writes the wire-format preset assets of one translated scenario into a directory.
+pub trait WritesPresetAssets {
+    /// Writes `configuration.json` and, for timelines, `ticks.jsonl` into `output`.
+    fn write_preset_assets(
+        &self,
+        output: &Path,
+        translated: &Translated,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
+}
+
+/// The committed wire-format preset asset files of one translated scenario.
+pub struct PresetAssetsWriter;
+
+impl WritesPresetAssets for PresetAssetsWriter {
+    fn write_preset_assets(
+        &self,
+        output: &Path,
+        translated: &Translated,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        std::fs::write(
+            output.join("configuration.json"),
+            serde_json::to_string_pretty(&translated.configuration)?,
+        )?;
+        if let Some(ticks) = &translated.ticks {
+            let mut lines = ticks.join("\n");
+            lines.push('\n');
+            std::fs::write(output.join("ticks.jsonl"), lines)?;
+        }
+        Ok(())
     }
 }
 

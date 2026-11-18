@@ -8,6 +8,7 @@ extend-exclude = [
   ".sls/",
   "node_modules",
   "crates/sls-ui/dist",
+  "crates/sls-ui/presets",
 ]
 
 [default.extend-words]
