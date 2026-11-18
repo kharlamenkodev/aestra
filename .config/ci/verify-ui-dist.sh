@@ -14,7 +14,9 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 npm --prefix "$web_dir" ci
-npm --prefix "$web_dir" run build -- --outDir "$verify_build/dist" --emptyOutDir
+# `build` chains the asset-embed step, so reproduce the bundle through the raw
+# vite entrypoint to keep the outDir override on the bundler.
+npm --prefix "$web_dir" run vite-build -- --outDir "$verify_build/dist" --emptyOutDir
 
 if ! diff -r "$committed_dist" "$verify_build/dist"; then
   printf '%s\n' 'The committed frontend dist does not match a fresh build. Run mise run ui:build.' >&2
