@@ -6,7 +6,7 @@ asset generator (ticket 25) and the CLI share one implementation. CLI behavior i
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** completed
 
 > Read first: `crates/sls-cli/src/submission.rs` (the whole file — `tick_lines`, `finite`,
 > `stream_ticks`, `execute`), `crates/sls-cli/src/lib.rs` (module declarations),
@@ -141,3 +141,13 @@ generator lives in `sls-scenario`; leave visibility as is).
 - [ ] The new crate passes its tests; the existing CLI submission tests pass unmodified.
 - [ ] `mise run fmt` plus the full `mise run ci` are green locally after the last edit (coverage gates apply to the new crate too — keep it to the functions above).
 - [ ] EO review: objects bind only, behavior on the trait, no statics or utility namespaces.
+
+## Handoff
+
+Implemented by Kimi (kimi-for-coding, low reasoning) in a subthread of the orchestrator, reviewed
+by DeepSeek V4.1 Flash in one read-only round; ACCEPT with zero findings. The merge is `3f6a3e2`;
+the final gate passed 21/21 stages with 1093/1093 instrumented tests and 100% line coverage for
+the new crate. Accepted deviations, both consistent with the ticket's own rules: the original
+`timeline ticks must be finite numbers` message was retained (the ticket forbids rewording and the
+unchanged CLI test pins it), and one minimal public-boundary integration test was added so the
+`sls-scenario` entry in the `test:integration` per-crate loop satisfies the no-tests rule.

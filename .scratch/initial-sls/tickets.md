@@ -28,6 +28,14 @@ blocking edges. The breakdown was approved by the user.
 Ticket32 (the pipeline gate change) is **complete** — see [its handoff](#current-ticket32-handoff).
 The remaining frontier — tickets with no open blockers — is 18, 19, 20, 22.
 
+## Current ticket19 handoff
+
+Ticket19 is **complete, independently accepted, integrated and committed on main at `3f6a3e2`**.
+Implemented by Kimi (kimi-for-coding, low reasoning) in a subthread of the orchestrator, reviewed
+by DeepSeek V4.1 Flash in one read-only round; ACCEPT with zero findings. The final gate passed
+21/21 stages with 1093/1093 instrumented tests. See the
+[ticket19 file](issues/19-extract-scenario-translation.md) for the accepted deviations.
+
 ## Current ticket18 handoff
 
 Ticket18 is **complete, independently accepted, integrated and committed on main at `624221e`**.
@@ -221,7 +229,7 @@ the public core/API/process testing boundaries. Public testing boundaries were c
 | 16     | completed       | [Stream results out incrementally](issues/16-stream-results-out-incrementally.md)                                      | 14                     | Write the time-series result incrementally per tick and read it back incrementally on /result and export, so large outputs stay memory-bounded.                                  |
 | 17     | completed       | [Create, run, and verify the evaluation scenario](issues/17-evaluation-scenario.md)                                    | 15, 16                 | Run the committed 20 000-tick evaluation scenario through sls and pass every acceptance check, including the SNR-versus-distance PNG.                                            |
 | 18     | completed       | [Configure the shared server's port](issues/18-configure-shared-server-port.md)                                        | None                   | Bind a static configurable port (default 8935, config file + env, 0 = ephemeral) with a readable bind-conflict failure; pin test fixtures to ephemeral ports.                    |
-| 19     | ready-for-agent | [Extract the scenario translation](issues/19-extract-scenario-translation.md)                                          | None                   | Move the TOML → wire-shape translation into a reusable sls-scenario crate; CLI behavior byte-identical.                                                                          |
+| 19     | completed       | [Extract the scenario translation](issues/19-extract-scenario-translation.md)                                          | None                   | Move the TOML → wire-shape translation into a reusable sls-scenario crate; CLI behavior byte-identical.                                                                          |
 | 20     | ready-for-agent | [Scaffold the SLS UI frontend](issues/20-scaffold-sls-ui-frontend.md)                                                  | None                   | A Vite + React + TS app with the approved dark shell, Node pinned in mise, dprint/ESLint/Vitest, and a committed reproducible dist.                                              |
 | 21     | ready-for-agent | [Serve the embedded UI at the web root](issues/21-serve-embedded-ui-at-web-root.md)                                    | 20                     | The shared server serves the committed UI at / with correct content types; /v1/* untouched.                                                                                      |
 | 22     | ready-for-agent | [List directories for the project picker](issues/22-list-directories-for-project-picker.md)                            | None                   | GET /v1/fs returns sorted directory entries with canonicalization and traversal/symlink rejection, documented in OpenAPI.                                                        |
