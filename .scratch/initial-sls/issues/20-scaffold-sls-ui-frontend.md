@@ -7,7 +7,7 @@ frontend that later tickets grow; no simulation behavior lands here.
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** completed
 
 > Read first: [the web UI specification](../18-web-ui.md) (Implementation Decisions and story
 > 23), the three design pages in [`../18-web-ui-design/`](../18-web-ui-design/main.html) — the
@@ -135,3 +135,14 @@ rethrows the original error (ticket 31 renders it).
 - [ ] `crates/sls-ui/dist/` is committed and reproducible (`ui:verify-dist` green).
 - [ ] `mise run fmt` formats the new TypeScript through dprint; `mise run lint:spelling` stays clean; `mise run ci` is green locally (ui stages are not in the pipeline yet, so their tasks must pass when run directly).
 - [ ] `mise.lock` regenerated and committed with the pinned Node; `ci:preflight` still passes (`mise ls --missing` is empty after `mise install --locked`).
+
+## Handoff
+
+Implemented by Kimi (kimi-for-coding, low reasoning) in a subthread of the orchestrator, reviewed
+by DeepSeek V4.1 Flash across two read-only rounds; ACCEPT with zero findings after the second
+round. The merge is `c41b810`; the final gate passed 21/21 stages from a node_modules-free state.
+Round 1 found seven findings (no npm ci on clean checkouts, unignored node_modules/tsbuildinfo,
+missing direct vite dependency, a four-assertion test, missing prescribed shell test, stale guard
+docs, unpinned dprint TypeScript plugin) — all fixed and independently verified in round 2. The
+four modified `.scratch` issue files in the commit are formatting-only dprint side effects of the
+TypeScript plugin (markdown fenced-code formatting).
