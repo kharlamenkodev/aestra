@@ -114,7 +114,7 @@ export class ApiError extends Error {
   }
 }
 
-export async function getJson<T>(path: string): Promise<T>;  // fetch, throw ApiError on !ok
+export async function getJson<T>(path: string): Promise<T>; // fetch, throw ApiError on !ok
 export async function postJson<T>(path: string, body: unknown): Promise<T>; // JSON content-type
 ```
 

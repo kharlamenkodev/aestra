@@ -51,7 +51,7 @@ the server's shutdown contract, no auto-shutdown.
 export type ServerInfo = { server_id: string; port: string };
 export async function serverInfo(): Promise<ServerInfo>;
 export async function shutdownServer(): Promise<void>; // 202 only; 409 → ApiError with code "server_busy"
-export async function health(): Promise<void>;         // any non-200 or network failure rejects
+export async function health(): Promise<void>; // any non-200 or network failure rejects
 ```
 
 The connection state machine (exact transitions): `ok --fetch rejects--> down`; `down --Retry

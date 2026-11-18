@@ -61,10 +61,18 @@ instructions so plain `cargo` also uses the selected environment automatically.
 | `mise run docs`             | Build public Rust documentation; warnings are errors       |
 | `mise run ci`               | Complete mandatory local pipeline, including coverage      |
 
-Rust uses rustfmt; TOML uses Taplo; Markdown/JSON/YAML use dprint; shell uses shfmt and ShellCheck.
+Rust uses rustfmt; TOML uses Taplo; Markdown/JSON/YAML/TypeScript use dprint; shell uses shfmt and ShellCheck.
 EditorConfig supplies basic editor
 conventions. Cargo-deny uses RustSec for advisories and an explicit dependency-license allowlist.
 That allowlist is a project dependency policy, not a selection of our own distribution license.
+
+## Frontend tooling
+
+The UI in `crates/sls-ui/web/` is a Vite + React + TypeScript app managed by npm, with Node pinned
+through mise. The `ui:install`, `ui:dev`, `ui:build`, `ui:check`, `test:web`, and `ui:verify-dist`
+tasks wrap the npm scripts; `ui:verify-dist` rebuilds the bundle from a clean install and requires
+`crates/sls-ui/dist/` to match, so the committed dist stays reproducible. Node is required only for
+frontend development and browser tests; the Rust build and the runtime stay Node-free.
 
 ## Git hooks
 

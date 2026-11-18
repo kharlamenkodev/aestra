@@ -16,9 +16,10 @@ idiomatic_version_file_enable_tools = ["rust"]
 "github:cocogitto/cocogitto" = "7.0.0"
 "aqua:koalaman/shellcheck" = "0.11.0"
 "aqua:mvdan/sh" = "3.14.1"
+node = "22"
 
 [tasks.fmt]
-description = "Format Rust, TOML, Markdown, JSON, YAML, and shell"
+description = "Format Rust, TOML, Markdown, JSON, YAML, TypeScript, and shell"
 run = [
   "cargo fmt --all",
   "taplo fmt",
@@ -43,17 +44,29 @@ run = "cargo check --workspace --all-targets --all-features --locked"
 description = "Lint every crate and target; warnings are errors"
 run = "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings"
 
+[tasks."ui:install"]
+description = "Install the frontend dependencies from the committed lockfile"
+run = "npm --prefix crates/sls-ui/web ci"
+
+[tasks."ui:dev"]
+description = "Serve the frontend dev server"
+run = "npm --prefix crates/sls-ui/web run dev"
+
+[tasks."ui:build"]
+description = "Build the frontend production bundle into crates/sls-ui/dist"
+run = "npm --prefix crates/sls-ui/web run build"
+
 [tasks."ui:check"]
-description = "Type-check and lint the frontend once the scaffold exists; absent scaffold is reported, not failed"
-run = "if [ -f crates/sls-ui/web/package.json ]; then npm --prefix crates/sls-ui/web ci && npm --prefix crates/sls-ui/web run typecheck && npm --prefix crates/sls-ui/web run lint; else echo '[ui:check] frontend scaffold absent; nothing to check'; fi"
+description = "Install, type-check, and lint the frontend"
+run = "npm --prefix crates/sls-ui/web ci && npm --prefix crates/sls-ui/web run typecheck && npm --prefix crates/sls-ui/web run lint"
 
 [tasks."test:web"]
-description = "Run frontend component tests once the scaffold exists; absent scaffold is reported, not failed"
-run = "if [ -f crates/sls-ui/web/package.json ]; then npm --prefix crates/sls-ui/web run test; else echo '[test:web] frontend scaffold absent; nothing to test'; fi"
+description = "Run frontend component tests"
+run = "npm --prefix crates/sls-ui/web run test"
 
 [tasks."ui:verify-dist"]
-description = "Verify the committed frontend dist reproduces once the scaffold exists; absent scaffold is reported, not failed"
-run = "if [ -f crates/sls-ui/web/package.json ]; then .config/ci/verify-ui-dist.sh; else echo '[ui:verify-dist] frontend scaffold absent; nothing to verify'; fi"
+description = "Verify the committed frontend dist reproduces from source"
+run = ".config/ci/verify-ui-dist.sh"
 
 [tasks."test:unit"]
 description = "Run library and binary unit tests, one nextest run per crate that has them"

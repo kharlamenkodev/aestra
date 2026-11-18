@@ -1,5 +1,14 @@
 [files]
-extend-exclude = [".git/", "Cargo.lock", "mise.lock", "target/", ".sls/"]
+# Generated frontend dependency trees and build output.
+extend-exclude = [
+  ".git/",
+  "Cargo.lock",
+  "mise.lock",
+  "target/",
+  ".sls/",
+  "node_modules",
+  "crates/sls-ui/dist",
+]
 
 [default.extend-words]
 # Radio terminology and project tools.

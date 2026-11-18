@@ -58,9 +58,9 @@ export type Preset = {
   id: "move-away";
   label: string;
   description: string;
-  tags: string[];            // "link.uma-los.timeline", "20 000 ticks", "10 s"
-  configUrl: string;         // "/presets/move-away/configuration.json"
-  ticksUrl: string;          // "/presets/move-away/ticks.jsonl"
+  tags: string[]; // "link.uma-los.timeline", "20 000 ticks", "10 s"
+  configUrl: string; // "/presets/move-away/configuration.json"
+  ticksUrl: string; // "/presets/move-away/ticks.jsonl"
 };
 
 export async function submitPreset(projectId: string, preset: Preset): Promise<string>;

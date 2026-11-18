@@ -56,11 +56,15 @@ state endpoint (recents stay in `localStorage`).
 Key contracts (bodies follow the design page; visual details must match it):
 
 ```ts
-export type Listing = { path: string; parent: string | null; entries: { name: string; is_dir: boolean }[] };
+export type Listing = {
+  path: string;
+  parent: string | null;
+  entries: { name: string; is_dir: boolean }[];
+};
 export type Project = { id: string; root: string; name: string };
 
-export function listDirectory(path: string): Promise<Listing>;   // GET /v1/fs?path=...
-export function openProject(root: string): Promise<Project>;     // POST /v1/projects {root}
+export function listDirectory(path: string): Promise<Listing>; // GET /v1/fs?path=...
+export function openProject(root: string): Promise<Project>; // POST /v1/projects {root}
 ```
 
 `DirectoryBrowser` behavior: the `path` shown is the listing's canonical `path`; clicking a
