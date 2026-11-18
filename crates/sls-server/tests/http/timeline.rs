@@ -178,11 +178,13 @@ impl StreamedService {
             evaluated,
             NumericalEvaluation::new(env!("CARGO_PKG_VERSION")),
         ));
+        let home = tempfile::tempdir()?;
+        let home_path = home.path().to_owned();
         let thread = std::thread::spawn(move || {
-            HttpService::with_evaluation(&path, evaluation, &sls_ui::StaticAssets)
+            HttpService::with_evaluation(&path, evaluation, &sls_ui::StaticAssets, &home_path)
                 .serve(&mut Readiness::new(ready))
         });
-        let server = OwnedServer::new(runtime, thread, readiness);
+        let server = OwnedServer::new(runtime, home, thread, readiness);
         let port = server.record()?.port;
         Ok(Rc::new(Self {
             client: HttpClient::new(port),
@@ -999,11 +1001,13 @@ impl GatedTimeline {
             sender,
             NumericalEvaluation::new(env!("CARGO_PKG_VERSION")),
         ));
+        let home = tempfile::tempdir()?;
+        let home_path = home.path().to_owned();
         let thread = std::thread::spawn(move || {
-            HttpService::with_evaluation(&path, evaluation, &sls_ui::StaticAssets)
+            HttpService::with_evaluation(&path, evaluation, &sls_ui::StaticAssets, &home_path)
                 .serve(&mut Readiness::new(ready))
         });
-        let server = OwnedServer::new(runtime, thread, readiness);
+        let server = OwnedServer::new(runtime, home, thread, readiness);
         let client = HttpClient::new(server.record()?.port);
         let (_, opened) = client.exchange(
             "POST",
@@ -1413,11 +1417,13 @@ fn interrupted_store_evidence() -> Result<Value, Failure> {
         sender,
         NumericalEvaluation::new(env!("CARGO_PKG_VERSION")),
     ));
+    let home = tempfile::tempdir()?;
+    let home_path = home.path().to_owned();
     let thread = std::thread::spawn(move || {
-        HttpService::with_evaluation(&path, evaluation, &sls_ui::StaticAssets)
+        HttpService::with_evaluation(&path, evaluation, &sls_ui::StaticAssets, &home_path)
             .serve(&mut Readiness::new(ready))
     });
-    let server = OwnedServer::new(runtime, thread, readiness);
+    let server = OwnedServer::new(runtime, home, thread, readiness);
     let client = HttpClient::new(server.record()?.port);
     let (_, opened) = client.exchange(
         "POST",
@@ -1462,11 +1468,14 @@ fn interrupted_store_evidence() -> Result<Value, Failure> {
     drop(server);
     let runtime_b = RuntimeSpace::new("sls recovery runtime ").directory()?;
     let path_b = runtime_b.path().to_owned();
+    let home_b = tempfile::tempdir()?;
+    let home_b_path = home_b.path().to_owned();
     let (ready_b, readiness_b) = std::sync::mpsc::channel();
     let thread_b = std::thread::spawn(move || {
-        HttpService::new(&path_b, &sls_ui::StaticAssets).serve(&mut Readiness::new(ready_b))
+        HttpService::new(&path_b, &sls_ui::StaticAssets, &home_b_path)
+            .serve(&mut Readiness::new(ready_b))
     });
-    let server_b = OwnedServer::new(runtime_b, thread_b, readiness_b);
+    let server_b = OwnedServer::new(runtime_b, home_b, thread_b, readiness_b);
     let client_b = HttpClient::new(server_b.record()?.port);
     let (reopened, _) = client_b.exchange(
         "POST",

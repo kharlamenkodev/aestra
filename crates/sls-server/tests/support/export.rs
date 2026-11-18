@@ -517,11 +517,13 @@ impl TestService {
             completion_sender,
             NumericalEvaluation::new(env!("CARGO_PKG_VERSION")),
         ));
+        let home = tempfile::tempdir()?;
+        let home_path = home.path().to_owned();
         let thread = std::thread::spawn(move || {
-            HttpService::with_evaluation(&path, evaluation, &sls_ui::StaticAssets)
+            HttpService::with_evaluation(&path, evaluation, &sls_ui::StaticAssets, &home_path)
                 .serve(&mut Readiness::new(sender))
         });
-        let server = OwnedServer::new(runtime, thread, receiver);
+        let server = OwnedServer::new(runtime, home, thread, receiver);
         // The deep integration-suite budget: exporting a large streamed timeline
         // evaluates and transfers for longer than one second.
         let agent = ureq::Agent::config_builder()
@@ -551,11 +553,13 @@ impl TestService {
             release_receiver,
             NumericalEvaluation::new(env!("CARGO_PKG_VERSION")),
         ));
+        let home = tempfile::tempdir()?;
+        let home_path = home.path().to_owned();
         let thread = std::thread::spawn(move || {
-            HttpService::with_evaluation(&path, evaluation, &sls_ui::StaticAssets)
+            HttpService::with_evaluation(&path, evaluation, &sls_ui::StaticAssets, &home_path)
                 .serve(&mut Readiness::new(sender))
         });
-        let server = OwnedServer::new(runtime, thread, receiver);
+        let server = OwnedServer::new(runtime, home, thread, receiver);
         // The deep integration-suite budget: exporting a large streamed timeline
         // evaluates and transfers for longer than one second.
         let agent = ureq::Agent::config_builder()

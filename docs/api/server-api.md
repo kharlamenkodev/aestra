@@ -18,6 +18,7 @@ per tick to job-owned storage, the persisted record holds only a `{"rows": N}` s
 | GET    | `/v1/health`                     | 200 `{status: "ready", server_id: UUID}`                                           |
 | GET    | `/v1/server`                     | Boot UUID, build version, API major 1, ready state, capability flags               |
 | GET    | `/v1/openapi.json`               | This build's OpenAPI 3.1 document as JSON                                          |
+| GET    | `/v1/fs`                         | Read-only directory listing for the project picker; defaults to the user's home    |
 | POST   | `/v1/projects`                   | `{root: "/absolute/existing/directory"}`; 201 on first registration, 200 on reopen |
 | GET    | `/v1/projects/{project_id}`      | Project UUID, canonical root, UTC RFC 3339 created_at                              |
 | GET    | `/v1/projects/{project_id}/jobs` | 200 admission-ordered job page with optional continuation cursor                   |
@@ -38,6 +39,24 @@ restart. Moving/copying an initialized store to a different canonical root fails
 `Content-Length`. Any other `GET` outside `/v1` is looked up the same way; a path with no
 matching asset — which includes any `..` segment, since the lookup is exact-match — returns the
 standard 404 `route_not_found` problem. `/v1/*` routes are unaffected.
+
+### Directory listing
+
+`GET /v1/fs?path=<absolute dir>` lists one directory so the UI can browse this
+machine's folders for the project picker. The response is
+`{path, parent, entries}`: `path` is the directory's canonical absolute path,
+`parent` its canonical parent (`null` at the filesystem root), and `entries`
+is `{name, is_dir}` pairs sorted directories first, then by name. A missing or
+empty `path` query value selects the user's home directory; the `path` value is
+percent-decoded. The listing is read-only and non-recursive; no file contents
+are served.
+
+A requested path is refused with 422 `invalid_path` when it is relative,
+contains a `..` segment, traverses a symlink (its canonical form differs from
+the requested lexical form), or is not a directory. Inside a listed directory,
+entry types are read without following links, so a symlinked subdirectory
+reports `is_dir: false` and stays non-selectable.
+
 Unknown/unopened project IDs return 404 `project_not_found`.
 
 `job_submission`, `cancellation`, `durable_jobs` and `exports` are true.

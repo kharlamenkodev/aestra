@@ -91,6 +91,7 @@ impl Observation for RejectedOperation<'_> {
         let result = Application::new(
             action,
             runtime.path().to_owned(),
+            Some(runtime.path().to_owned()),
             PathBuf::from("unused"),
             runtime.path().to_owned(),
         )

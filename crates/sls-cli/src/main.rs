@@ -8,14 +8,16 @@ fn main() {
         .action()
         .unwrap_or_else(|error| error.exit());
     let result = (|| {
+        let home: Option<std::path::PathBuf> = std::env::var_os("HOME").map(Into::into);
         let runtime = UserRuntime::new(
             std::env::var_os("SLS_RUNTIME_DIR").map(Into::into),
-            std::env::var_os("HOME").map(Into::into),
+            home.clone(),
         )
         .directory()?;
         Application::new(
             action,
             runtime,
+            home,
             std::env::current_exe()?,
             std::env::current_dir()?,
         )

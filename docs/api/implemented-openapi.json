@@ -149,6 +149,65 @@
         }
       }
     },
+    "/v1/fs": {
+      "get": {
+        "operationId": "listDirectory",
+        "summary": "List one directory for the project picker",
+        "tags": [
+          "Server"
+        ],
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "required": false,
+            "description": "Absolute directory to list. Missing or empty selects the user's home directory.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The directory's canonical path, its parent, and its sorted entries (directories first, then names).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Listing"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_path: the path is relative, contains .., traverses a symlink, or is not a directory.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "description": "Read-only, non-recursive listing for browsing this machine's folders. The canonical path must equal the requested lexical path, so a symlink anywhere in the chain is refused; a symlinked entry inside a listed directory reports is_dir false and stays non-selectable."
+      }
+    },
     "/v1/projects": {
       "post": {
         "operationId": "openProject",
@@ -1544,6 +1603,50 @@
             }
           }
         ]
+      },
+      "Entry": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "is_dir": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "is_dir"
+        ],
+        "additionalProperties": true
+      },
+      "Listing": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Canonical absolute path of the listed directory."
+          },
+          "parent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Canonical absolute path of the parent directory; null at the filesystem root."
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Entry"
+            }
+          }
+        },
+        "required": [
+          "path",
+          "parent",
+          "entries"
+        ],
+        "additionalProperties": true
       },
       "Health": {
         "type": "object",

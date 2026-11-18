@@ -29,6 +29,7 @@ impl Write for Readiness {
 
 pub(crate) struct OwnedServer {
     directory: tempfile::TempDir,
+    _home: tempfile::TempDir,
     thread: Option<JoinHandle<Result<(), Failure>>>,
     readiness: Receiver<Vec<u8>>,
 }
@@ -36,11 +37,13 @@ pub(crate) struct OwnedServer {
 impl OwnedServer {
     pub(crate) fn new(
         directory: tempfile::TempDir,
+        home: tempfile::TempDir,
         thread: JoinHandle<Result<(), Failure>>,
         readiness: Receiver<Vec<u8>>,
     ) -> Self {
         Self {
             directory,
+            _home: home,
             thread: Some(thread),
             readiness,
         }

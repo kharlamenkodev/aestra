@@ -909,6 +909,9 @@ mod timeline;
 #[path = "http/export.rs"]
 mod export;
 
+#[path = "http/fs.rs"]
+mod fs;
+
 #[path = "http/web.rs"]
 mod web;
 

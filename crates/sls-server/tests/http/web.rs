@@ -21,12 +21,14 @@ impl WebAsset<'_> {
     fn observe(&self) -> Result<Value, sls_server::Failure> {
         let runtime = RuntimeSpace::new("sls web root runtime ").directory()?;
         let service_path = runtime.path().to_owned();
+        let home = tempfile::tempdir()?;
+        let home_path = home.path().to_owned();
         let (sender, receiver) = mpsc::channel();
         let thread = std::thread::spawn(move || {
-            HttpService::new(&service_path, &sls_ui::StaticAssets)
+            HttpService::new(&service_path, &sls_ui::StaticAssets, &home_path)
                 .serve(&mut Readiness::new(sender))
         });
-        let server = OwnedServer::new(runtime, thread, receiver);
+        let server = OwnedServer::new(runtime, home, thread, receiver);
         let record = server.record()?;
         let agent = ureq::Agent::config_builder()
             .proxy(None)

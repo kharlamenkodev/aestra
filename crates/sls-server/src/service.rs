@@ -5,6 +5,7 @@ use crate::export::{
     ConfigurationHash, Csv, CsvEncoding, Exporting, Fingerprinting, Manifest, Rendering, Selecting,
     StreamedRowBytes, StreamingRows, TimelineTable,
 };
+use crate::fs::{DirectoryListing, LocalLister};
 use crate::jobs::{
     AdmissionError, JobLifecycle, JobReadError, JobRecords, JobState, Jobs, TickAdmission,
     TickCompletionError,
@@ -33,17 +34,19 @@ pub trait Service {
 pub struct HttpService<'a> {
     directory: &'a Path,
     web: &'a dyn AssetSource,
+    home: &'a Path,
     evaluation: Arc<dyn crate::JobEvaluation>,
     env: Option<std::ffi::OsString>,
 }
 
 impl<'a> HttpService<'a> {
     /// Bind runtime storage without creating it or opening sockets.
-    pub fn new(directory: &'a Path, web: &'a dyn AssetSource) -> Self {
+    pub fn new(directory: &'a Path, web: &'a dyn AssetSource, home: &'a Path) -> Self {
         Self::binding(
             directory,
             None,
             web,
+            home,
             Arc::new(crate::NumericalEvaluation::new(env!("CARGO_PKG_VERSION"))),
         )
     }
@@ -52,8 +55,9 @@ impl<'a> HttpService<'a> {
         directory: &'a Path,
         evaluation: Arc<dyn crate::JobEvaluation>,
         web: &'a dyn AssetSource,
+        home: &'a Path,
     ) -> Self {
-        Self::binding(directory, None, web, evaluation)
+        Self::binding(directory, None, web, home, evaluation)
     }
     /// Bind an environment-supplied port override without reading the environment;
     /// the value is consulted only when `serve` resolves the port.
@@ -61,11 +65,13 @@ impl<'a> HttpService<'a> {
         directory: &'a Path,
         env: Option<std::ffi::OsString>,
         web: &'a dyn AssetSource,
+        home: &'a Path,
     ) -> Self {
         Self::binding(
             directory,
             env,
             web,
+            home,
             Arc::new(crate::NumericalEvaluation::new(env!("CARGO_PKG_VERSION"))),
         )
     }
@@ -74,11 +80,13 @@ impl<'a> HttpService<'a> {
         directory: &'a Path,
         env: Option<std::ffi::OsString>,
         web: &'a dyn AssetSource,
+        home: &'a Path,
         evaluation: Arc<dyn crate::JobEvaluation>,
     ) -> Self {
         Self {
             directory,
             web,
+            home,
             evaluation,
             env,
         }
@@ -132,7 +140,15 @@ impl Service for HttpService<'_> {
         readiness.write_all(&serialized)?;
         readiness.write_all(b"\n")?;
         readiness.flush()?;
-        let mut routes = Routes::new(&record, &projects, &worker, &mut leases, &schema, self.web);
+        let mut routes = Routes::new(
+            &record,
+            &projects,
+            &worker,
+            &mut leases,
+            &schema,
+            self.web,
+            self.home,
+        );
         loop {
             worker.healthy()?;
             let Some(mut request) = listener.recv_timeout(std::time::Duration::from_millis(10))?
@@ -194,6 +210,7 @@ struct Routes<'a> {
     leases: &'a mut Vec<std::fs::File>,
     schema: &'a ObservationSchemas,
     web: &'a dyn AssetSource,
+    home: &'a Path,
 }
 
 impl<'a> Routes<'a> {
@@ -204,6 +221,7 @@ impl<'a> Routes<'a> {
         leases: &'a mut Vec<std::fs::File>,
         schema: &'a ObservationSchemas,
         web: &'a dyn AssetSource,
+        home: &'a Path,
     ) -> Self {
         Self {
             record,
@@ -212,6 +230,7 @@ impl<'a> Routes<'a> {
             leases,
             schema,
             web,
+            home,
         }
     }
 }
@@ -326,6 +345,56 @@ impl<'a> ExportQuery<'a> {
             };
         }
         Ok(format)
+    }
+}
+
+struct ListingQuery<'a> {
+    query: &'a str,
+}
+impl<'a> ListingQuery<'a> {
+    fn new(query: &'a str) -> Self {
+        Self { query }
+    }
+    /// The percent-decoded `path` value; absent or empty selects the home directory.
+    fn path(&self) -> String {
+        for item in self.query.split('&').filter(|item| !item.is_empty()) {
+            let Some((key, value)) = item.split_once('=') else {
+                continue;
+            };
+            if key == "path" {
+                return percent_decode(value);
+            }
+        }
+        String::new()
+    }
+}
+
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%'
+            && index + 2 < bytes.len()
+            && let (Some(high), Some(low)) =
+                (hex_digit(bytes[index + 1]), hex_digit(bytes[index + 2]))
+        {
+            decoded.push(high * 16 + low);
+            index += 3;
+            continue;
+        }
+        decoded.push(bytes[index]);
+        index += 1;
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
+}
+
+fn hex_digit(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
     }
 }
 
@@ -637,6 +706,18 @@ impl Routing for Routes<'_> {
                 Ok(contract) => Reply::new(200, contract, false),
                 Err(error) => Problem::new(500, "internal_error", &error.to_string()).reply(),
             },
+            ("GET", "/v1/fs") => {
+                let requested = ListingQuery::new(query).path();
+                match LocalLister::new(self.home).listing(&requested) {
+                    Ok(listing) => match serde_json::to_value(&listing) {
+                        Ok(body) => Reply::new(200, body, false),
+                        Err(error) => {
+                            Problem::new(500, "internal_error", &format!("{error}")).reply()
+                        }
+                    },
+                    Err(error) => Problem::new(422, "invalid_path", &format!("{error}")).reply(),
+                }
+            }
             ("POST", "/v1/server/shutdown") => {
                 if body != Some(json!({})) {
                     return Problem::new(400, "invalid_action", "Expected an empty object").reply();

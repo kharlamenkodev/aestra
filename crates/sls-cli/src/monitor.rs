@@ -19,16 +19,24 @@ pub trait Execution {
 pub struct Application {
     action: Action,
     runtime: PathBuf,
+    home: Option<PathBuf>,
     executable: PathBuf,
     project: PathBuf,
 }
 
 impl Application {
     /// Bind parsed arguments and selected paths without starting resources.
-    pub fn new(action: Action, runtime: PathBuf, executable: PathBuf, project: PathBuf) -> Self {
+    pub fn new(
+        action: Action,
+        runtime: PathBuf,
+        home: Option<PathBuf>,
+        executable: PathBuf,
+        project: PathBuf,
+    ) -> Self {
         Self {
             action,
             runtime,
+            home,
             executable,
             project,
         }
@@ -74,6 +82,9 @@ impl Execution for Application {
                 &self.runtime,
                 std::env::var_os("SLS_PORT"),
                 &sls_ui::StaticAssets,
+                self.home
+                    .as_deref()
+                    .ok_or("HOME must be set to serve the file listing")?,
             )
             .serve(&mut std::io::stdout()),
             Action::Shutdown => {

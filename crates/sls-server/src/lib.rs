@@ -5,6 +5,7 @@ mod discovery;
 mod evaluation;
 mod executor;
 mod export;
+mod fs;
 mod jobs;
 mod port;
 mod project;
