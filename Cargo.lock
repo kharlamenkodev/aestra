@@ -683,6 +683,7 @@ dependencies = [
  "serde_json",
  "sls-scenario",
  "sls-server",
+ "sls-ui",
  "tempfile",
  "tiny_http",
  "toml",
@@ -714,6 +715,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "sls-core",
+ "sls-ui",
  "tempfile",
  "time",
  "tiny_http",
@@ -721,6 +723,10 @@ dependencies = [
  "ureq",
  "uuid",
 ]
+
+[[package]]
+name = "sls-ui"
+version = "0.1.0"
 
 [[package]]
 name = "smallvec"

@@ -30,7 +30,8 @@ impl Observation for MonitorCancellation {
             NumericalEvaluation::new(env!("CARGO_PKG_VERSION")),
         ));
         let thread = std::thread::spawn(move || {
-            HttpService::with_evaluation(&path, evaluation).serve(&mut Readiness::new(ready))
+            HttpService::with_evaluation(&path, evaluation, &sls_ui::StaticAssets)
+                .serve(&mut Readiness::new(ready))
         });
         let _service = OwnedService::new(runtime, thread);
         let record: ServiceRecord =

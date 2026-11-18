@@ -909,6 +909,9 @@ mod timeline;
 #[path = "http/export.rs"]
 mod export;
 
+#[path = "http/web.rs"]
+mod web;
+
 #[test]
 fn advertises_all_supported_workloads_including_the_timeline_scenario() {
     assert_eq!(

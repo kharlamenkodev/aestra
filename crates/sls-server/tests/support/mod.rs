@@ -42,7 +42,8 @@ impl Observation for ApiCase<'_> {
         let service_path = runtime_path.clone();
         let (sender, receiver) = mpsc::channel();
         let thread = std::thread::spawn(move || {
-            HttpService::new(&service_path).serve(&mut Readiness::new(sender))
+            HttpService::new(&service_path, &sls_ui::StaticAssets)
+                .serve(&mut Readiness::new(sender))
         });
         let server = OwnedServer::new(runtime, thread, receiver);
         let record = server.record()?;

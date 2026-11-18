@@ -28,6 +28,16 @@ distinct roots have separate project-local `.sls/project.json` UUIDs. Metadata c
 `record_version: 1`, root and original creation time. Same-root identity survives client/service
 restart. Moving/copying an initialized store to a different canonical root fails with 422
 `invalid_project_root`; no migration/import policy is implied. Opening does not read/edit TOML.
+
+### Embedded web root
+
+`GET /` serves the committed SLS UI build embedded at compile time: the app shell as
+`text/html; charset=utf-8`, and each hashed build asset by exact path lookup, for example
+`/assets/index-*.js` as `application/javascript` and `/assets/index-*.css` as
+`text/css; charset=utf-8`. Every web response carries `Cache-Control: no-store` and an exact
+`Content-Length`. Any other `GET` outside `/v1` is looked up the same way; a path with no
+matching asset — which includes any `..` segment, since the lookup is exact-match — returns the
+standard 404 `route_not_found` problem. `/v1/*` routes are unaffected.
 Unknown/unopened project IDs return 404 `project_not_found`.
 
 `job_submission`, `cancellation`, `durable_jobs` and `exports` are true.

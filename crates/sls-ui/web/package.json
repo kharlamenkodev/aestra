@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "npm run vite-build && npm run embed",
+    "vite-build": "vite build",
+    "embed": "node ../scripts/embed.mjs",
     "typecheck": "tsc -b",
     "lint": "eslint src",
     "test": "vitest run"

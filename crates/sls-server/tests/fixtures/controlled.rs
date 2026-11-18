@@ -211,7 +211,8 @@ impl ControlledBoot {
             NumericalEvaluation::new(env!("CARGO_PKG_VERSION")),
         ));
         let thread = std::thread::spawn(move || {
-            HttpService::with_evaluation(&path, evaluator).serve(&mut Readiness::new(ready))
+            HttpService::with_evaluation(&path, evaluator, &sls_ui::StaticAssets)
+                .serve(&mut Readiness::new(ready))
         });
         let lease = ServiceLease::new(runtime, thread, visits);
         let record: ServiceRecord =

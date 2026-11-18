@@ -518,7 +518,8 @@ impl TestService {
             NumericalEvaluation::new(env!("CARGO_PKG_VERSION")),
         ));
         let thread = std::thread::spawn(move || {
-            HttpService::with_evaluation(&path, evaluation).serve(&mut Readiness::new(sender))
+            HttpService::with_evaluation(&path, evaluation, &sls_ui::StaticAssets)
+                .serve(&mut Readiness::new(sender))
         });
         let server = OwnedServer::new(runtime, thread, receiver);
         // The deep integration-suite budget: exporting a large streamed timeline
@@ -551,7 +552,8 @@ impl TestService {
             NumericalEvaluation::new(env!("CARGO_PKG_VERSION")),
         ));
         let thread = std::thread::spawn(move || {
-            HttpService::with_evaluation(&path, evaluation).serve(&mut Readiness::new(sender))
+            HttpService::with_evaluation(&path, evaluation, &sls_ui::StaticAssets)
+                .serve(&mut Readiness::new(sender))
         });
         let server = OwnedServer::new(runtime, thread, receiver);
         // The deep integration-suite budget: exporting a large streamed timeline

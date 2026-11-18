@@ -110,7 +110,8 @@ impl HostLifetime for ChildHost {
                 )),
                 None => Arc::new(NumericalEvaluation::new(env!("CARGO_PKG_VERSION"))),
             };
-            HttpService::with_evaluation(runtime, evaluation).serve(&mut std::io::stdout())?;
+            HttpService::with_evaluation(runtime, evaluation, &sls_ui::StaticAssets)
+                .serve(&mut std::io::stdout())?;
             return Ok(202);
         }
         let directory = tempfile::tempdir()?;

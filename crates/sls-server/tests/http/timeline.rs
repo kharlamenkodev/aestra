@@ -179,7 +179,8 @@ impl StreamedService {
             NumericalEvaluation::new(env!("CARGO_PKG_VERSION")),
         ));
         let thread = std::thread::spawn(move || {
-            HttpService::with_evaluation(&path, evaluation).serve(&mut Readiness::new(ready))
+            HttpService::with_evaluation(&path, evaluation, &sls_ui::StaticAssets)
+                .serve(&mut Readiness::new(ready))
         });
         let server = OwnedServer::new(runtime, thread, readiness);
         let port = server.record()?.port;
@@ -999,7 +1000,8 @@ impl GatedTimeline {
             NumericalEvaluation::new(env!("CARGO_PKG_VERSION")),
         ));
         let thread = std::thread::spawn(move || {
-            HttpService::with_evaluation(&path, evaluation).serve(&mut Readiness::new(ready))
+            HttpService::with_evaluation(&path, evaluation, &sls_ui::StaticAssets)
+                .serve(&mut Readiness::new(ready))
         });
         let server = OwnedServer::new(runtime, thread, readiness);
         let client = HttpClient::new(server.record()?.port);
@@ -1412,7 +1414,8 @@ fn interrupted_store_evidence() -> Result<Value, Failure> {
         NumericalEvaluation::new(env!("CARGO_PKG_VERSION")),
     ));
     let thread = std::thread::spawn(move || {
-        HttpService::with_evaluation(&path, evaluation).serve(&mut Readiness::new(ready))
+        HttpService::with_evaluation(&path, evaluation, &sls_ui::StaticAssets)
+            .serve(&mut Readiness::new(ready))
     });
     let server = OwnedServer::new(runtime, thread, readiness);
     let client = HttpClient::new(server.record()?.port);
@@ -1460,8 +1463,9 @@ fn interrupted_store_evidence() -> Result<Value, Failure> {
     let runtime_b = RuntimeSpace::new("sls recovery runtime ").directory()?;
     let path_b = runtime_b.path().to_owned();
     let (ready_b, readiness_b) = std::sync::mpsc::channel();
-    let thread_b =
-        std::thread::spawn(move || HttpService::new(&path_b).serve(&mut Readiness::new(ready_b)));
+    let thread_b = std::thread::spawn(move || {
+        HttpService::new(&path_b, &sls_ui::StaticAssets).serve(&mut Readiness::new(ready_b))
+    });
     let server_b = OwnedServer::new(runtime_b, thread_b, readiness_b);
     let client_b = HttpClient::new(server_b.record()?.port);
     let (reopened, _) = client_b.exchange(

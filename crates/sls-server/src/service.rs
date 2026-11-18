@@ -16,6 +16,7 @@ use crate::workload::FrameContract;
 use crate::{Failure, ServiceRecord};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sls_ui::AssetSource;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -31,29 +32,40 @@ pub trait Service {
 /// A service bound to a private runtime directory.
 pub struct HttpService<'a> {
     directory: &'a Path,
+    web: &'a dyn AssetSource,
     evaluation: Arc<dyn crate::JobEvaluation>,
     env: Option<std::ffi::OsString>,
 }
 
 impl<'a> HttpService<'a> {
     /// Bind runtime storage without creating it or opening sockets.
-    pub fn new(directory: &'a Path) -> Self {
+    pub fn new(directory: &'a Path, web: &'a dyn AssetSource) -> Self {
         Self::binding(
             directory,
             None,
+            web,
             Arc::new(crate::NumericalEvaluation::new(env!("CARGO_PKG_VERSION"))),
         )
     }
     /// Bind an owned evaluation collaborator; it uses the same worker and public API.
-    pub fn with_evaluation(directory: &'a Path, evaluation: Arc<dyn crate::JobEvaluation>) -> Self {
-        Self::binding(directory, None, evaluation)
+    pub fn with_evaluation(
+        directory: &'a Path,
+        evaluation: Arc<dyn crate::JobEvaluation>,
+        web: &'a dyn AssetSource,
+    ) -> Self {
+        Self::binding(directory, None, web, evaluation)
     }
     /// Bind an environment-supplied port override without reading the environment;
     /// the value is consulted only when `serve` resolves the port.
-    pub fn with_port(directory: &'a Path, env: Option<std::ffi::OsString>) -> Self {
+    pub fn with_port(
+        directory: &'a Path,
+        env: Option<std::ffi::OsString>,
+        web: &'a dyn AssetSource,
+    ) -> Self {
         Self::binding(
             directory,
             env,
+            web,
             Arc::new(crate::NumericalEvaluation::new(env!("CARGO_PKG_VERSION"))),
         )
     }
@@ -61,10 +73,12 @@ impl<'a> HttpService<'a> {
     fn binding(
         directory: &'a Path,
         env: Option<std::ffi::OsString>,
+        web: &'a dyn AssetSource,
         evaluation: Arc<dyn crate::JobEvaluation>,
     ) -> Self {
         Self {
             directory,
+            web,
             evaluation,
             env,
         }
@@ -118,7 +132,7 @@ impl Service for HttpService<'_> {
         readiness.write_all(&serialized)?;
         readiness.write_all(b"\n")?;
         readiness.flush()?;
-        let mut routes = Routes::new(&record, &projects, &worker, &mut leases, &schema);
+        let mut routes = Routes::new(&record, &projects, &worker, &mut leases, &schema, self.web);
         loop {
             worker.healthy()?;
             let Some(mut request) = listener.recv_timeout(std::time::Duration::from_millis(10))?
@@ -179,6 +193,7 @@ struct Routes<'a> {
     worker: &'a WorkerSession,
     leases: &'a mut Vec<std::fs::File>,
     schema: &'a ObservationSchemas,
+    web: &'a dyn AssetSource,
 }
 
 impl<'a> Routes<'a> {
@@ -188,6 +203,7 @@ impl<'a> Routes<'a> {
         worker: &'a WorkerSession,
         leases: &'a mut Vec<std::fs::File>,
         schema: &'a ObservationSchemas,
+        web: &'a dyn AssetSource,
     ) -> Self {
         Self {
             record,
@@ -195,6 +211,7 @@ impl<'a> Routes<'a> {
             worker,
             leases,
             schema,
+            web,
         }
     }
 }
@@ -313,6 +330,19 @@ impl<'a> ExportQuery<'a> {
 }
 
 impl Routes<'_> {
+    /// Serve the embedded entry page at the web root, or one asset by exact path.
+    fn web(&self, path: &str) -> Reply {
+        let asset = if path == "/" || path.is_empty() {
+            self.web.entry()
+        } else {
+            match self.web.asset(path) {
+                Some(asset) => asset,
+                None => return Problem::new(404, "route_not_found", "Unknown asset").reply(),
+            }
+        };
+        Reply::attachment(asset.bytes.to_vec(), asset.content_type, Vec::new())
+    }
+
     fn stream_ticks(
         &self,
         project: &str,
@@ -929,6 +959,9 @@ impl Routing for Routes<'_> {
                             };
                         }
                     }
+                }
+                if method == "GET" && path != "/v1" && !path.starts_with("/v1/") {
+                    return self.web(path);
                 }
                 Problem::new(404, "route_not_found", "Unknown API route").reply()
             }

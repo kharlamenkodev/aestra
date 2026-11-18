@@ -70,8 +70,12 @@ impl Execution for Application {
                 )
                 .execute()
             }
-            Action::Serve => HttpService::with_port(&self.runtime, std::env::var_os("SLS_PORT"))
-                .serve(&mut std::io::stdout()),
+            Action::Serve => HttpService::with_port(
+                &self.runtime,
+                std::env::var_os("SLS_PORT"),
+                &sls_ui::StaticAssets,
+            )
+            .serve(&mut std::io::stdout()),
             Action::Shutdown => {
                 let record = location.current()?;
                 let (status, body) = HttpClient::new(record.port).exchange(
