@@ -8,7 +8,7 @@ pinning.
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** completed
 
 > Read first: `docs/local-pipeline.md` (the stage table, measured gates, "changes to checks are
 > tooling changes" rule), `.config/nextest.toml`, `mise.toml` (all `test:*` tasks and the
@@ -78,3 +78,18 @@ end-to-end, plus `mise run ci:preflight` (tasks valid, `mise ls --missing` empty
 - [ ] The three new stages pass in `mise run ci`, and their criteria appear in `ci:help`.
 - [ ] The full local `mise run ci` is green after the last edit; hosted CI (Linux + macOS) stays green with the pinned Node.
 - [ ] `docs/local-pipeline.md` and `docs/development.md` describe exactly what the tasks enforce — no stale per-test numbers remain anywhere.
+
+## Handoff
+
+Implemented by DeepSeek V4 Pro in the parent worktree; independent review is pending (the project
+review flow applies). `mise run ci` passed all 21 stages locally after the final edit — 1082/1082
+instrumented tests (smoke 19, unit 129, integration 770, E2E 164), the same suite membership as
+before the change, with coverage and all artifacts green. The merge is `56375d3`; the gate log is
+`/tmp/opencode/ticket32-ci2.log` with SHA-256
+`97b748bebc668b277ed60da9fee81dffb1a2f31c540fb7c4f82cf6b0f0c4f53d`.
+
+Implementation notes beyond the ticket text: the per-crate loops enumerate only crates that carry
+tests of the matching kind — `sls-core` has no lib/bin unit tests (its 322 tests are integration
+targets) and `sls-server` carries its own `e2e` target, which the loop keeps in the e2e stage.
+The three frontend stages run as guarded tasks that report-and-pass while the scaffold is absent;
+tickets 20/21 make them unconditional and register the new crates in the loops.
