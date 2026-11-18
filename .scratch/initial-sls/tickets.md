@@ -28,6 +28,15 @@ blocking edges. The breakdown was approved by the user.
 Ticket32 (the pipeline gate change) is **complete** — see [its handoff](#current-ticket32-handoff).
 The remaining frontier — tickets with no open blockers — is 18, 19, 20, 22.
 
+## Current ticket22 handoff
+
+Ticket22 is **complete, independently accepted, integrated and committed on main at `759a649`**
+(plus `f8fb522` carrying the ticket-21 verify-ui-dist fix). Implemented by Kimi (kimi-for-coding,
+low reasoning) in a subthread of the orchestrator, reviewed by DeepSeek V4.1 Flash across two
+read-only rounds; ACCEPT with zero findings after round 2. The final gate passed 21/21 stages with
+1112/1112 instrumented tests. See the
+[ticket22 file](issues/22-list-directories-for-project-picker.md) for the handoff details.
+
 ## Current ticket21 handoff
 
 Ticket21 is **complete, independently accepted, integrated and committed on main at `fb4a49d`**.
@@ -248,7 +257,7 @@ the public core/API/process testing boundaries. Public testing boundaries were c
 | 19     | completed       | [Extract the scenario translation](issues/19-extract-scenario-translation.md)                                          | None                   | Move the TOML → wire-shape translation into a reusable sls-scenario crate; CLI behavior byte-identical.                                                                          |
 | 20     | completed       | [Scaffold the SLS UI frontend](issues/20-scaffold-sls-ui-frontend.md)                                                  | None                   | A Vite + React + TS app with the approved dark shell, Node pinned in mise, dprint/ESLint/Vitest, and a committed reproducible dist.                                              |
 | 21     | completed       | [Serve the embedded UI at the web root](issues/21-serve-embedded-ui-at-web-root.md)                                    | 20                     | The shared server serves the committed UI at / with correct content types; /v1/* untouched.                                                                                      |
-| 22     | ready-for-agent | [List directories for the project picker](issues/22-list-directories-for-project-picker.md)                            | None                   | GET /v1/fs returns sorted directory entries with canonicalization and traversal/symlink rejection, documented in OpenAPI.                                                        |
+| 22     | completed       | [List directories for the project picker](issues/22-list-directories-for-project-picker.md)                            | None                   | GET /v1/fs returns sorted directory entries with canonicalization and traversal/symlink rejection, documented in OpenAPI.                                                        |
 | 23     | ready-for-agent | [Open projects from the UI](issues/23-open-projects-from-ui.md)                                                        | 21, 22                 | The bb-style picker: browse directories, open projects, localStorage recents with cap 10, auto-reopen with graceful fallback.                                                    |
 | 24     | ready-for-agent | [List simulations with filters and progress](issues/24-list-simulations-in-ui.md)                                      | 23                     | The sidebar job list: derived names, state chips with counts, progress bars, one-second polling, full pagination traversal.                                                      |
 | 25     | ready-for-agent | [Generate the wire-format preset assets](issues/25-generate-preset-assets.md)                                          | 19                     | Committed configuration.json + ticks.jsonl for both presets, generated from the committed TOMLs, with a byte-reproducibility test.                                               |

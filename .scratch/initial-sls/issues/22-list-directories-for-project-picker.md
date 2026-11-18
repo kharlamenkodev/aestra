@@ -7,7 +7,7 @@ segments, symlinked paths, and non-directories with a structured `422 invalid_pa
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** completed
 
 > Read first: `crates/sls-server/src/service.rs` (route arms, the `ExportQuery` query-parsing
 > pattern, `Problem`), `crates/sls-server/src/discovery.rs` (`UserRuntime` — where `HOME` is
@@ -172,3 +172,15 @@ submodules; use temp directories — canonicalize the fixture path before passin
 - [ ] OpenAPI YAML and served JSON stay identical and document `/v1/fs`; the `CapabilitySchema`/`advertises_only_supported_capabilities` tests remain green (no flag was added).
 - [ ] `mise run fmt`, `mise run lint:spelling`, and the full `mise run ci` pass locally after the last edit.
 - [ ] EO review: `LocalLister` binds only; errors carry the cause text; the query object is a boundary record.
+
+## Handoff
+
+Implemented by Kimi (kimi-for-coding, low reasoning) in a subthread of the orchestrator, reviewed
+by DeepSeek V4.1 Flash across two read-only rounds; ACCEPT with zero findings after round 2. The
+merge is `759a649` (plus `f8fb522` carrying the ticket-21 verify-ui-dist script fix that remained
+uncommitted); the final gate passed 21/21 stages with 1112/1112 instrumented tests. Round 1 found
+three findings — the default-home path applied the symlink check inconsistently, the OpenAPI pair
+used the non-3.1 `nullable: true`, and `Reply::new` serialized with `expect` inside its constructor
+— all fixed and independently verified. Accepted deviations: `mod fs;` declared in `lib.rs` per the
+file layout, and the home collaborator threaded as an optional value so non-serve CLI paths need
+no `HOME`.
