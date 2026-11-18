@@ -45,3 +45,31 @@ export async function postJson<T>(path: string, body: unknown): Promise<T> {
     body: JSON.stringify(body),
   });
 }
+
+export type Listing = {
+  path: string;
+  parent: string | null;
+  entries: { name: string; is_dir: boolean }[];
+};
+
+export type Project = { id: string; root: string; name: string };
+
+type OpenedProject = {
+  id: string;
+  root: string;
+  created_at: string;
+};
+
+export function listDirectory(path: string): Promise<Listing> {
+  return getJson<Listing>(`/v1/fs?path=${encodeURIComponent(path)}`);
+}
+
+function lastSegment(path: string): string {
+  const trimmed = path.replace(/\/+$/, "");
+  return trimmed.slice(trimmed.lastIndexOf("/") + 1);
+}
+
+export async function openProject(root: string): Promise<Project> {
+  const opened = await postJson<OpenedProject>("/v1/projects", { root });
+  return { id: opened.id, root: opened.root, name: lastSegment(opened.root) };
+}

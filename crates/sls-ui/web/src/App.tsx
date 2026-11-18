@@ -1,4 +1,64 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ApiError, openProject, type Project } from "./api";
+import { ProjectPicker } from "./components/ProjectPicker";
+import { ProjectSwitcher } from "./components/ProjectSwitcher";
+import { forget, loadRecents, type Recent, remember } from "./recents";
+
+function describe(cause: unknown): string {
+  return cause instanceof ApiError ? cause.detail : String(cause);
+}
+
+function isMissingProjectRoot(cause: unknown): boolean {
+  return (
+    cause instanceof ApiError
+    && cause.status === 422
+    && cause.code === "invalid_project_root"
+  );
+}
+
 export function App() {
+  const [project, setProject] = useState<Project | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [openError, setOpenError] = useState<string | null>(null);
+  const reopened = useRef(false);
+
+  const open = useCallback(async (root: string, dropMissingRecent = false) => {
+    try {
+      const opened = await openProject(root);
+      setProject(opened);
+      remember({ root: opened.root, name: opened.name });
+      setOpenError(null);
+      setPickerOpen(false);
+    } catch (cause) {
+      if (dropMissingRecent && isMissingProjectRoot(cause)) {
+        forget(root);
+      }
+      setOpenError(describe(cause));
+      setPickerOpen(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (reopened.current) {
+      return;
+    }
+    reopened.current = true;
+    const recents = loadRecents();
+    const latest: Recent | undefined = recents[0];
+    if (latest === undefined) {
+      setPickerOpen(true);
+      return;
+    }
+    void open(latest.root, true);
+  }, [open]);
+
+  const pickRecent = useCallback(
+    (recent: Recent) => {
+      void open(recent.root);
+    },
+    [open],
+  );
+
   return (
     <div className="shell">
       <aside className="sidebar">
@@ -7,14 +67,34 @@ export function App() {
           <span className="title">SLS UI</span>
           <span className="version">v0.1</span>
         </header>
-        {/* project switcher, New Simulation, filters, and the simulation list land in later tickets */}
+        <ProjectSwitcher project={project} onOpenPicker={() => setPickerOpen(true)} />
+        {/* New Simulation, filters, and the simulation list land in later tickets */}
       </aside>
       <main className="content">
-        <section className="empty-state">
-          <h1>Open project</h1>
-          <p>Pick a folder on this machine to see its simulations.</p>
-        </section>
+        {project === null
+          ? (
+            <section className="empty-state">
+              <h1>Open project</h1>
+              <p>Pick a folder on this machine to see its simulations.</p>
+            </section>
+          )
+          : (
+            <section className="empty-state">
+              <h1>No simulations yet</h1>
+              <p>{project.name} has no simulations.</p>
+            </section>
+          )}
       </main>
+      {pickerOpen
+        ? (
+          <ProjectPicker
+            error={openError}
+            onOpen={open}
+            onPickRecent={pickRecent}
+            onClose={() => setPickerOpen(false)}
+          />
+        )
+        : null}
     </div>
   );
 }

@@ -618,8 +618,27 @@ impl Observation for ElementWorkflow<'_> {
             }));
         }
         if self.scenario == "element-detach" {
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            let state = loop {
+                let (_, jobs) =
+                    self.client
+                        .exchange("GET", &format!("/v1/projects/{id}/jobs"), None)?;
+                let state = jobs["items"][0]["state"]
+                    .as_str()
+                    .ok_or("job state missing")?;
+                if matches!(state, "succeeded" | "failed" | "cancelled") {
+                    break state.to_owned();
+                }
+                if std::time::Instant::now() >= deadline {
+                    return Err(format!(
+                        "job {job_id} stayed in state {state} for over 10 seconds"
+                    )
+                    .into());
+                }
+                std::thread::yield_now();
+            };
             return Ok(
-                serde_json::json!({"exit":code,"identifier":output == job_id,"state":job["state"]}),
+                serde_json::json!({"exit":code,"identifier":output == job_id,"state":state}),
             );
         }
         let result: serde_json::Value = serde_json::from_str(&output)?;

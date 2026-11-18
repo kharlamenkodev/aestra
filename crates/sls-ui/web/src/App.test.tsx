@@ -1,6 +1,15 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
+
+const fetchMock = vi.fn<typeof fetch>();
+
+vi.stubGlobal("fetch", fetchMock);
+
+afterEach(() => {
+  fetchMock.mockReset();
+  window.localStorage.clear();
+});
 
 describe("App", () => {
   it("renders_the_brand_and_empty_project_state", () => {
@@ -17,6 +26,6 @@ describe("App", () => {
 
   it("renders_the_empty_project_state", () => {
     render(<App />);
-    expect(screen.getByText("Open project")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Open project" })).toBeInTheDocument();
   });
 });
