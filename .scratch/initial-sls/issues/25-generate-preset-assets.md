@@ -8,7 +8,7 @@ runtime.
 
 **Blocked by:** [19: Extract the scenario translation](19-extract-scenario-translation.md).
 
-**Status:** ready-for-agent
+**Status:** completed
 
 > Read first: the specification's Implementation Decisions (presets section) and Further Notes
 > (preset sources), `docs/science/reference/scenario/evaluation.toml` and
@@ -114,3 +114,15 @@ the binary via `env!("CARGO_BIN_EXE_sls-preset-assets")` — prefer the shared o
 - [ ] The assets' tick lines equal what `sls run --config <same toml>` would stream (the translation is shared, so this is guaranteed by construction; the test documents it).
 - [ ] `mise run fmt`, `mise run lint:spelling`, and the full `mise run ci` pass locally after the last edit (exclude files per above — check the typos/dprint/taplo runs).
 - [ ] EO review: the generator object and binary share one implementation; no production runtime reads TOML.
+
+## Handoff
+
+Implemented by Kimi (kimi-for-coding, low reasoning) in a subthread of the orchestrator, reviewed
+by DeepSeek V4.1 Flash across two read-only rounds; ACCEPT after round 2 with zero open code
+findings (S1/S2/P2 resolved; S3 recorded below; P1 satisfied by committing both the
+`crates/sls-ui/presets` sources and the four `crates/sls-ui/dist` copies). The merge is `b3bcb4b`;
+the final gate passed 21/21 stages with 1117/1117 instrumented tests. Recorded non-blocking
+observation (S3): `PresetAssetsWriter` is a stateless unit struct — an accepted smell in this
+codebase (cf. `ScenarioTranslator`); no change required. Reviewer residual limits: pipeline
+inspected rather than rerun; no live `sls run` end-to-end; ticket 26/27 submission not yet
+implemented.
