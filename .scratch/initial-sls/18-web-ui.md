@@ -163,15 +163,13 @@ nextest configuration change accordingly, and CI gains Node and headless Chromiu
 
 ## Further Notes
 
-The work splits into three tickets: (18) scaffold, embedded-asset serving, static-port
-configuration, the `sls ui` command, the directory-listing endpoint, the project picker, recents,
-and the simulation list; (19) the two presets with submission, progress, and cancellation,
-including numerical spot-checks of the crossing preset against the core contracts; (20) the
-dashboard, Copy Job ID, the full browser test catalog, CI integration, and documentation. With
-ticket 18 land the recorded amendments: the main specification's out-of-scope list moves from "no
-graphical interface" to "no native desktop application; web UI in scope", the delivery plan gains
-the three tickets, and the pipeline criteria and nextest configuration adopt the gate changes
-above.
+The work splits into sixteen tracer-bullet tickets published in `issues/18-…33-…`
+(one file per ticket, numbered in dependency order, each `ready-for-agent` with blocking edges,
+exact code, tests, and acceptance criteria). The ticket index is `tickets.md`. Frontier: 18, 19,
+20, 22, 32. With ticket 18 land the recorded amendments: the main specification's out-of-scope
+list moves from "no graphical interface" to "no native desktop application; web UI in scope",
+the delivery plan gains the sixteen tickets, and the pipeline criteria and nextest configuration
+adopt the gate changes above.
 
 Preset sources: Move Away is the committed evaluation scenario; Perpendicular Crossing is the
 committed boresight-crossing template (30 000 ticks, 15 kHz SCS, ±150 m at 100 m range), which
