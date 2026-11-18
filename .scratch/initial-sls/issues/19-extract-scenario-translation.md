@@ -40,6 +40,9 @@ wait polling) in `submission.rs`; only the document translation moves. The new c
 - `crates/sls-cli/Cargo.toml` — add the `sls-scenario` path dependency.
 - `crates/sls-cli/src/submission.rs` — delegate to `sls_scenario`; keep `stream_ticks` and the
   HTTP sequence here.
+- `mise.toml` — add `sls-scenario` to the crate lists of the per-crate loops in `test:unit` and
+  `test:integration` (the loops were introduced by ticket 32; both stages must cover the new
+  crate's tests).
 
 ## Code to write
 

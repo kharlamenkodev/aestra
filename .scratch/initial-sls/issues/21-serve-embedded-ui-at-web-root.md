@@ -48,6 +48,9 @@ changes to existing `/v1` behavior or its tests.
 - `Cargo.toml` — add `crates/sls-ui` to workspace members.
 - `crates/sls-server/Cargo.toml` — add the `sls-ui` path dependency.
 - `crates/sls-server/src/service.rs` — hold an asset collaborator; route non-`/v1` `GET`s to it.
+- `mise.toml` — add `sls-ui` to the crate list of the `test:unit` per-crate loop (ticket 32
+  introduced the loops); this ticket must therefore give the `sls-ui` library at least one
+  real unit test (see below) so the stage's no-tests rule passes.
 - `crates/sls-server/tests/support/resources.rs` — construct the server with the static assets.
 - `docs/api/server-api.md` — document the web root under the implemented operations.
 
@@ -129,6 +132,9 @@ central `Reply::send`). Update every `HttpService::new` call site: the CLI `Acti
 
 ## Test suite
 
+- Unit (`crates/sls-ui/src/lib.rs`, `#[cfg(test)]` — required so the crate passes the `test:unit`
+  stage's no-tests rule): `serves_the_entry_page_as_html`, `finds_a_hashed_asset_with_its_content_type`,
+  `rejects_an_unknown_asset_path`.
 - `crates/sls-server/tests/http.rs` (or a new `tests/http/web.rs` included the same way):
   `serves_the_ui_index_at_the_web_root` (200, `text/html`, body contains `SLS UI`),
   `serves_a_hashed_asset_with_its_content_type` (the JS asset from `dist`, 200,

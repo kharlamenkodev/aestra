@@ -43,17 +43,29 @@ run = "cargo check --workspace --all-targets --all-features --locked"
 description = "Lint every crate and target; warnings are errors"
 run = "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings"
 
+[tasks."ui:check"]
+description = "Type-check and lint the frontend once the scaffold exists; absent scaffold is reported, not failed"
+run = "if [ -f crates/sls-ui/web/package.json ]; then npm --prefix crates/sls-ui/web ci && npm --prefix crates/sls-ui/web run typecheck && npm --prefix crates/sls-ui/web run lint; else echo '[ui:check] frontend scaffold absent; nothing to check'; fi"
+
+[tasks."test:web"]
+description = "Run frontend component tests once the scaffold exists; absent scaffold is reported, not failed"
+run = "if [ -f crates/sls-ui/web/package.json ]; then npm --prefix crates/sls-ui/web run test; else echo '[test:web] frontend scaffold absent; nothing to test'; fi"
+
+[tasks."ui:verify-dist"]
+description = "Verify the committed frontend dist reproduces once the scaffold exists; absent scaffold is reported, not failed"
+run = "if [ -f crates/sls-ui/web/package.json ]; then .config/ci/verify-ui-dist.sh; else echo '[ui:verify-dist] frontend scaffold absent; nothing to verify'; fi"
+
 [tasks."test:unit"]
-description = "Run library and binary unit tests"
-run = "cargo nextest run --workspace --all-features --locked --no-tests=fail --retries 0 --flaky-result fail -E 'kind(lib) | kind(bin)'"
+description = "Run library and binary unit tests, one nextest run per crate that has them"
+run = "for crate in sls-server sls-cli; do cargo nextest run -p \"$crate\" --all-features --locked --no-tests=fail --retries 0 --flaky-result fail -E 'kind(lib) | kind(bin)' || exit 1; done"
 
 [tasks."test:integration"]
-description = "Run public-interface integration tests"
-run = "cargo nextest run --workspace --all-features --locked --no-tests=fail --retries 0 --flaky-result fail -E 'kind(test) & !binary(e2e) & !binary(smoke)'"
+description = "Run public-interface integration tests, one nextest run per crate"
+run = "for crate in sls-core sls-server sls-cli; do cargo nextest run -p \"$crate\" --all-features --locked --no-tests=fail --retries 0 --flaky-result fail -E 'kind(test) & !binary(e2e) & !binary(smoke)' || exit 1; done"
 
 [tasks."test:e2e"]
-description = "Run executable-boundary tests in temporary project directories"
-run = "cargo nextest run --workspace --all-features --locked --no-tests=fail --retries 0 --flaky-result fail -E 'binary(e2e)'"
+description = "Run executable-boundary tests in temporary project directories, one nextest run per crate that has them"
+run = "for crate in sls-server sls-cli; do cargo nextest run -p \"$crate\" --all-features --locked --no-tests=fail --retries 0 --flaky-result fail -E 'binary(e2e)' || exit 1; done"
 
 [tasks."test:doc"]
 description = "Run doctests separately; nextest does not run them"

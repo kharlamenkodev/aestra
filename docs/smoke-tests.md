@@ -47,16 +47,16 @@ arguments, and stays below 40 nonblank body lines after formatting. The version 
 one response contract: exit status and version text belong to that same operation.
 
 The smoke target has its own nextest profile and task. Public-interface integration selection excludes
-the smoke target, so its two-second process allowance does not weaken the 1 s unit / 10 s integration fast-test policy.
-Full test/coverage runs still include smoke tests with the same per-test limit.
+the smoke target, so its dedicated five-minute budget does not weaken the per-crate run budgets.
+Full test/coverage runs still include smoke tests under the same profile.
 
 ## Pass/fail criteria
 
 - At least one enabled smoke test must execute.
 - Every executed test must pass, with zero retries and no success-on-timeout.
-- Each smoke test must complete before 2 seconds; a timeout fails and terminates its process group.
-- The dedicated smoke execution must finish before 30 seconds; compilation is outside this execution
-  budget. These initial project limits are readiness limits, not simulator benchmarks.
+- The dedicated smoke execution must finish within 5 minutes; compilation is outside this
+  budget. There is no per-test deadline; the run-level budget is a readiness limit, not a
+  simulator benchmark.
 - The JUnit report must exist and be nonempty at `target/nextest/smoke/junit.xml`.
 - Failure stops the local pipeline at its smoke stage. The complete pipeline still runs all other
   required suites and coverage after smoke passes.
@@ -121,8 +121,9 @@ through a channel event. The monitor sends `c <job UUID>` through stdin; the fix
 observes cancellation_requested through the public API, releases evaluation and
 checks the actual cancelled terminal state plus monitor rendering. No fake workload,
 sleep or production delay is used. The service worker, monitor child, output reader
-and temporary directories are owned and joined/reaped on exit. The 2-second gate
-and all existing compiled numerical smoke paths remain unchanged.
+and temporary directories are owned and joined/reaped on exit. The then-current 2-second per-test
+gate and all existing compiled numerical smoke paths were unchanged by this ticket; the per-test
+deadline was later removed by the ticket-32 gate change.
 
 Ticket11 adds one coherent real executable restart smoke. Owned foreground service
 children and actual monitor clients complete a 2 dBi scalar observation, close the

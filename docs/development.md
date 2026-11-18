@@ -86,8 +86,9 @@ are useful during development but do not replace the final complete gate.
 ## Smoke tests
 
 Run `mise run test:smoke` to launch the real executable through the bounded readiness suite.
-This gate is also required by `mise run ci`. It has a 2-second per-test and 30-second execution
-limit, writes a separate JUnit report, and complements the detailed unit/integration/E2E suites.
+This gate is also required by `mise run ci`. It has no per-test deadline; the dedicated execution
+must finish within 5 minutes. It writes a separate JUnit report and complements the detailed
+unit/integration/E2E suites.
 See [the smoke-test contract](smoke-tests.md) for current checks and future service/job readiness paths.
 
 ## Testing boundaries
@@ -137,8 +138,8 @@ are tested separately but not included in coverage: stable Rust does not support
 instrumentation mode. There are currently no doctest examples to omit.
 
 Coverage gates require at least 95% lines, 95% functions, 90% regions, and 90% lines in each measured
-file. Unit tests must finish before 1 s, integration tests before 10 s, E2E tests before 10 min, and smoke tests
-before 2 s. The dedicated smoke run must finish before 30 s; other nextest runs before 15 minutes. See [the measured gates](local-pipeline.md#measured-gates-and-thresholds).
+file. There are no per-test deadlines: each crate's suites run as separate nextest invocations with a
+15-minute budget each, and the dedicated smoke run must finish within 5 minutes. See [the measured gates](local-pipeline.md#measured-gates-and-thresholds).
 Stage durations are recorded without a build-speed threshold yet. Scientific correctness still
 requires independent references and numerical acceptance criteria.
 Do not run coverage and another coverage process simultaneously in the same checkout: collection

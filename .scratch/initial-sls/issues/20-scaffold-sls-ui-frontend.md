@@ -67,7 +67,10 @@ simulation list, no Playwright. No changes to `pipeline.sh` (stage wiring is tic
   established comment style).
 - `mise.toml` — new tasks: `ui:install` (`npm ci` in `crates/sls-ui/web`), `ui:dev`
   (`npm run dev`), `ui:build` (`npm run build`), `ui:check` (`npm run typecheck && npm run
-  lint`), `test:web` (`npm run test`), `ui:verify-dist` (see below).
+  lint`), `test:web` (`npm run test`), `ui:verify-dist` (see below). **Replace the
+  ticket-32 guards:** the `ui:check`, `test:web`, and `ui:verify-dist` tasks currently skip
+  while `crates/sls-ui/web/package.json` is absent; once this ticket creates the scaffold, make
+  them unconditional (drop the `if [ -f ... ]` wrappers and run the real commands).
 - `.config/ci/verify-ui-dist.sh` — new script: `npm ci`, build into a temporary directory, and
   `diff -r` it against `crates/sls-ui/dist`; nonzero on any difference. Follow the existing
   shell style (shfmt + shellcheck scan `.config/ci/*.sh`).
