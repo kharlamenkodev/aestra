@@ -24,6 +24,9 @@ impl RestartObservation for ReopenedMonitor<'_> {
         let root = directory.path().join("project");
         let runtime = directory.path().join("runtime");
         std::fs::create_dir(&root)?;
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new().mode(0o700).create(&runtime)?;
+        std::fs::write(runtime.join("server.toml"), "port = 0\n")?;
         let process = LaunchCommand::new(self.executable, &runtime, &root);
         let mut first = process.launch(&["server", "serve"])?;
         let record: ServiceRecord = serde_json::from_str(&first.line()?)?;
@@ -92,6 +95,7 @@ impl<'a> LaunchCommand<'a> {
         let child = Command::new(self.executable)
             .args(arguments)
             .env("SLS_RUNTIME_DIR", self.runtime)
+            .env_remove("SLS_PORT")
             .current_dir(self.root)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

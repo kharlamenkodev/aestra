@@ -343,7 +343,10 @@ registration from creating a competing server. Locks are OS file locks, automati
 process exit, not PID files that require guessing whether a process still owns a lock.
 
 `server.json` contains `api_major: 1`, a boot UUID, an optional informational OS PID and a nonzero port. A new listener binds
-`127.0.0.1:0`; the record is published by atomic rename. Before reusing a record clients check
+`127.0.0.1:<port>`; the port is selected by the `SLS_PORT` environment variable, then the
+`server.toml` file in the runtime directory, then the default `8935`, and `port = 0` keeps ephemeral
+binding. A bind conflict fails startup with an error naming the port and where to change it; there is
+no silent fallback. The record is published by atomic rename. Before reusing a record clients check
 `/v1/health` for both readiness and the recorded boot identity. HTTP client calls are bounded to one
 second, ignore proxy environment settings, and do not follow redirects. The classification is:
 

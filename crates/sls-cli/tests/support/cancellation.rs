@@ -21,6 +21,7 @@ impl Observation for MonitorCancellation {
     fn observe(&self) -> Result<Value, Failure> {
         let runtime = tempfile::tempdir()?;
         let project = tempfile::tempdir()?;
+        std::fs::write(runtime.path().join("server.toml"), "port = 0\n")?;
         let path = runtime.path().to_owned();
         let (ready, readiness) = mpsc::channel();
         let (entered, entry) = mpsc::sync_channel(1);
@@ -187,6 +188,7 @@ impl<'a> MonitorCommand<'a> {
     fn launch(&self) -> Result<OwnedMonitor, Failure> {
         let child = Command::new(env!("CARGO_BIN_EXE_sls"))
             .env("SLS_RUNTIME_DIR", self.runtime)
+            .env_remove("SLS_PORT")
             .current_dir(self.project)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

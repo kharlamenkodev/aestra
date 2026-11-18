@@ -97,6 +97,12 @@ trait HostLifetime {
 impl HostLifetime for ChildHost {
     fn finish(&self) -> Result<u16, Failure> {
         if let Some(runtime) = &self.runtime {
+            use std::os::unix::fs::DirBuilderExt;
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(runtime)?;
+            std::fs::write(runtime.join("server.toml"), "port = 0\n")?;
             let evaluation: Arc<dyn JobEvaluation> = match &self.gate {
                 Some(path) => Arc::new(GatedEvaluation::new(
                     EvaluationGate::new(path.clone()),
@@ -147,6 +153,7 @@ impl<'a> ProcessBoot<'a> {
                 "terse",
             ])
             .env("SLS_RECORD_FIXTURE_RUNTIME", self.runtime)
+            .env_remove("SLS_PORT")
             .env_remove("SLS_RECORD_FIXTURE_GATE")
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());

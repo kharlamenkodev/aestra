@@ -18,9 +18,11 @@ impl TemporaryStorage for RuntimeSpace<'_> {
     fn directory(&self) -> Result<tempfile::TempDir, Failure> {
         let mut builder = tempfile::Builder::new();
         builder.prefix(self.prefix);
-        Ok(match std::env::var_os("SLS_TEST_RUNTIME_ROOT") {
+        let directory = match std::env::var_os("SLS_TEST_RUNTIME_ROOT") {
             Some(root) => builder.tempdir_in(root)?,
             None => builder.tempdir()?,
-        })
+        };
+        std::fs::write(directory.path().join("server.toml"), "port = 0\n")?;
+        Ok(directory)
     }
 }

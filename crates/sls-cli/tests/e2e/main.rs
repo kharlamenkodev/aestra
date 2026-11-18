@@ -2,6 +2,7 @@
 //! These checks cover shared-service lifecycle and CLI regression behavior.
 
 mod commits;
+mod conflict;
 mod fixtures;
 #[cfg(unix)]
 mod pipeline;
@@ -12,6 +13,7 @@ mod invocation;
 mod monitor;
 use monitor::{MonitorObservation, RemoteMonitor};
 mod stopped;
+use conflict::{ConflictObservation, HeldPort};
 use stopped::StoppedService;
 #[path = "../support/mod.rs"]
 mod support;
@@ -514,5 +516,21 @@ fn displays_the_actual_monitor_cancellation_outcome() {
             .expect("observe actual monitor cancellation"),
         serde_json::json!("cancelled  0/1"),
         "the actual TUI must show cancellation and truthful zero-point progress"
+    );
+}
+
+#[test]
+fn reports_a_clear_failure_when_the_configured_port_is_taken() {
+    let conflict = HeldPort::new(&["server", "serve"])
+        .outcome()
+        .expect("observe the held-port startup");
+    assert!(
+        conflict.exit != 0
+            && conflict.stderr.contains(&conflict.port.to_string())
+            && conflict.stderr.contains("server.toml"),
+        "serve must exit nonzero naming port {} and the configuration file; exit {}, stderr: {}",
+        conflict.port,
+        conflict.exit,
+        conflict.stderr
     );
 }

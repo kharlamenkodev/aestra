@@ -203,6 +203,7 @@ impl ControlledBoot {
         let first = tempfile::tempdir_in(runtime.path())?;
         let second = tempfile::tempdir_in(runtime.path())?;
         let path = runtime.path().to_owned();
+        std::fs::write(runtime.path().join("server.toml"), "port = 0\n")?;
         let (ready, readiness) = mpsc::channel();
         let (sender, visits) = mpsc::channel();
         let evaluator = Arc::new(ControlledEvaluation::new(

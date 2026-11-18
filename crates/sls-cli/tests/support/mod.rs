@@ -306,6 +306,12 @@ pub(super) trait Launch {
 impl Launch for Process<'_> {
     fn launch(&self) -> Result<OwnedProcess, Failure> {
         use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(self.runtime)?;
+        std::fs::write(self.runtime.join("server.toml"), "port = 0\n")?;
         let terminal = if self.terminal {
             let master = rustix::pty::openpt(
                 rustix::pty::OpenptFlags::RDWR | rustix::pty::OpenptFlags::NOCTTY,
@@ -328,6 +334,7 @@ impl Launch for Process<'_> {
         let mut child = Command::new(env!("CARGO_BIN_EXE_sls"))
             .args(self.arguments)
             .env("SLS_RUNTIME_DIR", self.runtime)
+            .env_remove("SLS_PORT")
             .current_dir(self.project)
             .stdin(Stdio::piped())
             .stdout(stdout)

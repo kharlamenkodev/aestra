@@ -9,6 +9,7 @@ use crate::jobs::{
     AdmissionError, JobLifecycle, JobReadError, JobRecords, JobState, Jobs, TickAdmission,
     TickCompletionError,
 };
+use crate::port::{PortPolicy, PortResolution};
 use crate::record_schema::ObservationSchemas;
 use crate::tick_store::{StreamedTicks, TickRejection, TickStore};
 use crate::workload::FrameContract;
@@ -23,7 +24,7 @@ use uuid::Uuid;
 
 /// Foreground service lifetime behavior.
 pub trait Service {
-    /// Listen on an ephemeral loopback port, publish readiness, and serve until explicit shutdown.
+    /// Listen on the resolved loopback port, publish readiness, and serve until explicit shutdown.
     fn serve(&self, readiness: &mut dyn Write) -> Result<(), Failure>;
 }
 
@@ -31,21 +32,41 @@ pub trait Service {
 pub struct HttpService<'a> {
     directory: &'a Path,
     evaluation: Arc<dyn crate::JobEvaluation>,
+    env: Option<std::ffi::OsString>,
 }
 
 impl<'a> HttpService<'a> {
     /// Bind runtime storage without creating it or opening sockets.
     pub fn new(directory: &'a Path) -> Self {
-        Self::with_evaluation(
+        Self::binding(
             directory,
+            None,
             Arc::new(crate::NumericalEvaluation::new(env!("CARGO_PKG_VERSION"))),
         )
     }
     /// Bind an owned evaluation collaborator; it uses the same worker and public API.
     pub fn with_evaluation(directory: &'a Path, evaluation: Arc<dyn crate::JobEvaluation>) -> Self {
+        Self::binding(directory, None, evaluation)
+    }
+    /// Bind an environment-supplied port override without reading the environment;
+    /// the value is consulted only when `serve` resolves the port.
+    pub fn with_port(directory: &'a Path, env: Option<std::ffi::OsString>) -> Self {
+        Self::binding(
+            directory,
+            env,
+            Arc::new(crate::NumericalEvaluation::new(env!("CARGO_PKG_VERSION"))),
+        )
+    }
+
+    fn binding(
+        directory: &'a Path,
+        env: Option<std::ffi::OsString>,
+        evaluation: Arc<dyn crate::JobEvaluation>,
+    ) -> Self {
         Self {
             directory,
             evaluation,
+            env,
         }
     }
 }
@@ -57,7 +78,16 @@ impl Service for HttpService<'_> {
         let lease = runtime.lock("service.lock")?;
         lease.try_lock()?;
         runtime.reclaim()?;
-        let socket = std::net::TcpListener::bind("127.0.0.1:0")?;
+        let port =
+            PortPolicy::new(self.env.as_deref(), &self.directory.join("server.toml")).port()?;
+        let socket =
+            std::net::TcpListener::bind(("127.0.0.1", port)).map_err(|error| -> Failure {
+                format!(
+                    "cannot bind 127.0.0.1:{port}: {error}; change the port in {} or SLS_PORT",
+                    self.directory.join("server.toml").display()
+                )
+                .into()
+            })?;
         rustix::net::sockopt::set_tcp_nodelay(&socket, true)?;
         let listener = tiny_http::Server::from_listener(socket, None)?;
         let record = ServiceRecord {
