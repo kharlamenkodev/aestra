@@ -73,3 +73,49 @@ export async function openProject(root: string): Promise<Project> {
   const opened = await postJson<OpenedProject>("/v1/projects", { root });
   return { id: opened.id, root: opened.root, name: lastSegment(opened.root) };
 }
+
+export type JobState = "queued" | "running" | "succeeded" | "failed" | "cancelled";
+
+export type JobProgress = {
+  completed_points: number;
+  total_points: number;
+};
+
+export type JobSummary = {
+  id: string;
+  state: JobState;
+  admission_sequence: number;
+  created_at: string;
+  started_at?: string;
+  finished_at?: string;
+  progress?: JobProgress;
+};
+
+export type JobPage = {
+  items: JobSummary[];
+  next_cursor: string | null;
+};
+
+export function listJobs(projectId: string, cursor?: string): Promise<JobPage> {
+  const suffix = cursor === undefined ? "" : `?cursor=${encodeURIComponent(cursor)}`;
+  return getJson<JobPage>(`/v1/projects/${projectId}/jobs${suffix}`);
+}
+
+export async function listAllJobs(projectId: string): Promise<JobSummary[]> {
+  const seen = new Set<string>();
+  const jobs: JobSummary[] = [];
+  let cursor: string | undefined;
+  for (;;) {
+    const page = await listJobs(projectId, cursor);
+    jobs.push(...page.items);
+    const next = page.next_cursor;
+    if (next === null) {
+      return jobs;
+    }
+    if (seen.has(next)) {
+      throw new Error("repeated job cursor");
+    }
+    seen.add(next);
+    cursor = next;
+  }
+}

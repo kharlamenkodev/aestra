@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, openProject, type Project } from "./api";
 import { ProjectPicker } from "./components/ProjectPicker";
 import { ProjectSwitcher } from "./components/ProjectSwitcher";
+import { SimulationList } from "./components/SimulationList";
 import { forget, loadRecents, type Recent, remember } from "./recents";
 
 function describe(cause: unknown): string {
@@ -68,7 +69,8 @@ export function App() {
           <span className="version">v0.1</span>
         </header>
         <ProjectSwitcher project={project} onOpenPicker={() => setPickerOpen(true)} />
-        {/* New Simulation, filters, and the simulation list land in later tickets */}
+        {project === null ? null : <SimulationList projectId={project.id} />}
+        {/* New Simulation and the dashboard pane land in later tickets */}
       </aside>
       <main className="content">
         {project === null

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, getJson, postJson } from "./api";
+import { ApiError, getJson, type JobSummary, listAllJobs, postJson } from "./api";
 
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -66,4 +66,78 @@ describe("api", () => {
 
     expect(await failure).toBe(networkError);
   });
+
+  it("traverses_all_pagination_pages_without_losing_rows", async () => {
+    const first: JobSummary = {
+      id: "job-1",
+      state: "succeeded",
+      admission_sequence: 1,
+      created_at: "2026-11-18T09:14:00Z",
+    };
+    const second: JobSummary = {
+      id: "job-2",
+      state: "running",
+      admission_sequence: 2,
+      created_at: "2026-11-18T09:15:00Z",
+    };
+    const third: JobSummary = {
+      id: "job-3",
+      state: "queued",
+      admission_sequence: 3,
+      created_at: "2026-11-18T09:16:00Z",
+    };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ items: [first, second], next_cursor: "job-2" }))
+      .mockResolvedValueOnce(jsonResponse({ items: [third], next_cursor: null }));
+
+    expect(await listAllJobs("project-1")).toEqual([first, second, third]);
+  });
+
+  it("requests_the_next_page_with_the_returned_cursor", async () => {
+    const first: JobSummary = {
+      id: "job-1",
+      state: "succeeded",
+      admission_sequence: 1,
+      created_at: "2026-11-18T09:14:00Z",
+    };
+    const second: JobSummary = {
+      id: "job-2",
+      state: "running",
+      admission_sequence: 2,
+      created_at: "2026-11-18T09:15:00Z",
+    };
+    const third: JobSummary = {
+      id: "job-3",
+      state: "queued",
+      admission_sequence: 3,
+      created_at: "2026-11-18T09:16:00Z",
+    };
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      return url.includes("cursor=job-2")
+        ? Promise.resolve(jsonResponse({ items: [third], next_cursor: null }))
+        : Promise.resolve(jsonResponse({ items: [first, second], next_cursor: "job-2" }));
+    });
+
+    expect(
+      (await listAllJobs("project-1")).map((job) => job.id),
+    ).toEqual(["job-1", "job-2", "job-3"]);
+  });
+
+  it("rejects_a_repeated_job_cursor", async () => {
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(jsonResponse({ items: [], next_cursor: "stuck" }))
+    );
+
+    const failure = listAllJobs("project-1").catch((error: unknown) => error);
+
+    expect((await failure as Error).message).toBe("repeated job cursor");
+  });
 });
+
+function jsonResponse(body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
+}

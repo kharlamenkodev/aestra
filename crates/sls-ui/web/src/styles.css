@@ -339,3 +339,117 @@ body {
   opacity: 0.5;
   cursor: default;
 }
+
+.sim-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin-top: 4px;
+}
+
+.chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 0 14px 8px;
+}
+
+.chip {
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 20px;
+  border: 1px solid var(--color-border);
+  background: none;
+  color: #c6c8ce;
+  cursor: pointer;
+}
+
+.chip.on {
+  background: #22c55e22;
+  border-color: #22c55e66;
+  color: var(--color-succeeded);
+}
+
+.sim-error {
+  margin: 0 14px 8px;
+  color: var(--color-failed);
+  font-size: 12px;
+}
+
+.sim-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 6px;
+}
+
+.sim-row {
+  margin: 2px 8px 4px;
+  border-radius: 8px;
+  padding: 8px 10px 9px;
+}
+
+.sim-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.sim-name {
+  font-size: 12.5px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sim-state {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--color-muted);
+}
+
+.sim-meta {
+  font-size: 10.5px;
+  color: var(--color-muted);
+  margin: 2px 0 0 13px;
+}
+
+.bar {
+  height: 4px;
+  margin: 7px 0 0 13px;
+  border-radius: 2px;
+  background: var(--color-border);
+  overflow: hidden;
+}
+
+.bar i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+}
+
+.row-cancel {
+  margin: 6px 0 0 13px;
+  font-size: 10.5px;
+  padding: 3px 8px;
+}
+
+.btn.dang {
+  border: 1px solid #f8717155;
+  background: none;
+  color: var(--color-failed);
+  border-radius: 8px;
+  cursor: default;
+}
+
+.btn.dang:disabled {
+  opacity: 0.5;
+}
