@@ -7,7 +7,7 @@ workload fallback, plus the local start time).
 
 **Blocked by:** [23: Open projects from the UI](23-open-projects-from-ui.md).
 
-**Status:** ready-for-agent
+**Status:** completed
 
 > Read first: the design page [`../18-web-ui-design/main.html`](../18-web-ui-design/main.html),
 > the Jobs schema in `docs/api/openapi.yaml` (exact snapshot field names — the source of truth
@@ -90,3 +90,15 @@ Vitest, mocked `fetch`, fake timers for polling (use cases C11 parts, C12, C14 p
 - [ ] CLI-submitted jobs appear within one polling interval; pagination loses nothing.
 - [ ] `mise run ui:check` and `mise run test:web` pass; `mise run fmt` and the full `mise run ci` are green locally after the last edit.
 - [ ] No test sleeps on real time — fake timers only.
+
+## Handoff
+
+Implemented by Kimi (kimi-for-coding, low reasoning) in a subthread of the orchestrator, reviewed
+by DeepSeek V4.1 Flash across three read-only rounds; ACCEPT with zero findings after round 3. The
+merge is `ea3cbf8`; the final gate passed 21/21 stages (45 web tests, coverage within gates).
+Rounds: (1) REJECT — queued-zero-total label, polling Response reuse, chip-count/pagination test
+blind spots, duplicated timestamp; (2) HOLD — row names still duplicated the timestamp (F1
+MANDATORY), untested row-level regressions, stale rows on project switch, once-read preset map,
+out-of-order polls; (3) ACCEPT with all five resolved. Reviewer residual limits (recorded
+honestly): no pipeline rerun, no real-browser/server/CLI exercise; visual fidelity by static
+comparison; the ticket-26 preset writer path verified with seeded localStorage only.
