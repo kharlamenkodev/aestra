@@ -8,7 +8,7 @@ auto-reopen the most recent one on load with a graceful fallback when its direct
 **Blocked by:** [21: Serve the embedded UI at the web root](21-serve-embedded-ui-at-web-root.md),
 [22: List directories for the project picker](22-list-directories-for-project-picker.md).
 
-**Status:** ready-for-agent
+**Status:** completed
 
 > Read first: the design page [`../18-web-ui-design/project-picker.html`](../18-web-ui-design/project-picker.html),
 > `crates/sls-ui/web/src/api.ts` and `src/App.tsx`, the `/v1/projects` and `/v1/fs` sections of
@@ -95,3 +95,14 @@ Vitest, mocked `fetch`, one assertion per test (use cases B6–B10 plus story 8)
 - [ ] Recents survive a page reload (same origin) and the last project auto-reopens; a deleted directory falls back cleanly.
 - [ ] `mise run ui:check` and `mise run test:web` pass; `mise run fmt` and the full `mise run ci` are green locally after the last edit.
 - [ ] The rendered picker matches `project-picker.html` (palette, rows, recents column).
+
+## Handoff
+
+Implemented by Kimi (kimi-for-coding, low reasoning) in a subthread of the orchestrator, reviewed
+by DeepSeek V4.1 Flash across three read-only rounds; ACCEPT with zero findings after round 3. The
+merge is `a498758`; the final gate passed 21/21 stages (web 22/22, e2e 165/165). Round 1 ACCEPTED
+with seven quality findings, rounds 2–3 closed the remaining test-intent gaps. Also fixed here: the
+pre-existing `returns_a_detached_job_identifier` e2e flake (bounded `yield_now` terminal-state
+poll). Blessed deviation (finding 5): the Open button opens the currently browsed directory rather
+than a highlighted row — the ticket's DirectoryBrowser contract has no selection state; the
+current-directory semantics are blessed as the contract.
