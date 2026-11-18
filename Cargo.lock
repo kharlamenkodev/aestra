@@ -681,6 +681,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "sls-scenario",
  "sls-server",
  "tempfile",
  "tiny_http",
@@ -694,6 +695,14 @@ name = "sls-core"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+]
+
+[[package]]
+name = "sls-scenario"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "toml",
 ]
 
 [[package]]

@@ -1,4 +1,5 @@
 use crate::Execution;
+use sls_scenario::Translation;
 use sls_server::{Exchange, Failure, HttpClient, Streaming};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -25,29 +26,6 @@ impl<'a> Submission<'a> {
     }
 }
 impl Submission<'_> {
-    /// Validate and serialize tick frames before admission; TOML floats include
-    /// NaN/Infinity, which cannot enter JSON tick frames.
-    fn tick_lines(&self, ticks: &toml::Value) -> Result<Vec<String>, Failure> {
-        let frames = ticks
-            .as_array()
-            .ok_or("timeline ticks must be a TOML array")?;
-        let mut lines = Vec::with_capacity(frames.len());
-        for frame in frames {
-            self.finite(frame)?;
-            lines.push(serde_json::to_string(frame)?);
-        }
-        Ok(lines)
-    }
-    fn finite(&self, value: &toml::Value) -> Result<(), Failure> {
-        match value {
-            toml::Value::Float(number) if !number.is_finite() => {
-                Err("timeline ticks must be finite numbers".into())
-            }
-            toml::Value::Array(items) => items.iter().try_for_each(|item| self.finite(item)),
-            toml::Value::Table(table) => table.values().try_for_each(|item| self.finite(item)),
-            _ => Ok(()),
-        }
-    }
     fn stream_ticks(&self, cancel: &str, path: &str, lines: Vec<String>) -> Result<(), Failure> {
         let declared = u64::try_from(lines.len())?;
         let mut lines = lines.into_iter();
@@ -75,26 +53,7 @@ impl Submission<'_> {
 impl Execution for Submission<'_> {
     fn execute(&self) -> Result<(), Failure> {
         let text = std::fs::read_to_string(self.configuration)?;
-        let mut configuration: toml::Value = toml::from_str(&text)?;
-        let timeline = configuration.get("kind").and_then(toml::Value::as_str)
-            == Some("link.uma-los.timeline");
-        let ticks = if timeline {
-            match configuration
-                .as_table_mut()
-                .and_then(|table| table.remove("ticks"))
-            {
-                Some(ticks) => Some(ticks),
-                None => return Err("timeline configurations require a [[ticks]] array".into()),
-            }
-        } else {
-            None
-        };
-        // Shape, finiteness and serialization are validated before admission so a
-        // malformed scenario never leaves an admitted job awaiting ticks.
-        let lines = match &ticks {
-            Some(ticks) => Some(self.tick_lines(ticks)?),
-            None => None,
-        };
+        let translated = sls_scenario::ScenarioTranslator.translate(&text)?;
         let (status, project) = self.client.exchange(
             "POST",
             "/v1/projects",
@@ -108,13 +67,13 @@ impl Execution for Submission<'_> {
         let (status, job) = self.client.exchange(
             "POST",
             &path,
-            Some(&serde_json::json!({"configuration":configuration})),
+            Some(&serde_json::json!({"configuration":translated.configuration})),
         )?;
         if status != 202 {
             return Err(format!("submission failed ({status}): {job}").into());
         }
         let id = job["id"].as_str().ok_or("job ID missing")?;
-        if let Some(lines) = lines {
+        if let Some(lines) = translated.ticks {
             self.stream_ticks(
                 &format!("{path}/{id}/cancel"),
                 &format!("{path}/{id}/ticks"),
