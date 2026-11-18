@@ -7,7 +7,7 @@ behavior for tests.
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** completed
 
 > Read first: [the web UI specification](../18-web-ui.md), `crates/sls-server/src/service.rs`
 > (the whole `serve` flow), `crates/sls-server/src/discovery.rs`
@@ -156,3 +156,15 @@ std::fs::write(runtime.path().join("server.toml"), "port = 0\n")?;
 - [ ] A held configured port fails startup with the readable message; no silent fallback.
 - [ ] `mise run fmt` and `mise run lint:spelling` pass, and the full `mise run ci` is green locally after the last edit.
 - [ ] EO/Angry Tests review: constructors bind only; the new test bodies are single-assertion and verb-led.
+
+## Handoff
+
+Implemented by Kimi (kimi-for-coding, low reasoning) in a subthread of the orchestrator, reviewed
+by DeepSeek V4.1 Flash across three read-only rounds; the review converged to ACCEPT with zero
+remaining findings. The merge is `624221e`; the final gate passed 21/21 stages with 1088/1088
+instrumented tests (smoke 19). Review rounds: REJECT (five findings: pinned third-party error
+wording, non-independent default assertion, constructor clock work, inline fixture acquisition,
+`SLS_PORT` fixture leakage) → REJECT (one remaining: message fragments still pinned) → ACCEPT.
+Implementation note: fixture isolation for the in-process server required an optional port
+override collaborator (`HttpService::with_port`); the CLI composition root preserves the
+documented `SLS_PORT` > `server.toml` > `8935` precedence.

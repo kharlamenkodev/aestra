@@ -28,6 +28,15 @@ blocking edges. The breakdown was approved by the user.
 Ticket32 (the pipeline gate change) is **complete** — see [its handoff](#current-ticket32-handoff).
 The remaining frontier — tickets with no open blockers — is 18, 19, 20, 22.
 
+## Current ticket18 handoff
+
+Ticket18 is **complete, independently accepted, integrated and committed on main at `624221e`**.
+Implemented by Kimi (kimi-for-coding, low reasoning) in a subthread of the orchestrator, reviewed
+by DeepSeek V4.1 Flash across three read-only rounds; the review converged to ACCEPT with zero
+remaining findings. The final gate passed 21/21 stages with 1088/1088 instrumented tests (smoke
+19). See the [ticket18 file](issues/18-configure-shared-server-port.md) for the handoff details
+and the `HttpService::with_port` implementation note.
+
 ## Current ticket32 handoff
 
 Ticket32 is **implemented, verified locally, and committed on main at `56375d3`**; independent
@@ -211,7 +220,7 @@ the public core/API/process testing boundaries. Public testing boundaries were c
 | 15     | completed       | [Stream large scenarios into job storage](issues/15-stream-large-scenarios-into-job-storage.md)                        | 14                     | Stream tick entries from client to server into job-owned storage with bounded memory, removing the request-size cap and the tick-count limit.                                    |
 | 16     | completed       | [Stream results out incrementally](issues/16-stream-results-out-incrementally.md)                                      | 14                     | Write the time-series result incrementally per tick and read it back incrementally on /result and export, so large outputs stay memory-bounded.                                  |
 | 17     | completed       | [Create, run, and verify the evaluation scenario](issues/17-evaluation-scenario.md)                                    | 15, 16                 | Run the committed 20 000-tick evaluation scenario through sls and pass every acceptance check, including the SNR-versus-distance PNG.                                            |
-| 18     | ready-for-agent | [Configure the shared server's port](issues/18-configure-shared-server-port.md)                                        | None                   | Bind a static configurable port (default 8935, config file + env, 0 = ephemeral) with a readable bind-conflict failure; pin test fixtures to ephemeral ports.                    |
+| 18     | completed       | [Configure the shared server's port](issues/18-configure-shared-server-port.md)                                        | None                   | Bind a static configurable port (default 8935, config file + env, 0 = ephemeral) with a readable bind-conflict failure; pin test fixtures to ephemeral ports.                    |
 | 19     | ready-for-agent | [Extract the scenario translation](issues/19-extract-scenario-translation.md)                                          | None                   | Move the TOML → wire-shape translation into a reusable sls-scenario crate; CLI behavior byte-identical.                                                                          |
 | 20     | ready-for-agent | [Scaffold the SLS UI frontend](issues/20-scaffold-sls-ui-frontend.md)                                                  | None                   | A Vite + React + TS app with the approved dark shell, Node pinned in mise, dprint/ESLint/Vitest, and a committed reproducible dist.                                              |
 | 21     | ready-for-agent | [Serve the embedded UI at the web root](issues/21-serve-embedded-ui-at-web-root.md)                                    | 20                     | The shared server serves the committed UI at / with correct content types; /v1/* untouched.                                                                                      |
