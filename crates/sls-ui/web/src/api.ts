@@ -16,20 +16,24 @@ interface ProblemBody {
   title?: string;
 }
 
+async function apiErrorFrom(response: Response): Promise<ApiError> {
+  const status = response.status;
+  let code = "unknown_error";
+  let detail = `request failed with status ${status}`;
+  try {
+    const body = (await response.json()) as ProblemBody;
+    code = body.code ?? body.title ?? code;
+    detail = body.detail ?? detail;
+  } catch {
+    // The error body was not a parseable problem envelope; keep the defaults.
+  }
+  return new ApiError(status, code, detail);
+}
+
 async function request<T>(path: string, init: RequestInit): Promise<T> {
   const response = await fetch(path, init);
   if (!response.ok) {
-    const status = response.status;
-    let code = "unknown_error";
-    let detail = `request failed with status ${status}`;
-    try {
-      const body = (await response.json()) as ProblemBody;
-      code = body.code ?? body.title ?? code;
-      detail = body.detail ?? detail;
-    } catch {
-      // The error body was not a parseable problem envelope; keep the defaults.
-    }
-    throw new ApiError(status, code, detail);
+    throw await apiErrorFrom(response);
   }
   return (await response.json()) as T;
 }
@@ -118,4 +122,43 @@ export async function listAllJobs(projectId: string): Promise<JobSummary[]> {
     seen.add(next);
     cursor = next;
   }
+}
+
+export async function admitJob(projectId: string, configuration: unknown): Promise<string> {
+  const response = await fetch(`/v1/projects/${projectId}/jobs`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ configuration }),
+  });
+  if (response.status !== 202) {
+    throw await apiErrorFrom(response);
+  }
+  const snapshot = (await response.json()) as { id?: unknown };
+  if (typeof snapshot.id !== "string" || snapshot.id.length === 0) {
+    throw new Error("admission response did not include a job id");
+  }
+  return snapshot.id;
+}
+
+export async function streamTicks(
+  projectId: string,
+  jobId: string,
+  lines: string,
+  count: number,
+): Promise<void> {
+  const response = await fetch(`/v1/projects/${projectId}/jobs/${jobId}/ticks`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-ndjson",
+      "X-Tick-Count": String(count),
+    },
+    body: lines,
+  });
+  if (!response.ok) {
+    throw await apiErrorFrom(response);
+  }
+}
+
+export async function cancelJob(projectId: string, jobId: string): Promise<void> {
+  await postJson<unknown>(`/v1/projects/${projectId}/jobs/${jobId}/cancel`, {});
 }

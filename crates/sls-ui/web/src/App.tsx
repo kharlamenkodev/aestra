@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, openProject, type Project } from "./api";
+import { NewSimulationModal } from "./components/NewSimulationModal";
 import { ProjectPicker } from "./components/ProjectPicker";
 import { ProjectSwitcher } from "./components/ProjectSwitcher";
 import { SimulationList } from "./components/SimulationList";
@@ -21,6 +22,7 @@ export function App() {
   const [project, setProject] = useState<Project | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
+  const [modalOpen, setModalOpen] = useState(false);
   const reopened = useRef(false);
 
   const open = useCallback(async (root: string, dropMissingRecent = false) => {
@@ -70,7 +72,14 @@ export function App() {
         </header>
         <ProjectSwitcher project={project} onOpenPicker={() => setPickerOpen(true)} />
         {project === null ? null : <SimulationList projectId={project.id} />}
-        {/* New Simulation and the dashboard pane land in later tickets */}
+        <button
+          type="button"
+          className="new-simulation"
+          disabled={project === null}
+          onClick={() => setModalOpen(true)}
+        >
+          + New Simulation
+        </button>
       </aside>
       <main className="content">
         {project === null
@@ -96,6 +105,9 @@ export function App() {
             onClose={() => setPickerOpen(false)}
           />
         )
+        : null}
+      {modalOpen && project !== null
+        ? <NewSimulationModal projectId={project.id} onClose={() => setModalOpen(false)} />
         : null}
     </div>
   );

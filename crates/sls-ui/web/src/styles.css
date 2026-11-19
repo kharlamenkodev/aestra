@@ -453,3 +453,101 @@ body {
 .btn.dang:disabled {
   opacity: 0.5;
 }
+
+.new-simulation {
+  margin: 8px 12px 12px;
+  padding: 7px 10px;
+  border: 1px dashed #22c55e66;
+  border-radius: 8px;
+  background: none;
+  color: var(--color-succeeded);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.new-simulation:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.modal-frame {
+  max-width: 560px;
+}
+
+.preset-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.pcard {
+  background: var(--color-panel);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pcard:hover {
+  border-color: #22c55e66;
+}
+
+.preset-tags {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.tag {
+  font-size: 10.5px;
+  padding: 2px 8px;
+  border-radius: 14px;
+  border: 1px solid var(--color-border);
+  color: #c6c8ce;
+}
+
+.preset-name {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.preset-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.preset-path {
+  font-size: 10.5px;
+}
+
+.start {
+  background: var(--color-accent);
+  border: none;
+  color: #07130c;
+  font-weight: 600;
+  border-radius: 8px;
+  padding: 7px 0;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.start:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.preset-error {
+  margin: 10px 0 0;
+  color: var(--color-failed);
+  font-size: 12px;
+}
+
+.preset-foot {
+  margin: 12px 0 0;
+  font-size: 10.5px;
+}

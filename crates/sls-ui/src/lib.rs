@@ -55,8 +55,8 @@ mod tests {
     fn finds_a_hashed_asset_with_its_content_type() {
         assert_eq!(
             [
-                "/assets/index-DrvQkRx-.css",
-                "/assets/index-COkuLfJF.js",
+                "/assets/index-BZaTV3Qv.css",
+                "/assets/index--u1M9GoW.js",
                 "/index.html",
             ]
             .map(|path| StaticAssets.asset(path).map(|asset| asset.content_type)),
