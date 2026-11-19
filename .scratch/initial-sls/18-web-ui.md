@@ -83,7 +83,7 @@ copyable job ID for CLI export. Closing the tab never stops a simulation.
 - **Dashboard scope.** Identity, preset label, workload kind, project, created/started/finished
   timestamps, job UUID with a Copy Job ID button, progress counts with a bar and Cancel for
   active jobs, collapsible read-only resolved configuration and provenance, and a structured
-  error card for failed/cancelled jobs. CSV export stays in the CLI; the UI does not export,
+  error card for failed jobs (a cancelled job shows its badge and counts, no error card). CSV export stays in the CLI; the UI does not export,
   delete, rename, re-run, or edit.
 - **List.** Sidebar list with filter chips for every state, progress bars on active rows, and a
   one-second polling refresh.

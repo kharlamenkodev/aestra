@@ -8,9 +8,11 @@
     "build": "npm run vite-build && npm run embed",
     "vite-build": "vite build",
     "embed": "node ../scripts/embed.mjs",
-    "typecheck": "tsc -b",
-    "lint": "eslint src",
-    "test": "vitest run"
+    "typecheck": "tsc -b && tsc -p tsconfig.test.json",
+    "lint": "eslint src tests playwright.config.ts",
+    "test": "vitest run",
+    "test:e2e:smoke": "playwright test --project=ui-smoke",
+    "test:e2e:full": "playwright test --project=ui-e2e"
   },
   "dependencies": {
     "react": "^19.2.0",
@@ -18,8 +20,10 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
+    "@playwright/test": "^1.65.1",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.0",
+    "@types/node": "^22.20.5",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^5.1.2",

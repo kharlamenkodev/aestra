@@ -117,7 +117,9 @@ impl Exchange for HttpClient {
 
 impl Raw for HttpClient {
     fn raw(&self, path: &str) -> Result<(u16, Vec<u8>), HttpFailure> {
-        let agent = Self::agent(Some(Duration::from_secs(1)), None);
+        // Export payloads stream every stored result row, so they legitimately
+        // exceed the interactive one-second exchange budget.
+        let agent = Self::agent(Some(Duration::from_secs(30)), None);
         let url = format!("http://127.0.0.1:{}{path}", self.port);
         let mut response = agent.get(url).call().map_err(HttpFailure::Transport)?;
         let status = response.status().as_u16();

@@ -10,3 +10,6 @@ mise.local.lock
 # Frontend dependency trees and TypeScript build caches.
 **/node_modules/
 *.tsbuildinfo
+
+# Playwright browser-test scratch output.
+crates/sls-ui/web/test-results/

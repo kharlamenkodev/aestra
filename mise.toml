@@ -161,6 +161,26 @@ run = ".config/ci/artifacts.sh"
 description = "Launch the real executable through the bounded black-box readiness suite"
 run = "cargo nextest run -p sls-cli --test smoke --profile smoke --all-features --locked --no-tests=fail --retries 0 --flaky-result fail"
 
+[tasks."ui:install-browsers"]
+description = "Install the headless Chromium used by the Playwright UI suites"
+run = "npm --prefix crates/sls-ui/web ci && if [ \"$(uname -s)\" = Darwin ]; then (cd crates/sls-ui/web && npx playwright install chromium); else (cd crates/sls-ui/web && npx playwright install --with-deps chromium); fi"
+
+[tasks."test:ui-smoke"]
+description = "Drive the served UI through the six smoke cases under the 5-minute budget"
+run = [
+  "cargo build -p sls-cli",
+  "mkdir -p target/ui",
+  "SLS_BIN=\"$(pwd)/target/debug/sls\" SLS_UI_JUNIT=\"$(pwd)/target/ui/smoke-junit.xml\" SLS_UI_STAGE_BUDGET=300000 sh -c 'cd crates/sls-ui/web && npx playwright test --project=ui-smoke'",
+]
+
+[tasks."test:ui-e2e"]
+description = "Drive the served UI through the remaining browser catalog cases under the 15-minute budget"
+run = [
+  "cargo build -p sls-cli",
+  "mkdir -p target/ui",
+  "SLS_BIN=\"$(pwd)/target/debug/sls\" SLS_UI_JUNIT=\"$(pwd)/target/ui/e2e-junit.xml\" SLS_UI_STAGE_BUDGET=900000 sh -c 'cd crates/sls-ui/web && npx playwright test --project=ui-e2e'",
+]
+
 [tasks.install]
 description = "Install the sls binary into ~/.cargo/bin (release build)"
 run = "cargo install --path crates/sls-cli --locked"

@@ -31,6 +31,7 @@ jobs:
           version: 2026.11.8
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: mise run hooks:install
+      - run: mise run ui:install-browsers
       - run: mise run ci
       - name: Upload available pipeline reports
         if: ${{ always() }}
@@ -40,6 +41,7 @@ jobs:
           path: |
             target/nextest/ci/junit.xml
             target/nextest/smoke/junit.xml
+            target/ui/
             target/coverage/
             target/ci/stages.tsv
           if-no-files-found: warn
@@ -57,7 +59,9 @@ jobs:
           version: 2026.11.8
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: mise run hooks:install
+      - run: mise run ui:install-browsers
       - run: mise run test
+      - run: mise run test:ui-smoke
       - name: Upload test results
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

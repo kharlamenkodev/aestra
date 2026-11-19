@@ -100,8 +100,8 @@ The smoke cases (exact expected observations):
   progress bar, then `succeeded`.
 - **D16** — after C11's success: the dashboard shows the derived `Move Away — <date>` name,
   `20 000 / 20 000`, and the frozen configuration (carrier 3.5 GHz line present).
-- **D18** — start Move Away, click `■ Cancel` while running, observe the terminal `cancelled`
-  state and the error card.
+- **D18** — start Move Away, click `■ Cancel` while running, observe the terminal
+  `cancelled` state (badge and counts; cancelled jobs publish no error card by design).
 - **C13** — while a job runs, close the page (new `browserContext`), reopen: job still
   running/succeeded; then submit a tiny job through the CLI against the same project and watch
   it appear in the UI within one polling interval.

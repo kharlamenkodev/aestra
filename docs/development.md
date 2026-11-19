@@ -134,6 +134,8 @@ implementation or fill suites with placeholder assertions.
 `mise run coverage` creates:
 
 - Smoke JUnit: `target/nextest/smoke/junit.xml`
+- UI smoke JUnit: `target/ui/smoke-junit.xml`
+- UI deep-suite JUnit: `target/ui/e2e-junit.xml`
 - HTML: `target/coverage/html/index.html`
 - LCOV: `target/coverage/lcov.info`
 - Cobertura: `target/coverage/cobertura.xml`
@@ -146,8 +148,11 @@ are tested separately but not included in coverage: stable Rust does not support
 instrumentation mode. There are currently no doctest examples to omit.
 
 Coverage gates require at least 95% lines, 95% functions, 90% regions, and 90% lines in each measured
-file. There are no per-test deadlines: each crate's suites run as separate nextest invocations with a
-15-minute budget each, and the dedicated smoke run must finish within 5 minutes. See [the measured gates](local-pipeline.md#measured-gates-and-thresholds).
+file. There are no per-test deadlines for the nextest suites: each crate's suites run as separate
+nextest invocations with a 15-minute budget each, and the dedicated smoke run must finish within
+5 minutes. The Playwright UI suites are the scoped exception: every browser case carries a per-test
+timeout (5 minutes in the smoke stage, 15 minutes in the deep stage) and each suite run has a
+matching stage-wide wall-clock budget. See [the measured gates](local-pipeline.md#measured-gates-and-thresholds).
 Stage durations are recorded without a build-speed threshold yet. Scientific correctness still
 requires independent references and numerical acceptance criteria.
 Do not run coverage and another coverage process simultaneously in the same checkout: collection

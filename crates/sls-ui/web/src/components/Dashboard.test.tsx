@@ -24,6 +24,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.stubGlobal("fetch", fetchMock);
   vi.restoreAllMocks();
+  vi.useRealTimers();
   delete (document as Partial<Document>).execCommand;
 });
 
@@ -67,6 +68,61 @@ function metaValue(root: ParentNode, label: string): string | null {
 }
 
 describe("Dashboard", () => {
+  it("renders_and_resumes_polling_after_a_fetch_that_outlives_several_intervals", async () => {
+    vi.useFakeTimers();
+    const releases: ((response: Response) => void)[] = [];
+    fetchMock.mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          releases.push(resolve);
+        }),
+    );
+    const { container } = render(
+      <Dashboard projectId="project-1" jobId={JOB_ID} projectRoot={PROJECT_ROOT} />,
+    );
+    await vi.advanceTimersByTimeAsync(3_000);
+    const started = fetchMock.mock.calls.length;
+    releases[0]?.(
+      new Response(JSON.stringify(snapshot()), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    // Polling resumes: the next interval issues a new request even though the
+    // previous fetch outlived several intervals.
+    await vi.advanceTimersByTimeAsync(1_000);
+    const resumed = fetchMock.mock.calls.length;
+    releases[1]?.(
+      new Response(
+        JSON.stringify(
+          snapshot({
+            state: "succeeded",
+            progress: { completed_points: 30000, total_points: 30000 },
+          }),
+        ),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        },
+      ),
+    );
+    vi.useRealTimers();
+    await screen.findByText(PROJECT_ROOT);
+    const dash = dashboard(container);
+
+    expect({
+      started,
+      resumed,
+      badge: dash?.querySelector(".dash-badge")?.textContent,
+      counts: dash?.querySelector(".progress-counts")?.textContent,
+    }).toEqual({
+      started: 1,
+      resumed: 2,
+      badge: "SUCCEEDED",
+      counts: "30 000 / 30 000 ticks",
+    });
+  });
+
   it("renders_the_identity_timestamps_and_project_from_the_snapshot", async () => {
     serve(snapshot());
     const { container } = render(
@@ -85,7 +141,7 @@ describe("Dashboard", () => {
         project: metaValue(dash, "PROJECT"),
       },
     ).toEqual({
-      title: "Timeline",
+      title: "Timeline — 2026-11-18 09:14",
       badge: "RUNNING",
       shortId: "a1f9…77e2 ⧉ Copy Job ID",
       created: "Nov 18, 2026 · 09:14:02",

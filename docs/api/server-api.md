@@ -377,7 +377,14 @@ process exit, not PID files that require guessing whether a process still owns a
 binding. A bind conflict fails startup with an error naming the port and where to change it; there is
 no silent fallback. The record is published by atomic rename. Before reusing a record clients check
 `/v1/health` for both readiness and the recorded boot identity. HTTP client calls are bounded to one
-second, ignore proxy environment settings, and do not follow redirects. The classification is:
+second, ignore proxy environment settings, and do not follow redirects. Two bounded operations are
+wider than this interactive bound. Raw export calls (`/v1/projects/{id}/jobs/{job}/manifest` and
+`/export`) stream every stored result row one at a time, so a 20 000-row timeline CSV transfer
+legitimately exceeds the interactive one-second bound (the deep suite's own evidence uses a
+ten-second budget for exactly this transfer); they are bounded to thirty seconds in total. Streamed
+submissions (`POST .../ticks`) carry no total-time deadline at all — only per-operation stalls are
+bounded, to thirty seconds, so a large scenario is not capped by a fixed transfer window. The classification
+is:
 
 | Observation                                                                      | Discover-or-start behavior                                           |
 | -------------------------------------------------------------------------------- | -------------------------------------------------------------------- |

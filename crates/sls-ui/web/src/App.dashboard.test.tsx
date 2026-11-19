@@ -131,7 +131,7 @@ describe("App dashboard selection", () => {
     }).toEqual({
       previousCopyGoneWhileLoading: true,
       previousTitleGoneWhileLoading: true,
-      loadedTitle: "Beta",
+      loadedTitle: "Beta — 2026-11-18 09:15",
     });
   });
 });

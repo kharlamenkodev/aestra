@@ -33,7 +33,7 @@ printf '[local-ci] Private HTTP runtime storage: %s\n' "$SLS_TEST_RUNTIME_ROOT"
 mkdir -p target/ci
 printf 'stage\tstatus\tduration_seconds\n' >target/ci/stages.tsv
 
-for pipeline_stage in ci:preflight fmt:check check ui:check test:web ui:verify-dist test:smoke clippy docs lint:workflows lint:shell lint:spelling machete deny lint:commits test:unit test:integration test:e2e test:doc coverage ci:artifacts; do
+for pipeline_stage in ci:preflight fmt:check check ui:check test:web ui:verify-dist test:smoke test:ui-smoke clippy docs lint:workflows lint:shell lint:spelling machete deny lint:commits test:unit test:integration test:e2e test:ui-e2e test:doc coverage ci:artifacts; do
   printf '\n[local-ci] RUN %s\n' "$pipeline_stage"
   pipeline_stage_started=$(date +%s)
   if mise run "$pipeline_stage"; then

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { cancelJob, type JobDetail, jobDetail, type JobState, type JobSummary } from "../api";
 import { copyText } from "../clipboard";
 import { describeCause, shortId } from "../connection";
-import { deriveLabel } from "../names";
+import { deriveLabel, deriveName } from "../names";
 import { readPresets } from "../presets";
 import { ConfigurationSection } from "./ConfigurationSection";
 import { ErrorCard } from "./ErrorCard";
@@ -64,22 +64,28 @@ export function Dashboard(
 
   useEffect(() => {
     let alive = true;
-    let latest = 0;
+    let inFlight = false;
     const refresh = async () => {
-      const ticket = ++latest;
+      // A slow fetch must not be raced by the next polling tick: overlapping
+      // refreshes would starve the state update whenever latency exceeds the
+      // interval, leaving the dashboard permanently blank.
+      if (inFlight) {
+        return;
+      }
+      inFlight = true;
       try {
         const snapshot = await jobDetail(projectId, jobId);
-        if (!alive || ticket !== latest) {
-          return;
+        if (alive) {
+          setDetail(snapshot);
+          setLoadError(null);
         }
-        setDetail(snapshot);
-        setLoadError(null);
       } catch (cause: unknown) {
-        if (!alive || ticket !== latest) {
-          return;
+        if (alive) {
+          setLoadError(describeCause(cause));
+          onFetchFailure?.(cause);
         }
-        setLoadError(describeCause(cause));
-        onFetchFailure?.(cause);
+      } finally {
+        inFlight = false;
       }
     };
     void refresh();
@@ -104,7 +110,9 @@ export function Dashboard(
   }
 
   const color = STATE_COLORS[detail.state];
-  const label = deriveLabel(summaryOf(detail), readPresets());
+  const summary = summaryOf(detail);
+  const label = deriveLabel(summary, readPresets());
+  const name = deriveName(summary, readPresets());
   const active = detail.state === "queued" || detail.state === "running";
 
   const copy = async () => {
@@ -137,7 +145,7 @@ export function Dashboard(
     <div className="dash">
       <header className="dash-head">
         <div className="dash-title-row">
-          <h1 className="dash-title">{label}</h1>
+          <h1 className="dash-title">{name}</h1>
           <span
             className="dash-badge"
             style={{

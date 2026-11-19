@@ -83,12 +83,11 @@ curl -s "http://127.0.0.1:$PORT/v1/projects/$PROJ/jobs/$JOB/export" -o export.js
 > **First-party client budgets (documented limitation).** The interactive
 > `sls run` _without_ `--detach` and the `sls export` command are **not
 > verified at 20 000 ticks**: the client wait is bounded to ten seconds and the
-> export response bound is one second, while debug-build evaluation of this
+> raw export response bound is thirty seconds, while debug-build evaluation of this
 > scenario takes ~15–20 s and its streamed JSON export is ~21 MB. Both fail
-> visibly with a timeout and the server retains the work; use the `--detach` +
-> job-list polling and public export paths above. Extending the first-party
-> run/export client budgets for streamed timelines is a tracked follow-up; the
-> public export route streams either format over HTTP/1.1 chunked framing (see
+> visibly with a timeout beyond those bounds and the server retains the work; use the `--detach` +
+> job-list polling and public export paths above. Extending the interactive
+> run-wait budget for streamed timelines is a tracked follow-up; the public export route streams either format over HTTP/1.1 chunked framing (see
 > [server-api.md](../../../api/server-api.md)). The E2E acceptance test observes
 > the same: it polls the public job list (light validation) rather than the
 > single-record read, and reads both exports through an HTTP/1.1 client with the

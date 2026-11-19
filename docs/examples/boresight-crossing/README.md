@@ -29,7 +29,7 @@ sls export <job-id> --format csv
 /tmp/sls06-reference/bin/python plot.py export.csv   # -> snr-vs-lateral.png
 ```
 
-For the larger-scenario caveats (interactive `sls run` wait and `sls export` are bounded to 10 s / 1 s
+For the larger-scenario caveats (interactive `sls run` wait and `sls export` are bounded to 10 s / 30 s
 and are not verified at this tick count), see
 [../science/reference/scenario/README.md](../science/reference/scenario/README.md); use `--detach` +
 polling and the public `/export` route.

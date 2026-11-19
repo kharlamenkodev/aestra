@@ -21,6 +21,38 @@ larger contract. Passing smoke does not prove numerical correctness or complete 
 mise run test:smoke
 ```
 
+## Browser UI smoke suite
+
+```sh
+mise run test:ui-smoke
+```
+
+Six cases drive the served UI with headless Chromium against the real `sls`
+binary (built first by the task), under the same 5-minute stage budget; the
+remaining browser catalog cases run in the separate `test:ui-e2e` deep stage
+with a 15-minute budget. The harness invariants:
+
+- Each test owns a private workspace: a temporary project directory under the
+  user's home (the picker starts there) and a private runtime directory. The
+  fixture writes `server.toml` (`port = 0` for ephemeral; a fixed free port only
+  where origin stability is required), spawns `SLS_BIN server serve` with
+  `SLS_RUNTIME_DIR` set, reads the published port from `server.json`, and polls
+  `/v1/health` with matching server identity. All waits are bounded polling; no
+  fixed sleeps. Teardown posts shutdown (when the server still answers) and
+  kills the server process group; the test then deletes its private
+  directories. No test touches a real user runtime or project.
+- The six smoke cases are A1 (the served UI renders brand, open-project empty
+  state, and server identity), A4 (recents survive a server restart on the same
+  fixed port and auto-reopen), C11 (first-run lifecycle: queued, running with a
+  progress bar, succeeded), D16 (Move Away succeeds with the derived name,
+  `20 000 / 20 000`, and the frozen configuration), D18 (cancelling a running
+  job reaches the cancelled terminal state), and C13 (closing the tab never
+  stops a run; a CLI-submitted job appears in the UI within one polling
+  interval).
+- Playwright reports JUnit to `target/ui/smoke-junit.xml` (and
+  `target/ui/e2e-junit.xml` for the deep stage); both are required pipeline
+  artifacts. Headless Chromium comes from `mise run ui:install-browsers`.
+
 The smoke tests launch the actual Cargo-built executable with independently owned runtime and project
 folders:
 
