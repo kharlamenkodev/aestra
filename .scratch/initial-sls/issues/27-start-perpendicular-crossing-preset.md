@@ -8,7 +8,7 @@ tolerance.
 
 **Blocked by:** [26: Start the Move Away preset from the UI](26-start-move-away-preset.md).
 
-**Status:** ready-for-agent
+**Status:** completed
 
 > Read first: `docs/examples/boresight-crossing/README.md` (the parabola claim and trajectory —
 > the committed source of truth), the ticket-26 pipeline files (`presets.ts`,
@@ -92,3 +92,18 @@ fn peaks_snr_at_the_crossing_and_matches_at_the_symmetric_ends() {
 - [ ] The spot-check test passes with a recorded tolerance and a stated rationale; it is independent of the UI code.
 - [ ] `mise run ui:check`, `mise run test:web`, and the full `mise run ci` pass locally after the last edit.
 - [ ] The committed scenario TOMLs are untouched.
+
+## Handoff
+
+Implemented by Kimi (kimi-for-coding, low reasoning) in a subthread of the orchestrator, reviewed
+by DeepSeek V4.1 Flash in one read-only round; ACCEPT with zero blocking findings. The merge is
+`ce87b29`; the final gate passed 21/21 stages with 1118/1118 instrumented tests. Recorded
+non-blocking findings (never silently dropped): F1 (low) — the spot-check comment says tick
+15 000 is "closest approach at y = 0", but the committed sampling has y = +0.0050 m at tick
+15 000 and y = −0.0050 m at 14 999 (exact y = 0 lies between them; assertions unaffected); F2
+(low) — no component test clicks the crossing card to verify its specific label/derived name
+(compositional tests cover it; the live browser case D17 lands in ticket 33); F3 (informational)
+— `trajectory` lives in the component's card table rather than the `Preset` record, matching the
+ticket-26 pattern. Reviewer residual limits: no pipeline rerun, no live browser/server, SNR
+values not independently recomputed, and the spot-check is a qualitative three-point check, not a
+full independent numerical reference.
