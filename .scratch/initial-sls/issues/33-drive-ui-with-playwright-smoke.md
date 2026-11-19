@@ -12,7 +12,7 @@ Chromium. The six smoke cases (A1, A4, C11, D16, D18, C13) run in the smoke stag
 [30: Open the UI from the command line](30-open-ui-from-cli.md),
 [31: Manage server lifecycle from the UI](31-manage-server-lifecycle-from-ui.md).
 
-**Status:** ready-for-agent
+**Status:** completed
 
 > Read first: the specification's Testing Decisions (the 24-case catalog and the smoke
 > shortlist — this ticket implements the browser column), the three design pages under
@@ -113,3 +113,19 @@ The smoke cases (exact expected observations):
 - [ ] `mise run ci` is green locally after the last edit, including the new stages and artifact checks; hosted Linux and macOS jobs stay green.
 - [ ] Every fixture teardown kills its server process group and deletes its private directories; no test touches a real user runtime or project.
 - [ ] EO/Angry Tests review applies to the harness's Rust-adjacent discipline: bounded polling (no fixed sleeps), one observation per test, real binaries only.
+
+## Handoff
+
+Implemented by Kimi (kimi-for-coding, low reasoning) in a subthread of the orchestrator, reviewed
+by DeepSeek V4.1 Flash across five read-only rounds; ACCEPT after round 5 with zero open findings.
+The merge is `4d28018`; the final gate passed 23/23 stages (1123 instrumented tests; smoke 6/6 in
+~77 s; e2e 17/17 in ~142 s; zero leaked server processes). The browser tests proved three real
+product bugs, fixed minimally with regression tests: the dashboard poll raced itself (in-flight
+guard), the dashboard title used the dead deriveName (now per spec), and `sls export` timed out on
+20 000-row exports (raw client bound 1 s → 30 s, documented as the export-specific tier and
+covered by a slow-responder regression test). Spec amendment landed here: cancelled jobs show
+badge and counts, no error card (error card is failed-only) — matching the server's accepted
+cancellation semantics. Reviewer residual limits per round: pipeline inspected rather than rerun
+(final rounds); hosted Linux/macOS CI not observed; the newContext-failure path verified by static
+analysis; six stale `sls server serve` processes from an unrelated two-day-old worktree were noted
+and left alone.
