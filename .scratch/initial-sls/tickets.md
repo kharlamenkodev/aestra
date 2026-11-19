@@ -1,15 +1,16 @@
 # Initial SLS tickets
 
-## Current delivery plan (2026-11-18)
+## Current delivery plan (2026-11-19)
 
 - Tickets 01–17: **all complete**, independently reviewed, committed and verified on main. The
   time-evolving scenarios milestone is done: the committed 20 000-tick evaluation scenario runs
   through `sls` and passes every acceptance check.
 - Tickets 18–33: the **SLS UI** milestone — a browser interface served by the shared loopback
   server with a static configurable port, a server-side project picker, two frozen preset
-  scenarios, a simulation dashboard, and a Playwright browser test layer. The approved
-  specification is [18-web-ui.md](18-web-ui.md); all sixteen tickets are published and
-  `ready-for-agent`. None is implemented yet.
+  scenarios, a simulation dashboard, and a Playwright browser test layer — is **complete**:
+  all sixteen tickets implemented by Kimi (kimi-for-coding) in subthreads, reviewed by DeepSeek
+  V4.1 Flash read-only, accepted, and committed on main. The specification is
+  [18-web-ui.md](18-web-ui.md).
 - The former PDSCH tickets are retained as unnumbered **drafts** for future discussion only.
 
 The time-evolving scenarios milestone is complete; see the
@@ -21,12 +22,10 @@ remain in effect.
 
 ## Current SLS UI handoff
 
-The web UI milestone is specified in [18-web-ui.md](18-web-ui.md) (to-spec template; the visual
-design pages live in [18-web-ui-design/](18-web-ui-design/)) and broken into tickets 18–33 with
-blocking edges. The breakdown was approved by the user.
-
-Ticket32 (the pipeline gate change) is **complete** — see [its handoff](#current-ticket32-handoff).
-The remaining frontier — tickets with no open blockers — is 18, 19, 20, 22.
+The web UI milestone is **complete**: specified in [18-web-ui.md](18-web-ui.md) and delivered by
+tickets 18–33, every ticket independently reviewed (DeepSeek V4.1 Flash, read-only rounds) and
+committed on main with green gates. The final commit is `f3cec66` (flow record) over the ticket-33
+merge `4d28018`. No open tickets remain in the milestone.
 
 ## Current ticket33 handoff
 
