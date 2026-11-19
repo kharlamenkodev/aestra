@@ -28,6 +28,15 @@ blocking edges. The breakdown was approved by the user.
 Ticket32 (the pipeline gate change) is **complete** — see [its handoff](#current-ticket32-handoff).
 The remaining frontier — tickets with no open blockers — is 18, 19, 20, 22.
 
+## Current ticket30 handoff
+
+Ticket30 is **complete, independently accepted, integrated and committed on main at `323b728`**.
+Implemented by Kimi (kimi-for-coding, low reasoning) in a subthread of the orchestrator, reviewed
+by DeepSeek V4.1 Flash across two read-only rounds; ACCEPT after round 2. The final gate passed
+21/21 stages with 1122/1122 instrumented tests. See the
+[ticket30 file](issues/30-open-ui-from-cli.md) for the handoff details and the recorded
+non-blocking note.
+
 ## Current ticket29 handoff
 
 Ticket29 is **complete, independently accepted, integrated and committed on main at `6c6dc5a`**.
@@ -327,7 +336,7 @@ the public core/API/process testing boundaries. Public testing boundaries were c
 | 27     | completed       | [Start the Perpendicular Crossing preset with numerical spot-checks](issues/27-start-perpendicular-crossing-preset.md) | 26                     | The second preset card end-to-end plus a deep test proving the SNR parabola (peak at the crossing, symmetric ends).                                                              |
 | 28     | completed       | [Cancel simulations from the UI](issues/28-cancel-simulations-from-ui.md)                                              | 24                     | Cancel queued/running jobs from the list with the documented 200/202/409/404 semantics rendered honestly.                                                                        |
 | 29     | completed       | [Show the simulation dashboard and copy the job ID](issues/29-show-simulation-dashboard.md)                            | 24                     | The read-only audit dashboard: identity, timestamps, frozen configuration, provenance, error card, and a working Copy Job ID.                                                    |
-| 30     | ready-for-agent | [Open the UI from the command line](issues/30-open-ui-from-cli.md)                                                     | 18                     | sls ui discovers-or-starts the server, prints the stable address, and opens the default browser at it.                                                                           |
+| 30     | completed       | [Open the UI from the command line](issues/30-open-ui-from-cli.md)                                                     | 18                     | sls ui discovers-or-starts the server, prints the stable address, and opens the default browser at it.                                                                           |
 | 31     | ready-for-agent | [Manage server lifecycle from the UI](issues/31-manage-server-lifecycle-from-ui.md)                                    | 21                     | Footer server identity, shutdown with the 409 busy refusal, and a connection-error banner with Retry.                                                                            |
 | 32     | completed       | [Relax the pipeline time gates](issues/32-relax-pipeline-time-gates.md)                                                | None                   | Per-crate nextest runs with own global budgets, all per-test deadlines removed, 5-minute smoke budget, and the frontend check stages wired into the pipeline and CI.             |
 | 33     | ready-for-agent | [Drive the UI with a Playwright smoke suite](issues/33-drive-ui-with-playwright-smoke.md)                              | 26, 28, 29, 30, 31, 32 | A headless-Chromium harness against the real binary: the six smoke cases (A1, A4, C11, D16, D18, C13) under 5 minutes and the remaining browser catalog cases under 15.          |

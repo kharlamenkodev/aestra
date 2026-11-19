@@ -7,7 +7,7 @@ address is stable and bookmarkable.
 
 **Blocked by:** [18: Configure the shared server's port](18-configure-shared-server-port.md).
 
-**Status:** ready-for-agent
+**Status:** completed
 
 > Read first: `crates/sls-cli/src/lib.rs` (the `Commands`/`ServerAction`/`Action`/`Invocation`
 > mapping — add `Ui` alongside `Serve`/`Shutdown`), `crates/sls-cli/src/monitor.rs`
@@ -108,3 +108,16 @@ Action::Ui => {
 - [ ] An opener failure reports the error without stopping the already-started server.
 - [ ] `sls` with no arguments still opens the TUI monitor (existing suites green).
 - [ ] `mise run fmt` and the full `mise run ci` pass locally after the last edit; the e2e test passes on both Linux and macOS CI.
+
+## Handoff
+
+Implemented by Kimi (kimi-for-coding, low reasoning) in a subthread of the orchestrator, reviewed
+by DeepSeek V4.1 Flash across two read-only rounds; ACCEPT after round 2 with zero open findings.
+The merge is `323b728`; the final gate passed 21/21 stages with 1122/1122 instrumented tests
+(`browser.rs` at 92% lines). Round 1 found two findings — the browser e2e fixture polled with a
+sleep and could read an empty/partial recorded file, and the Process fixture was mutated after
+construction — both fixed (event-based output-channel wait; `Process::with_path` secondary
+constructor). Recorded non-blocking note: the opener inherits the CLI's standard streams
+(deliberate; a caller capturing `sls ui` output may stay blocked until the browser closes its
+inherited stdout). Reviewer residual limits: no pipeline rerun; no macOS/Windows execution;
+opener-failure server-survival verified by structure, not end-to-end.
