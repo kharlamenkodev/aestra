@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { ApiError, cancelJob, type JobState, type JobSummary, listAllJobs } from "../api";
+import { cancelJob, type JobState, type JobSummary, listAllJobs } from "../api";
+import { describeCause } from "../connection";
 import { deriveLabel, formatShort } from "../names";
 import { readPresets } from "../presets";
 
@@ -34,12 +35,12 @@ function grouped(value: number): string {
   return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 }
 
-function describe(cause: unknown): string {
-  return cause instanceof ApiError ? cause.detail : String(cause);
-}
-
 export function SimulationList(
-  { projectId, onSelect }: { projectId: string; onSelect?: (jobId: string) => void },
+  { projectId, onSelect, onFetchFailure }: {
+    projectId: string;
+    onSelect?: (jobId: string) => void;
+    onFetchFailure?: (cause: unknown) => void;
+  },
 ) {
   const [jobs, setJobs] = useState<JobSummary[]>([]);
   const [filter, setFilter] = useState<Filter>("all");
@@ -58,7 +59,7 @@ export function SimulationList(
         return next;
       });
     } catch (cause: unknown) {
-      setRowErrors((prev) => new Map(prev).set(job.id, describe(cause)));
+      setRowErrors((prev) => new Map(prev).set(job.id, describeCause(cause)));
     } finally {
       setCancelling((prev) => {
         const next = new Set(prev);
@@ -87,7 +88,8 @@ export function SimulationList(
         if (!alive || ticket !== latest) {
           return;
         }
-        setError(describe(cause));
+        setError(describeCause(cause));
+        onFetchFailure?.(cause);
       }
     };
     void refresh();
@@ -96,7 +98,7 @@ export function SimulationList(
       alive = false;
       clearInterval(timer);
     };
-  }, [projectId]);
+  }, [projectId, onFetchFailure]);
 
   const counts = new Map<Filter, number>();
   for (const option of FILTERS) {

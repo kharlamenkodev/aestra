@@ -64,6 +64,16 @@ function serveProjectWithTwoJobs(): void {
   );
   fetchMock.mockImplementation((url) => {
     const path = String(url);
+    if (path === "/v1/health") {
+      return Promise.resolve(
+        json({ status: "ready", server_id: "3f2a1b8c-12d4-4a5e-9b6c-7d8e9f0ac91d" }),
+      );
+    }
+    if (path === "/v1/server") {
+      return Promise.resolve(
+        json({ server_id: "3f2a1b8c-12d4-4a5e-9b6c-7d8e9f0ac91d" }),
+      );
+    }
     if (path === "/v1/projects") {
       return Promise.resolve(
         json({

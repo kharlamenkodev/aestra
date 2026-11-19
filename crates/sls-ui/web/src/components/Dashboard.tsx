@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { cancelJob, type JobDetail, jobDetail, type JobState, type JobSummary } from "../api";
 import { copyText } from "../clipboard";
+import { describeCause, shortId } from "../connection";
 import { deriveLabel } from "../names";
 import { readPresets } from "../presets";
 import { ConfigurationSection } from "./ConfigurationSection";
@@ -16,14 +17,6 @@ const STATE_COLORS: Record<JobState, string> = {
   failed: "#f87171",
   cancelled: "#989aa2",
 };
-
-function describe(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
-}
-
-function shortId(jobId: string): string {
-  return `${jobId.slice(0, 4)}…${jobId.slice(-4)}`;
-}
 
 function grouped(value: number): string {
   return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
@@ -54,10 +47,11 @@ function subtitleFor(detail: JobDetail, label: string): string {
 }
 
 export function Dashboard(
-  { projectId, jobId, projectRoot }: {
+  { projectId, jobId, projectRoot, onFetchFailure }: {
     projectId: string;
     jobId: string;
     projectRoot: string;
+    onFetchFailure?: (cause: unknown) => void;
   },
 ) {
   const [detail, setDetail] = useState<JobDetail | null>(null);
@@ -84,7 +78,8 @@ export function Dashboard(
         if (!alive || ticket !== latest) {
           return;
         }
-        setLoadError(describe(cause));
+        setLoadError(describeCause(cause));
+        onFetchFailure?.(cause);
       }
     };
     void refresh();
@@ -93,7 +88,7 @@ export function Dashboard(
       alive = false;
       clearInterval(timer);
     };
-  }, [projectId, jobId]);
+  }, [projectId, jobId, onFetchFailure]);
 
   useEffect(() => () => {
     if (copyTimer.current !== null) {
@@ -122,7 +117,7 @@ export function Dashboard(
       }
       copyTimer.current = window.setTimeout(() => setCopied(false), 2000);
     } catch (cause: unknown) {
-      setCopyError(describe(cause));
+      setCopyError(describeCause(cause));
     }
   };
 
@@ -132,7 +127,7 @@ export function Dashboard(
       await cancelJob(projectId, jobId);
       setCancelError(null);
     } catch (cause: unknown) {
-      setCancelError(describe(cause));
+      setCancelError(describeCause(cause));
     } finally {
       setCancelling(false);
     }

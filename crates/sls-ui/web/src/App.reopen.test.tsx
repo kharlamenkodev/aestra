@@ -45,6 +45,36 @@ function missingProject(): Response {
   return problem(422, "invalid_project_root", "project root must be a directory");
 }
 
+function serverIdentity(): Response {
+  return new Response(
+    JSON.stringify({ server_id: "3f2a1b8c-12d4-4a5e-9b6c-7d8e9f0ac91d" }),
+    { status: 200, headers: { "Content-Type": "application/json" } },
+  );
+}
+
+function healthy(): Response {
+  return new Response(
+    JSON.stringify({
+      status: "ready",
+      server_id: "3f2a1b8c-12d4-4a5e-9b6c-7d8e9f0ac91d",
+    }),
+    { status: 200, headers: { "Content-Type": "application/json" } },
+  );
+}
+
+function lifecycleFetch(outcome: () => Response): void {
+  fetchMock.mockImplementation((url) => {
+    const path = String(url);
+    if (path === "/v1/server") {
+      return Promise.resolve(serverIdentity());
+    }
+    if (path === "/v1/health") {
+      return Promise.resolve(healthy());
+    }
+    return Promise.resolve(outcome());
+  });
+}
+
 function listing(path: string, parent: string | null): Response {
   return new Response(
     JSON.stringify({
@@ -61,6 +91,12 @@ function routeFetch(outcomes: Record<string, () => Response>): string[] {
   fetchMock.mockImplementation((url, init) => {
     if (String(url).startsWith("/v1/fs")) {
       return Promise.resolve(listing(RECENT.root, "/home/kharlamenko/projects"));
+    }
+    if (String(url) === "/v1/server") {
+      return Promise.resolve(serverIdentity());
+    }
+    if (String(url) === "/v1/health") {
+      return Promise.resolve(healthy());
     }
     const root = (JSON.parse(String(init?.body)) as { root: string }).root;
     posted.push(root);
@@ -84,7 +120,7 @@ async function clickRecentRow(
 describe("App auto-reopen", () => {
   it("auto_reopens_the_most_recent_project_on_load", async () => {
     window.localStorage.setItem("sls-ui.recents", JSON.stringify([RECENT]));
-    fetchMock.mockResolvedValueOnce(openedProject(RECENT.root));
+    lifecycleFetch(() => openedProject(RECENT.root));
 
     render(<App />);
 
@@ -93,7 +129,7 @@ describe("App auto-reopen", () => {
 
   it("falls_back_to_the_picker_when_the_recent_project_directory_is_gone", async () => {
     window.localStorage.setItem("sls-ui.recents", JSON.stringify([RECENT]));
-    fetchMock.mockResolvedValueOnce(missingProject());
+    lifecycleFetch(missingProject);
 
     render(<App />);
 
@@ -104,7 +140,7 @@ describe("App auto-reopen", () => {
 
   it("forgets_the_recent_project_when_its_directory_is_gone", async () => {
     window.localStorage.setItem("sls-ui.recents", JSON.stringify([RECENT]));
-    fetchMock.mockResolvedValueOnce(missingProject());
+    lifecycleFetch(missingProject);
 
     render(<App />);
     await screen.findByText("project root must be a directory");
@@ -114,9 +150,7 @@ describe("App auto-reopen", () => {
 
   it("keeps_the_recent_project_when_the_failure_is_not_a_missing_root", async () => {
     window.localStorage.setItem("sls-ui.recents", JSON.stringify([RECENT]));
-    fetchMock.mockResolvedValueOnce(
-      problem(500, "job_storage_error", "project storage unavailable"),
-    );
+    lifecycleFetch(() => problem(500, "job_storage_error", "project storage unavailable"));
 
     render(<App />);
     await screen.findByText("project storage unavailable");

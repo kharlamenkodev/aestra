@@ -191,3 +191,31 @@ export async function streamTicks(
 export async function cancelJob(projectId: string, jobId: string): Promise<JobSummary> {
   return postJson<JobSummary>(`/v1/projects/${projectId}/jobs/${jobId}/cancel`, {});
 }
+
+export type ServerInfo = { server_id: string; port: string };
+
+export async function serverInfo(): Promise<ServerInfo> {
+  const body = await getJson<{ server_id?: unknown }>("/v1/server");
+  if (typeof body.server_id !== "string" || body.server_id.length === 0) {
+    throw new Error("server response did not include a boot id");
+  }
+  return { server_id: body.server_id, port: window.location.port };
+}
+
+export async function shutdownServer(): Promise<void> {
+  const response = await fetch("/v1/server/shutdown", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({}),
+  });
+  if (response.status !== 202) {
+    throw await apiErrorFrom(response);
+  }
+}
+
+export async function health(): Promise<void> {
+  const response = await fetch("/v1/health", { method: "GET" });
+  if (response.status !== 200) {
+    throw await apiErrorFrom(response);
+  }
+}
