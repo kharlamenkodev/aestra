@@ -1,3 +1,4 @@
+use crate::browser::{BrowserOpening, SystemBrowser};
 use crate::export::{Export, ExportFiles, Selection};
 use crate::{Action, ExportFormat};
 use serde::Deserialize;
@@ -103,6 +104,12 @@ impl Execution for Application {
             Action::Monitor => {
                 let record = location.connect()?;
                 Monitor::new(HttpClient::new(record.port), &self.project).execute()
+            }
+            Action::Ui => {
+                let record = location.connect()?;
+                let url = format!("http://localhost:{}", record.port);
+                println!("SLS UI: {url}");
+                SystemBrowser::new().open(&url)
             }
         }
     }

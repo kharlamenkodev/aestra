@@ -17,7 +17,7 @@ use scenario::EvaluationWorkflow;
 use sls_server::{Exchange, Failure, HttpClient, ServiceRecord};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
@@ -70,6 +70,48 @@ impl Observation for Workflow<'_> {
                 )?
             };
             std::fs::write(runtime.join("server.json"), bytes)?;
+        }
+        if self.scenario == "browser-ui" {
+            let stub = directory.path().join("browser stub");
+            std::fs::create_dir(&stub)?;
+            let opener = if cfg!(target_os = "macos") {
+                "open"
+            } else {
+                "xdg-open"
+            };
+            use std::os::unix::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o755)
+                .open(stub.join(opener))?
+                .write_all(b"#!/bin/sh\nprintf '%s\\n' \"$1\"\n")?;
+            let process = Process::with_path(&runtime, &project, &["ui"], &stub).launch()?;
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            let mut printed = None;
+            let opened = loop {
+                match process.output.recv_timeout(Duration::from_secs(1)) {
+                    Ok(Ok(line)) if line.starts_with("SLS UI: ") => printed = Some(line),
+                    Ok(Ok(line)) if line.starts_with("http://localhost:") => break line,
+                    Ok(Ok(_)) => {}
+                    Ok(Err(error)) => return Err(error.into()),
+                    Err(_) => {
+                        if std::time::Instant::now() >= deadline {
+                            return Err("the browser stub never echoed the URL".into());
+                        }
+                    }
+                }
+            };
+            let exit = process.exit()?;
+            let record: ServiceRecord =
+                serde_json::from_slice(&std::fs::read(runtime.join("server.json"))?)?;
+            return Ok(serde_json::json!({
+                "exit": exit,
+                "printed": printed.ok_or("the SLS UI line missing")?,
+                "opened": opened,
+                "port": record.port
+            }));
         }
         let startup_gate = if self.scenario == "concurrent" {
             use std::os::unix::fs::DirBuilderExt;
@@ -277,11 +319,24 @@ pub(super) struct Process<'a> {
     project: &'a Path,
     arguments: &'a [&'a str],
     terminal: bool,
+    prepend_path: Option<PathBuf>,
 }
 
 impl<'a> Process<'a> {
     pub(super) fn new(runtime: &'a Path, project: &'a Path, arguments: &'a [&'a str]) -> Self {
         Self::with_terminal(runtime, project, arguments, false)
+    }
+
+    fn with_path(
+        runtime: &'a Path,
+        project: &'a Path,
+        arguments: &'a [&'a str],
+        prepend_path: &'a Path,
+    ) -> Self {
+        Self {
+            prepend_path: Some(prepend_path.to_path_buf()),
+            ..Self::new(runtime, project, arguments)
+        }
     }
 
     fn with_terminal(
@@ -295,6 +350,7 @@ impl<'a> Process<'a> {
             project,
             arguments,
             terminal,
+            prepend_path: None,
         }
     }
 }
@@ -331,7 +387,8 @@ impl Launch for Process<'_> {
             Some((_, slave)) => Stdio::from(slave.try_clone()?),
             None => Stdio::piped(),
         };
-        let mut child = Command::new(env!("CARGO_BIN_EXE_sls"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_sls"));
+        command
             .args(self.arguments)
             .env("SLS_RUNTIME_DIR", self.runtime)
             .env_remove("SLS_PORT")
@@ -339,8 +396,14 @@ impl Launch for Process<'_> {
             .stdin(Stdio::piped())
             .stdout(stdout)
             .stderr(Stdio::inherit())
-            .process_group(0)
-            .spawn()?;
+            .process_group(0);
+        if let Some(directory) = &self.prepend_path {
+            let existing = std::env::var_os("PATH").unwrap_or_default();
+            let mut paths = vec![directory.clone()];
+            paths.extend(std::env::split_paths(&existing));
+            command.env("PATH", std::env::join_paths(paths)?);
+        }
+        let mut child = command.spawn()?;
         let stdout: Box<dyn std::io::Read + Send> = match terminal {
             Some((master, _)) => Box::new(master),
             None => Box::new(child.stdout.take().ok_or("stdout pipe")?),

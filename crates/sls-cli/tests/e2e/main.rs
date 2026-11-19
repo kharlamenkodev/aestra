@@ -520,6 +520,24 @@ fn displays_the_actual_monitor_cancellation_outcome() {
 }
 
 #[test]
+fn opens_the_default_browser_at_the_discovered_address() {
+    let observed = Workflow::new("browser-ui")
+        .observe()
+        .expect("open the UI in the stubbed browser");
+    let port = observed["port"].as_u64().expect("published port");
+    assert_eq!(
+        observed,
+        serde_json::json!({
+            "exit": 0,
+            "printed": format!("SLS UI: http://localhost:{port}"),
+            "opened": format!("http://localhost:{port}"),
+            "port": port
+        }),
+        "the stub-recorded URL and the stdout line must match the discovered server.json port"
+    );
+}
+
+#[test]
 fn reports_a_clear_failure_when_the_configured_port_is_taken() {
     let conflict = HeldPort::new(&["server", "serve"])
         .outcome()

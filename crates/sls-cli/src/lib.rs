@@ -2,6 +2,7 @@
 //!
 //! The default invocation opens a project monitor through the shared loopback service.
 
+mod browser;
 mod monitor;
 mod submission;
 pub use monitor::{Application, Execution, JobTable, ResultTable, Table};
@@ -45,6 +46,8 @@ enum Commands {
         #[arg(long)]
         output: Option<std::path::PathBuf>,
     },
+    /// Open the SLS UI in the default browser.
+    Ui,
     /// Control the shared loopback server.
     Server {
         #[command(subcommand)]
@@ -90,6 +93,8 @@ pub enum Action {
     },
     /// Open the selected project's monitor.
     Monitor,
+    /// Open the SLS UI in the default browser.
+    Ui,
     /// Run the service in the foreground (internal startup protocol).
     Serve,
     /// Shut down an existing service without starting one.
@@ -122,6 +127,7 @@ where
     fn action(&self) -> Result<Action, clap::Error> {
         Ok(match Cli::try_parse_from(self.arguments.clone())?.command {
             None => Action::Monitor,
+            Some(Commands::Ui) => Action::Ui,
             Some(Commands::Run { config, detach }) => Action::Run { config, detach },
             Some(Commands::Export {
                 job_id,
@@ -191,6 +197,15 @@ mod tests {
             "explicit shutdown must dispatch its discover-only lifecycle operation"
         );
     }
+    #[test]
+    fn maps_the_ui_subcommand_to_the_ui_action() {
+        assert_eq!(
+            CommandLine::new(["sls", "ui"]).action().expect("parse ui"),
+            Action::Ui,
+            "the ui subcommand must select the browser-opening action"
+        );
+    }
+
     #[test]
     fn selects_the_foreground_service_for_automatic_startup() {
         assert_eq!(
