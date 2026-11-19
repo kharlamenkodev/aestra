@@ -100,6 +100,35 @@ export type JobPage = {
   next_cursor: string | null;
 };
 
+export type JobError = {
+  code: string;
+  message: string;
+};
+
+export type ResolvedConfiguration = {
+  kind?: string;
+  radio?: { subcarrier_spacing_hz?: number };
+};
+
+export type JobDetail = {
+  id: string;
+  project_id: string;
+  state: JobState;
+  admission_sequence: number;
+  cancellation_requested: boolean;
+  progress: JobProgress;
+  created_at: string;
+  started_at?: string;
+  finished_at?: string;
+  configuration: ResolvedConfiguration;
+  provenance: unknown;
+  error?: JobError;
+  record_version: number;
+};
+
+export function jobDetail(projectId: string, jobId: string): Promise<JobDetail> {
+  return getJson<JobDetail>(`/v1/projects/${projectId}/jobs/${jobId}`);
+}
 export function listJobs(projectId: string, cursor?: string): Promise<JobPage> {
   const suffix = cursor === undefined ? "" : `?cursor=${encodeURIComponent(cursor)}`;
   return getJson<JobPage>(`/v1/projects/${projectId}/jobs${suffix}`);

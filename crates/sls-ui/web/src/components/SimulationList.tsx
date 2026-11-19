@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import { ApiError, cancelJob, type JobState, type JobSummary, listAllJobs } from "../api";
 import { deriveLabel, formatShort } from "../names";
-
-const PRESETS_KEY = "sls-ui.presets";
+import { readPresets } from "../presets";
 
 const STATE_COLORS: Record<JobState, string> = {
   queued: "#d4a72c",
@@ -23,29 +22,6 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: "cancelled", label: "Cancelled" },
 ];
 
-function readPresets(): Map<string, string> {
-  const raw = window.localStorage.getItem(PRESETS_KEY);
-  if (raw === null) {
-    return new Map();
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return new Map();
-  }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    return new Map();
-  }
-  const presets = new Map<string, string>();
-  for (const [id, label] of Object.entries(parsed)) {
-    if (typeof label === "string") {
-      presets.set(id, label);
-    }
-  }
-  return presets;
-}
-
 function progressPercent(job: JobSummary): number | null {
   const progress = job.progress;
   if (progress === undefined || progress.total_points === 0) {
@@ -62,7 +38,9 @@ function describe(cause: unknown): string {
   return cause instanceof ApiError ? cause.detail : String(cause);
 }
 
-export function SimulationList({ projectId }: { projectId: string }) {
+export function SimulationList(
+  { projectId, onSelect }: { projectId: string; onSelect?: (jobId: string) => void },
+) {
   const [jobs, setJobs] = useState<JobSummary[]>([]);
   const [filter, setFilter] = useState<Filter>("all");
   const [error, setError] = useState<string | null>(null);
@@ -152,7 +130,12 @@ export function SimulationList({ projectId }: { projectId: string }) {
           const progress = job.progress;
           const withBar = active && percent !== null && progress !== undefined;
           return (
-            <div className="sim-row" key={job.id}>
+            <div
+              className="sim-row"
+              key={job.id}
+              onClick={() => onSelect?.(job.id)}
+              style={onSelect === undefined ? undefined : { cursor: "pointer" }}
+            >
               <div className="sim-head">
                 <span
                   className="dot"
@@ -183,7 +166,10 @@ export function SimulationList({ projectId }: { projectId: string }) {
                     type="button"
                     className="btn dang row-cancel"
                     disabled={cancelling.has(job.id)}
-                    onClick={() => void cancel(job)}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      void cancel(job);
+                    }}
                   >
                     ■ Cancel
                   </button>

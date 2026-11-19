@@ -32,24 +32,35 @@ export const PERPENDICULAR_CROSSING: Preset = {
 };
 
 export function rememberPresetLabel(jobId: string, label: string): void {
-  const raw = window.localStorage.getItem(PRESETS_KEY);
   const labels: Record<string, string> = {};
-  if (raw !== null) {
-    try {
-      const parsed: unknown = JSON.parse(raw);
-      if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-        for (const [id, value] of Object.entries(parsed)) {
-          if (typeof value === "string") {
-            labels[id] = value;
-          }
-        }
-      }
-    } catch {
-      // A damaged map starts over; the list tolerates the same.
-    }
+  for (const [id, value] of readPresets()) {
+    labels[id] = value;
   }
   labels[jobId] = label;
   window.localStorage.setItem(PRESETS_KEY, JSON.stringify(labels));
+}
+
+export function readPresets(): Map<string, string> {
+  const raw = window.localStorage.getItem(PRESETS_KEY);
+  if (raw === null) {
+    return new Map();
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return new Map();
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return new Map();
+  }
+  const presets = new Map<string, string>();
+  for (const [id, label] of Object.entries(parsed)) {
+    if (typeof label === "string") {
+      presets.set(id, label);
+    }
+  }
+  return presets;
 }
 
 async function fetchAssetText(url: string): Promise<string> {

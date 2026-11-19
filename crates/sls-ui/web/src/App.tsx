@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, openProject, type Project } from "./api";
+import { Dashboard } from "./components/Dashboard";
 import { NewSimulationModal } from "./components/NewSimulationModal";
 import { ProjectPicker } from "./components/ProjectPicker";
 import { ProjectSwitcher } from "./components/ProjectSwitcher";
@@ -23,12 +24,14 @@ export function App() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const reopened = useRef(false);
 
   const open = useCallback(async (root: string, dropMissingRecent = false) => {
     try {
       const opened = await openProject(root);
       setProject(opened);
+      setSelectedJobId(null);
       remember({ root: opened.root, name: opened.name });
       setOpenError(null);
       setPickerOpen(false);
@@ -71,7 +74,9 @@ export function App() {
           <span className="version">v0.1</span>
         </header>
         <ProjectSwitcher project={project} onOpenPicker={() => setPickerOpen(true)} />
-        {project === null ? null : <SimulationList projectId={project.id} />}
+        {project === null
+          ? null
+          : <SimulationList projectId={project.id} onSelect={setSelectedJobId} />}
         <button
           type="button"
           className="new-simulation"
@@ -89,11 +94,20 @@ export function App() {
               <p>Pick a folder on this machine to see its simulations.</p>
             </section>
           )
-          : (
+          : selectedJobId === null
+          ? (
             <section className="empty-state">
               <h1>No simulations yet</h1>
               <p>{project.name} has no simulations.</p>
             </section>
+          )
+          : (
+            <Dashboard
+              key={selectedJobId}
+              projectId={project.id}
+              jobId={selectedJobId}
+              projectRoot={project.root}
+            />
           )}
       </main>
       {pickerOpen
