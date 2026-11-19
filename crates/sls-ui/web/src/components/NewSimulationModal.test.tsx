@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NewSimulationModal } from "./NewSimulationModal";
@@ -12,6 +12,10 @@ function Harness() {
 
 function renderModal() {
   return render(<Harness />);
+}
+
+function moveAwayCard(): HTMLElement {
+  return screen.getByText("Move Away").closest(".pcard") as HTMLElement;
 }
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -102,10 +106,33 @@ describe("NewSimulationModal", () => {
     ]);
   });
 
+  it("renders_the_perpendicular_crossing_card_with_its_fixed_metadata", () => {
+    renderModal();
+
+    const card = screen.getByText("Perpendicular Crossing").closest(".pcard");
+    const text = (selector: string): string | null | undefined =>
+      card?.querySelector(selector)?.textContent;
+    expect([
+      ...(card === null
+        ? []
+        : Array.from(card.querySelectorAll(".tag"), (node) => node.textContent)),
+      text(".preset-desc"),
+      text(".preset-path"),
+      text(".start"),
+    ]).toEqual([
+      "link.uma-los.timeline",
+      "30 000 ticks",
+      "30 s",
+      "The UE crosses the beam at a fixed range, ±150 m across boresight. SNR traces a parabola peaking at closest approach.",
+      "UE [100,−150,1.5] → [100,+150,1.5] · 10 m/s",
+      "Start simulation",
+    ]);
+  });
+
   it("submits_configuration_then_ticks_in_order", async () => {
     const release = stubHappyPath();
     renderModal();
-    fireEvent.click(screen.getByRole("button", { name: "Start simulation" }));
+    fireEvent.click(within(moveAwayCard()).getByRole("button", { name: "Start simulation" }));
     await release();
 
     const urls = fetchMock.mock.calls.map((call) => String(call[0]));
@@ -120,7 +147,7 @@ describe("NewSimulationModal", () => {
   it("sends_the_declared_tick_count_header_matching_the_asset_lines", async () => {
     const release = stubHappyPath();
     renderModal();
-    fireEvent.click(screen.getByRole("button", { name: "Start simulation" }));
+    fireEvent.click(within(moveAwayCard()).getByRole("button", { name: "Start simulation" }));
     await release();
 
     const ticksCall = fetchMock.mock.calls.find((call) =>
@@ -136,7 +163,7 @@ describe("NewSimulationModal", () => {
         Promise.resolve(problemResponse(422, "invalid_configuration", "tick stream exploded")),
     });
     renderModal();
-    fireEvent.click(screen.getByRole("button", { name: "Start simulation" }));
+    fireEvent.click(within(moveAwayCard()).getByRole("button", { name: "Start simulation" }));
 
     await screen.findByText("tick stream exploded");
 
@@ -161,7 +188,7 @@ describe("NewSimulationModal", () => {
         Promise.resolve(problemResponse(422, "invalid_configuration", "tick stream exploded")),
     });
     renderModal();
-    fireEvent.click(screen.getByRole("button", { name: "Start simulation" }));
+    fireEvent.click(within(moveAwayCard()).getByRole("button", { name: "Start simulation" }));
 
     await screen.findByText("tick stream exploded");
 
@@ -176,7 +203,7 @@ describe("NewSimulationModal", () => {
     );
     const release = stubHappyPath();
     renderModal();
-    fireEvent.click(screen.getByRole("button", { name: "Start simulation" }));
+    fireEvent.click(within(moveAwayCard()).getByRole("button", { name: "Start simulation" }));
     await release();
 
     const stored = window.localStorage.getItem("sls-ui.presets");
@@ -189,7 +216,7 @@ describe("NewSimulationModal", () => {
   it("disables_start_while_a_submission_is_in_flight", async () => {
     const release = stubHappyPath();
     renderModal();
-    const start = screen.getByRole("button", { name: "Start simulation" });
+    const start = within(moveAwayCard()).getByRole("button", { name: "Start simulation" });
     fireEvent.click(start);
 
     expect(start).toBeDisabled();

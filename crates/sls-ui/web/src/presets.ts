@@ -1,7 +1,7 @@
 import { admitJob, ApiError, cancelJob, getJson, streamTicks } from "./api";
 
 export type Preset = {
-  id: "move-away";
+  id: "move-away" | "perpendicular-crossing";
   label: string;
   description: string;
   tags: string[]; // "link.uma-los.timeline", "20 000 ticks", "10 s"
@@ -19,6 +19,16 @@ export const MOVE_AWAY: Preset = {
   tags: ["link.uma-los.timeline", "20 000 ticks", "10 s"],
   configUrl: "/move-away/configuration.json",
   ticksUrl: "/move-away/ticks.jsonl",
+};
+
+export const PERPENDICULAR_CROSSING: Preset = {
+  id: "perpendicular-crossing",
+  label: "Perpendicular Crossing",
+  description:
+    "The UE crosses the beam at a fixed range, ±150 m across boresight. SNR traces a parabola peaking at closest approach.",
+  tags: ["link.uma-los.timeline", "30 000 ticks", "30 s"],
+  configUrl: "/perpendicular-crossing/configuration.json",
+  ticksUrl: "/perpendicular-crossing/ticks.jsonl",
 };
 
 export function rememberPresetLabel(jobId: string, label: string): void {

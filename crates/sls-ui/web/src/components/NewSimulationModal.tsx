@@ -1,9 +1,48 @@
 import { useState } from "react";
 import { ApiError } from "../api";
-import { MOVE_AWAY, submitPreset } from "../presets";
+import { MOVE_AWAY, PERPENDICULAR_CROSSING, type Preset, submitPreset } from "../presets";
 
 function describe(cause: unknown): string {
   return cause instanceof ApiError ? cause.detail : String(cause);
+}
+
+const CARDS: { preset: Preset; trajectory: string }[] = [
+  {
+    preset: MOVE_AWAY,
+    trajectory: "UE [100,0,1.5] → [200,0,1.5] · 10 m/s",
+  },
+  {
+    preset: PERPENDICULAR_CROSSING,
+    trajectory: "UE [100,−150,1.5] → [100,+150,1.5] · 10 m/s",
+  },
+];
+
+function PresetCard(
+  { preset, trajectory, submitting, onStart }: {
+    preset: Preset;
+    trajectory: string;
+    submitting: boolean;
+    onStart: (preset: Preset) => void;
+  },
+) {
+  return (
+    <div className="pcard">
+      <div className="preset-tags">
+        {preset.tags.map((tag) => <span key={tag} className="tag">{tag}</span>)}
+      </div>
+      <div className="preset-name">{preset.label}</div>
+      <p className="preset-desc muted">{preset.description}</p>
+      <div className="preset-path muted mono">{trajectory}</div>
+      <button
+        type="button"
+        className="start"
+        disabled={submitting}
+        onClick={() => onStart(preset)}
+      >
+        Start simulation
+      </button>
+    </div>
+  );
 }
 
 export function NewSimulationModal(
@@ -12,11 +51,11 @@ export function NewSimulationModal(
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const start = async () => {
+  const start = async (preset: Preset) => {
     setSubmitting(true);
     setError(null);
     try {
-      await submitPreset(projectId, MOVE_AWAY);
+      await submitPreset(projectId, preset);
       onClose();
     } catch (cause: unknown) {
       setError(describe(cause));
@@ -39,22 +78,15 @@ export function NewSimulationModal(
           <button type="button" className="picker-close" onClick={onClose}>✕</button>
         </div>
         <div className="preset-grid">
-          <div className="pcard">
-            <div className="preset-tags">
-              {MOVE_AWAY.tags.map((tag) => <span key={tag} className="tag">{tag}</span>)}
-            </div>
-            <div className="preset-name">{MOVE_AWAY.label}</div>
-            <p className="preset-desc muted">{MOVE_AWAY.description}</p>
-            <div className="preset-path muted mono">UE [100,0,1.5] → [200,0,1.5] · 10 m/s</div>
-            <button
-              type="button"
-              className="start"
-              disabled={submitting}
-              onClick={() => void start()}
-            >
-              Start simulation
-            </button>
-          </div>
+          {CARDS.map(({ preset, trajectory }) => (
+            <PresetCard
+              key={preset.id}
+              preset={preset}
+              trajectory={trajectory}
+              submitting={submitting}
+              onStart={(selected) => void start(selected)}
+            />
+          ))}
         </div>
         {error === null ? null : <p className="preset-error">{error}</p>}
         <p className="preset-foot muted">
