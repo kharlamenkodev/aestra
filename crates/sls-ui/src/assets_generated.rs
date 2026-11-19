@@ -3,13 +3,13 @@
 /// The exact-match lookup from one URL path to its embedded asset.
 pub fn lookup(path: &str) -> Option<Asset> {
     match path {
-        "/assets/index-AcAFhRSZ.js" => Some(Asset {
-            bytes: include_bytes!("../dist/assets/index-AcAFhRSZ.js"),
-            content_type: "application/javascript",
-        }),
         "/assets/index-BZaTV3Qv.css" => Some(Asset {
             bytes: include_bytes!("../dist/assets/index-BZaTV3Qv.css"),
             content_type: "text/css; charset=utf-8",
+        }),
+        "/assets/index-Q-U7cof2.js" => Some(Asset {
+            bytes: include_bytes!("../dist/assets/index-Q-U7cof2.js"),
+            content_type: "application/javascript",
         }),
         "/index.html" => Some(Asset {
             bytes: include_bytes!("../dist/index.html"),

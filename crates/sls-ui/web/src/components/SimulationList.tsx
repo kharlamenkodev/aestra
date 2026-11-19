@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ApiError, type JobState, type JobSummary, listAllJobs } from "../api";
+import { ApiError, cancelJob, type JobState, type JobSummary, listAllJobs } from "../api";
 import { deriveLabel, formatShort } from "../names";
 
 const PRESETS_KEY = "sls-ui.presets";
@@ -67,6 +67,28 @@ export function SimulationList({ projectId }: { projectId: string }) {
   const [filter, setFilter] = useState<Filter>("all");
   const [error, setError] = useState<string | null>(null);
   const [presets, setPresets] = useState(readPresets);
+  const [cancelling, setCancelling] = useState<Set<string>>(new Set());
+  const [rowErrors, setRowErrors] = useState<Map<string, string>>(new Map());
+
+  const cancel = async (job: JobSummary) => {
+    setCancelling((prev) => new Set(prev).add(job.id));
+    try {
+      await cancelJob(projectId, job.id);
+      setRowErrors((prev) => {
+        const next = new Map(prev);
+        next.delete(job.id);
+        return next;
+      });
+    } catch (cause: unknown) {
+      setRowErrors((prev) => new Map(prev).set(job.id, describe(cause)));
+    } finally {
+      setCancelling((prev) => {
+        const next = new Set(prev);
+        next.delete(job.id);
+        return next;
+      });
+    }
+  };
 
   useEffect(() => {
     let alive = true;
@@ -152,10 +174,22 @@ export function SimulationList({ projectId }: { projectId: string }) {
                       {grouped(progress.completed_points)} / {grouped(progress.total_points)}{" "}
                       ticks · {job.state}
                     </div>
-                    <button type="button" className="btn dang row-cancel" disabled>■ Cancel</button>
                   </>
                 )
                 : null}
+              {active
+                ? (
+                  <button
+                    type="button"
+                    className="btn dang row-cancel"
+                    disabled={cancelling.has(job.id)}
+                    onClick={() => void cancel(job)}
+                  >
+                    ■ Cancel
+                  </button>
+                )
+                : null}
+              {rowErrors.has(job.id) ? <p className="sim-error">{rowErrors.get(job.id)}</p> : null}
             </div>
           );
         })}

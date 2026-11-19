@@ -159,6 +159,6 @@ export async function streamTicks(
   }
 }
 
-export async function cancelJob(projectId: string, jobId: string): Promise<void> {
-  await postJson<unknown>(`/v1/projects/${projectId}/jobs/${jobId}/cancel`, {});
+export async function cancelJob(projectId: string, jobId: string): Promise<JobSummary> {
+  return postJson<JobSummary>(`/v1/projects/${projectId}/jobs/${jobId}/cancel`, {});
 }
