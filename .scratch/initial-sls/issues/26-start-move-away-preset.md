@@ -9,7 +9,7 @@ job, mirroring the CLI.
 **Blocked by:** [24: List simulations with filters and progress](24-list-simulations-in-ui.md),
 [25: Generate the wire-format preset assets](25-generate-preset-assets.md).
 
-**Status:** ready-for-agent
+**Status:** completed
 
 > Read first: the design page [`../18-web-ui-design/new-simulation.html`](../18-web-ui-design/new-simulation.html)
 > (Move Away card), `docs/api/server-api.md` ("TOML submission" and "Timeline scenario
@@ -90,3 +90,14 @@ ticket 33):
 - [ ] Submission order, `X-Tick-Count`, and cancel-on-failure match the documented contract and CLI behavior.
 - [ ] `mise run ui:check` and `mise run test:web` pass; `mise run fmt` and the full `mise run ci` are green locally after the last edit.
 - [ ] No TOML parsing anywhere in the browser runtime.
+
+## Handoff
+
+Implemented by Kimi (kimi-for-coding, low reasoning) in a subthread of the orchestrator, reviewed
+by DeepSeek V4.1 Flash across two read-only rounds; ACCEPT after round 2 with zero open findings.
+The merge is `dde139d`; the final gate passed 21/21 stages (1117 instrumented tests, 52 web
+tests). Round 1 found one HIGH defect — `cancelJob` sent a bare POST with no JSON content type or
+body, so the server would answer 415 and failed-stream jobs would stay queued forever — plus two
+test-intent gaps (card metadata, label merge/success-only); all fixed and verified. Reviewer
+residual limits: pipeline inspected rather than rerun; no live browser/server; no real
+20 000-tick run (ticket 33); visual fidelity static only.
