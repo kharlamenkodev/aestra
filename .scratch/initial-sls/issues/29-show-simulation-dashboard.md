@@ -8,7 +8,7 @@ card for failed/cancelled jobs, and a Copy Job ID button that puts the UUID on t
 
 **Blocked by:** [24: List simulations with filters and progress](24-list-simulations-in-ui.md).
 
-**Status:** ready-for-agent
+**Status:** completed
 
 > Read first: the design page [`../18-web-ui-design/main.html`](../18-web-ui-design/main.html)
 > (every dashboard block), the Jobs schema in `docs/api/openapi.yaml` (exact field names for
@@ -80,3 +80,16 @@ Vitest, mocked `fetch` (use cases E20, E22 + clipboard):
 - [ ] Copy Job ID yields the full UUID; the fallback works without the Clipboard API.
 - [ ] `mise run ui:check` and `mise run test:web` pass; `mise run fmt` and the full `mise run ci` are green locally after the last edit.
 - [ ] The browser e2e `E21` (copy → `sls export`) is left for ticket 33 and must not be simulated here.
+
+## Handoff
+
+Implemented by Kimi (kimi-for-coding, low reasoning) in a subthread of the orchestrator, reviewed
+by DeepSeek V4.1 Flash across three read-only rounds; ACCEPT after round 3 with zero open
+findings. The merge is `6c6dc5a`; the final gate passed 21/21 stages (1118 instrumented tests, 66
+web tests). Rounds: (1) HOLD — five findings (tests observed less than their names claimed, CSS
+regression on the row Cancel button, cross-component storage import, stale previous job on row
+switch, terminal jobs rendering a live bar); (2) HOLD — the row-switch regression test was
+ineffective (exact-match on the full copy-button text always null); (3) ACCEPT with a
+mutation-verified discriminating test. Reviewer residual limits: no pipeline rerun; no real
+browser clipboard exercise; visual parity code-inspected only; the FINISHED meta card is
+code-inspected rather than test-covered.
