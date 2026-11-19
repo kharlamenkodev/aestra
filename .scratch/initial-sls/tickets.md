@@ -28,6 +28,15 @@ blocking edges. The breakdown was approved by the user.
 Ticket32 (the pipeline gate change) is **complete** — see [its handoff](#current-ticket32-handoff).
 The remaining frontier — tickets with no open blockers — is 18, 19, 20, 22.
 
+## Current ticket28 handoff
+
+Ticket28 is **complete, independently accepted, integrated and committed on main at `38a5024`**.
+Implemented by Kimi (kimi-for-coding, low reasoning) in a subthread of the orchestrator, reviewed
+by DeepSeek V4.1 Flash across three read-only rounds; ACCEPT after round 3. The final gate passed
+21/21 stages (1118 instrumented tests, 57 web tests). See the
+[ticket28 file](issues/28-cancel-simulations-from-ui.md) for the handoff details and the recorded
+non-blocking notes.
+
 ## Current ticket27 handoff
 
 Ticket27 is **complete, independently accepted, integrated and committed on main at `ce87b29`**.
@@ -307,7 +316,7 @@ the public core/API/process testing boundaries. Public testing boundaries were c
 | 25     | completed       | [Generate the wire-format preset assets](issues/25-generate-preset-assets.md)                                          | 19                     | Committed configuration.json + ticks.jsonl for both presets, generated from the committed TOMLs, with a byte-reproducibility test.                                               |
 | 26     | completed       | [Start the Move Away preset from the UI](issues/26-start-move-away-preset.md)                                          | 24, 25                 | The New Simulation modal with the Move Away card submits the preset assets through the public API and reaches succeeded with a derived name.                                     |
 | 27     | completed       | [Start the Perpendicular Crossing preset with numerical spot-checks](issues/27-start-perpendicular-crossing-preset.md) | 26                     | The second preset card end-to-end plus a deep test proving the SNR parabola (peak at the crossing, symmetric ends).                                                              |
-| 28     | ready-for-agent | [Cancel simulations from the UI](issues/28-cancel-simulations-from-ui.md)                                              | 24                     | Cancel queued/running jobs from the list with the documented 200/202/409/404 semantics rendered honestly.                                                                        |
+| 28     | completed       | [Cancel simulations from the UI](issues/28-cancel-simulations-from-ui.md)                                              | 24                     | Cancel queued/running jobs from the list with the documented 200/202/409/404 semantics rendered honestly.                                                                        |
 | 29     | ready-for-agent | [Show the simulation dashboard and copy the job ID](issues/29-show-simulation-dashboard.md)                            | 24                     | The read-only audit dashboard: identity, timestamps, frozen configuration, provenance, error card, and a working Copy Job ID.                                                    |
 | 30     | ready-for-agent | [Open the UI from the command line](issues/30-open-ui-from-cli.md)                                                     | 18                     | sls ui discovers-or-starts the server, prints the stable address, and opens the default browser at it.                                                                           |
 | 31     | ready-for-agent | [Manage server lifecycle from the UI](issues/31-manage-server-lifecycle-from-ui.md)                                    | 21                     | Footer server identity, shutdown with the 409 busy refusal, and a connection-error banner with Retry.                                                                            |

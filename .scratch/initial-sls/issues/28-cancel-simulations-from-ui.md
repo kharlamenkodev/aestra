@@ -7,7 +7,7 @@ unknown jobs shown as readable errors.
 
 **Blocked by:** [24: List simulations with filters and progress](24-list-simulations-in-ui.md).
 
-**Status:** ready-for-agent
+**Status:** completed
 
 > Read first: `docs/api/server-api.md` ("Queue, cancellation and owned execution" — the exact
 > cancel semantics: queued → `200` cancelled, running → `202` with `cancellation_requested`,
@@ -68,3 +68,16 @@ Vitest, mocked `fetch` (use case D19 parts; live cancel flows are browser e2e in
 - [ ] The next poll renders the cancelled state with the gray dot and no fabricated result.
 - [ ] `mise run ui:check` and `mise run test:web` pass; `mise run fmt` and the full `mise run ci` are green locally after the last edit.
 - [ ] No confirmation dialog, no optimistic state — the server's snapshot is the only truth.
+
+## Handoff
+
+Implemented by Kimi (kimi-for-coding, low reasoning) in a subthread of the orchestrator, reviewed
+by DeepSeek V4.1 Flash across three read-only rounds; ACCEPT after round 3 with zero blocking
+findings. The merge is `38a5024`; the final gate passed 21/21 stages (1118 instrumented tests, 57
+web tests). Rounds: (1) HOLD — the running-row cancel test passed on the old disabled-button code
+and the queued test never asserted the request; (2) HOLD — the 202 acceptance was sampled before
+the promise settled (a 202-rejecting mutant passed); (3) ACCEPT. Recorded non-blocking notes
+(never silently dropped): no post-settlement re-enable assertion (the `finally` re-enable is
+untested — optional hardening), and the disabled-button mutant fails with a TypeError before the
+intended field diff (diagnostic-only). Reviewer residual limits: no full pipeline rerun (focused
+Vitest + web suite run instead); no live browser/server cancel flow (ticket 33).
