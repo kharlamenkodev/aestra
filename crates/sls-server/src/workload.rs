@@ -13,7 +13,9 @@ use sls_core::{
     Antenna, Direction as Ray, Element, EndpointResponse, Orientation as Rotation, OrientedLink,
     Parameters, Response,
 };
-pub(crate) use timeline::{FrameContract, TimelineEvaluation, TimelineInput, TimelineWorkload};
+pub(crate) use timeline::{
+    FrameContract, TimelineEvaluation, TimelineInput, TimelineScenario, TimelineWorkload,
+};
 
 #[derive(Deserialize)]
 #[serde(tag = "kind")]

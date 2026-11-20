@@ -909,6 +909,9 @@ mod timeline;
 #[path = "http/presets.rs"]
 mod presets;
 
+#[path = "http/scenarios.rs"]
+mod scenarios;
+
 #[path = "http/export.rs"]
 mod export;
 

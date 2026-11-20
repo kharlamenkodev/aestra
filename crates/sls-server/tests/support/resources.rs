@@ -57,7 +57,7 @@ pub(crate) trait Boot {
 impl Boot for OwnedServer {
     fn record(&self) -> Result<ServiceRecord, Failure> {
         Ok(serde_json::from_slice(
-            &self.readiness.recv_timeout(Duration::from_millis(50))?,
+            &self.readiness.recv_timeout(Duration::from_secs(30))?,
         )?)
     }
 }

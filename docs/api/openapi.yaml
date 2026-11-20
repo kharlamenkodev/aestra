@@ -92,6 +92,34 @@ paths:
                 const: no-store
         default:
           $ref: "#/components/responses/Problem"
+  /v1/scenarios:
+    get:
+      operationId: listScenarios
+      summary: List the server-owned scenario catalog (metadata only)
+      tags:
+        - Server
+      responses:
+        "200":
+          description: >-
+            Metadata for each bundled scenario: id, label, description, tags,
+            trajectory, and tick_count. No configuration or tick content is ever
+            returned.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ScenarioMetadata"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                format: uuid
+            Cache-Control:
+              schema:
+                const: no-store
+        default:
+          $ref: "#/components/responses/Problem"
   /v1/fs:
     get:
       operationId: listDirectory
@@ -974,6 +1002,32 @@ components:
             - type: "null"
       required:
         - id
+      additionalProperties: false
+    ScenarioMetadata:
+      type: object
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        description:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        trajectory:
+          type: string
+        tick_count:
+          type: integer
+          minimum: 1
+      required:
+        - id
+        - label
+        - description
+        - tags
+        - trajectory
+        - tick_count
       additionalProperties: false
     Problem:
       type: object

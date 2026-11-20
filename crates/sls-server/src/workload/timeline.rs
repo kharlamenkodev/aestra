@@ -446,6 +446,60 @@ impl FrameContract {
     }
 }
 
+/// One parsed timeline scenario: the resolved static configuration, the ordered
+/// tick frames, and the tick count, ready for server-side evaluation.
+#[allow(dead_code)] // consumed by the launch route (ticket 03)
+pub(crate) struct TimelineScenario {
+    pub(crate) configuration: Value,
+    pub(crate) frames: Vec<Value>,
+    pub(crate) tick_count: u64,
+    pub(crate) provenance: Value,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ScenarioDocument {
+    kind: String,
+    #[serde(flatten)]
+    input: TimelineInput,
+}
+
+impl TimelineScenario {
+    /// Parse a TOML scenario document into its resolved configuration and tick frames.
+    pub(crate) fn parse(text: &str) -> Result<Self, crate::Failure> {
+        let document: ScenarioDocument = toml::from_str(text)?;
+        if document.kind != "link.uma-los.timeline" {
+            return Err(format!("unsupported scenario kind: {}", document.kind).into());
+        }
+        let mut input = document.input;
+        let ticks = input
+            .ticks
+            .take()
+            .filter(|ticks| !ticks.is_empty())
+            .ok_or_else(|| -> crate::Failure {
+                "scenario TOML must declare at least one tick".into()
+            })?;
+        let workload = TimelineWorkload::new(&input);
+        let configuration = workload
+            .resolved()
+            .map_err(|error| -> crate::Failure { error.to_string().into() })?;
+        let provenance = workload.provenance();
+        let contract = FrameContract::new(&configuration["nodes"]);
+        let mut frames = Vec::with_capacity(ticks.len());
+        for tick in &ticks {
+            let frame = serde_json::to_value(tick)?;
+            frames.push(contract.frame(frame)?);
+        }
+        let tick_count = frames.len() as u64;
+        Ok(Self {
+            configuration,
+            frames,
+            tick_count,
+            provenance,
+        })
+    }
+}
+
 #[cfg(test)]
 #[path = "timeline_tests.rs"]
 mod tests;

@@ -18,6 +18,7 @@ per tick to job-owned storage, the persisted record holds only a `{"rows": N}` s
 | GET    | `/v1/health`                     | 200 `{status: "ready", server_id: UUID}`                                           |
 | GET    | `/v1/server`                     | Boot UUID, build version, API major 1, ready state, capability flags               |
 | GET    | `/v1/openapi.json`               | This build's OpenAPI 3.1 document as JSON                                          |
+| GET    | `/v1/scenarios`                  | Metadata-only catalog of the two bundled timeline scenarios                        |
 | GET    | `/v1/fs`                         | Read-only directory listing for the project picker; defaults to the user's home    |
 | POST   | `/v1/projects`                   | `{root: "/absolute/existing/directory"}`; 201 on first registration, 200 on reopen |
 | GET    | `/v1/projects/{project_id}`      | Project UUID, canonical root, UTC RFC 3339 created_at                              |

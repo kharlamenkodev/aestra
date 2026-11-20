@@ -13,6 +13,7 @@ mod record;
 mod record_schema;
 mod result_store;
 mod run_record;
+mod scenario;
 mod service;
 mod tick_store;
 mod workload;

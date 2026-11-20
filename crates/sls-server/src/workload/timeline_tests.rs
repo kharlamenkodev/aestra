@@ -1,4 +1,6 @@
-use super::{FrameContract, TimelineEvaluation, TimelineInput, TimelineWorkload};
+use super::{
+    FrameContract, NodeLimits, Orientation, TimelineEvaluation, TimelineInput, TimelineWorkload,
+};
 use crate::result_store::ResultStore;
 use crate::tick_store::TickStore;
 use crate::workload::array::{BudgetInput, BudgetWorkload};
@@ -624,5 +626,20 @@ fn evaluates_nodes_without_panels_with_default_dimensions() {
             .all(|row| row["gnb"]["array_power_gain_linear"] == json!(16.0)
                 && row["ue"]["array_power_gain_linear"] == json!(1.0)),
         "panel-less nodes must default to the 4x4 gNodeB and 1x1 UE panels; observed {rows:?}"
+    );
+}
+
+#[test]
+fn rejects_a_nonfinite_position_via_limits() {
+    let limits = NodeLimits::accepted();
+    let position = [f64::NAN, 0.0, 1.5];
+    let orientation = Orientation {
+        bearing_deg: 0.0,
+        downtilt_deg: 0.0,
+        slant_deg: 0.0,
+    };
+    assert!(
+        limits.check(&position, &orientation).is_err(),
+        "a non-finite position must be rejected by the node limits"
     );
 }

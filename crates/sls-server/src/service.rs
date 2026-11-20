@@ -12,6 +12,7 @@ use crate::jobs::{
 };
 use crate::port::{PortPolicy, PortResolution};
 use crate::record_schema::ObservationSchemas;
+use crate::scenario::{ParsedScenarios, ScenarioCatalog, ScenarioMetadata};
 use crate::tick_store::{StreamedTicks, TickRejection, TickStore};
 use crate::workload::FrameContract;
 use crate::{Failure, ServiceRecord};
@@ -137,18 +138,18 @@ impl Service for HttpService<'_> {
         ))?);
         let mut leases = Vec::new();
         let worker = Worker::new(Arc::clone(&self.evaluation), Arc::clone(&schema)).launch()?;
+        let catalog = ScenarioCatalog::bundled();
+        let scenarios = catalog.parse()?;
+        let context = RouteContext {
+            schema: &schema,
+            web: self.web,
+            home: self.home,
+            scenarios: &scenarios,
+        };
         readiness.write_all(&serialized)?;
         readiness.write_all(b"\n")?;
         readiness.flush()?;
-        let mut routes = Routes::new(
-            &record,
-            &projects,
-            &worker,
-            &mut leases,
-            &schema,
-            self.web,
-            self.home,
-        );
+        let mut routes = Routes::new(&record, &projects, &worker, &mut leases, &context);
         loop {
             worker.healthy()?;
             let Some(mut request) = listener.recv_timeout(std::time::Duration::from_millis(10))?
@@ -208,9 +209,15 @@ struct Routes<'a> {
     projects: &'a Path,
     worker: &'a WorkerSession,
     leases: &'a mut Vec<std::fs::File>,
+    context: &'a RouteContext<'a>,
+}
+
+/// Immutable routing dependencies shared by all requests.
+struct RouteContext<'a> {
     schema: &'a ObservationSchemas,
     web: &'a dyn AssetSource,
     home: &'a Path,
+    scenarios: &'a ParsedScenarios,
 }
 
 impl<'a> Routes<'a> {
@@ -219,18 +226,14 @@ impl<'a> Routes<'a> {
         projects: &'a Path,
         worker: &'a WorkerSession,
         leases: &'a mut Vec<std::fs::File>,
-        schema: &'a ObservationSchemas,
-        web: &'a dyn AssetSource,
-        home: &'a Path,
+        context: &'a RouteContext<'a>,
     ) -> Self {
         Self {
             record,
             projects,
             worker,
             leases,
-            schema,
-            web,
-            home,
+            context,
         }
     }
 }
@@ -400,11 +403,11 @@ fn hex_digit(byte: u8) -> Option<u8> {
 
 impl Routes<'_> {
     /// Serve the embedded entry page at the web root, or one asset by exact path.
-    fn web(&self, path: &str) -> Reply {
+    fn serve_web(&self, path: &str) -> Reply {
         let asset = if path == "/" || path.is_empty() {
-            self.web.entry()
+            self.context.web.entry()
         } else {
-            match self.web.asset(path) {
+            match self.context.web.asset(path) {
                 Some(asset) => asset,
                 None => return Problem::new(404, "route_not_found", "Unknown asset").reply(),
             }
@@ -419,7 +422,7 @@ impl Routes<'_> {
         directory: &Path,
         request: &mut Request,
     ) -> Reply {
-        let jobs = Jobs::new(directory, self.schema);
+        let jobs = Jobs::new(directory, self.context.schema);
         let job = match jobs.job(project, id) {
             Ok(job) => job,
             Err(error) => return StoredProblem::new(error).reply(),
@@ -465,7 +468,9 @@ impl Routes<'_> {
                 return FailureProblem::new(500, "job_storage_error", cause.as_ref()).reply();
             }
         };
-        match JobState::new(directory, self.schema).admit_ticks(project, id, count, &pending) {
+        match JobState::new(directory, self.context.schema)
+            .admit_ticks(project, id, count, &pending)
+        {
             Ok(job) => {
                 let _ = TickStore::new(&pending).discard();
                 match self.worker.enqueue(directory.to_owned(), id.to_owned()) {
@@ -706,9 +711,16 @@ impl Routing for Routes<'_> {
                 Ok(contract) => Reply::new(200, contract, false),
                 Err(error) => Problem::new(500, "internal_error", &error.to_string()).reply(),
             },
+            ("GET", "/v1/scenarios") => {
+                let items: Vec<ScenarioMetadata> = self.context.scenarios.list();
+                match serde_json::to_value(items) {
+                    Ok(body) => Reply::new(200, body, false),
+                    Err(error) => Problem::new(500, "internal_error", &error.to_string()).reply(),
+                }
+            }
             ("GET", "/v1/fs") => {
                 let requested = ListingQuery::new(query).path();
-                match LocalLister::new(self.home).listing(&requested) {
+                match LocalLister::new(self.context.home).listing(&requested) {
                     Ok(listing) => match serde_json::to_value(&listing) {
                         Ok(body) => Reply::new(200, body, false),
                         Err(error) => {
@@ -753,7 +765,7 @@ impl Routing for Routes<'_> {
                 match Projects::new(self.projects).open(
                     Path::new(&input.root),
                     self.record.server_id,
-                    self.schema,
+                    self.context.schema,
                 ) {
                     Ok((status, project, lease)) => {
                         if let Some(lease) = lease {
@@ -820,7 +832,8 @@ impl Routing for Routes<'_> {
                             if validation.status != 200 {
                                 return validation;
                             }
-                            return match Jobs::new(&directory, self.schema).all(project_id) {
+                            return match Jobs::new(&directory, self.context.schema).all(project_id)
+                            {
                                 Ok(items) => JobPage::new(items, query).reply(),
                                 Err(error) => {
                                     Problem::new(500, "job_storage_error", &error.to_string())
@@ -828,7 +841,7 @@ impl Routing for Routes<'_> {
                                 }
                             };
                         }
-                        let jobs = Jobs::new(&directory, self.schema);
+                        let jobs = Jobs::new(&directory, self.context.schema);
                         if method == "POST" && parts.len() == 5 {
                             return match jobs.submit(
                                 project_id,
@@ -881,7 +894,7 @@ impl Routing for Routes<'_> {
                             if let Err(error) = jobs.job(project_id, parts[5]) {
                                 return StoredProblem::new(error).reply();
                             }
-                            return match JobState::new(&directory, self.schema)
+                            return match JobState::new(&directory, self.context.schema)
                                 .cancel(project_id, parts[5])
                             {
                                 Ok((status, job)) => Reply::new(status, job, false),
@@ -1042,7 +1055,7 @@ impl Routing for Routes<'_> {
                     }
                 }
                 if method == "GET" && path != "/v1" && !path.starts_with("/v1/") {
-                    return self.web(path);
+                    return self.serve_web(path);
                 }
                 Problem::new(404, "route_not_found", "Unknown API route").reply()
             }
