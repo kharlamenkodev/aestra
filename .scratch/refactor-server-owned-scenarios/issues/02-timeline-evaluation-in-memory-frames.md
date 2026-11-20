@@ -2,7 +2,7 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** completed
 
 > Read first: `crates/sls-server/src/workload/timeline.rs` (`TimelineWorkload::table`,
 > `TimelineEvaluation::controlled`, `FrameContract`), `crates/sls-server/src/tick_store.rs`
@@ -105,3 +105,20 @@ frames, and assert the appended result rows are equal. Reuse the existing `Scena
 - [ ] Existing timeline unit tests remain green (legacy store path unchanged).
 - [ ] A new unit test asserts store-vs-memory result parity.
 - [ ] `mise run fmt` + full `mise run ci` green.
+
+## Review & handoff
+
+Independent review (DeepSeek V4.1 Flash, two rounds) ended **ACCEPT** — resolved 2, open 2
+(deferred), new 2 (worst severity MINOR). Committed.
+
+Documented non-blocking items carried forward (do not silently drop):
+
+- **P2 (LOW, deferred)** — the parity test covers raw fixture frames only; production-form parity is
+  ticket 03's job via its launch/HTTP test.
+- **P3 (LOW, deferred)** — in-memory frame failures are still labeled `EvaluationFailure::TickStore`;
+  reconcile the error category in ticket 03.
+- **N1 (MINOR)** — `Scenario::memory_rows()` duplicates `rows()`; consolidate into one observation
+  behavior fed a `&dyn TickFrames` before or with ticket 03.
+- **N2 (LOW)** — `MemoryTicks` has no constructor and is not re-exported; ticket 03's sketch calls
+  `crate::workload::MemoryTicks::new(...)` and will not compile until a constructor + re-export are
+  added.

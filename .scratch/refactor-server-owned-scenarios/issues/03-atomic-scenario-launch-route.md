@@ -5,6 +5,12 @@ in-memory tick frames.
 
 **Status:** ready-for-agent
 
+> **Carry-forward from ticket 02** (review-deferred items you must close here): (N2) add a
+> constructor to `MemoryTicks` and re-export it from `workload` so `crate::workload::MemoryTicks::new(..)`
+> compiles; (P3) reconcile the in-memory frame failure category (no longer mislabel it as
+> "tick store failure"); (N1) consolidate `Scenario::memory_rows()`/`rows()` into one observation
+> behavior fed a `&dyn TickFrames`; (P2) prove production-form parity in the launch/HTTP test.
+
 > Read first: `crates/sls-server/src/service.rs` (`Routes::reply` dispatch, the `/v1/projects`
 > open route, `stream_ticks`, and the `_` fallback's project/job resolution),
 > `crates/sls-server/src/jobs.rs` (`Jobs::submit`, `JobState`, `admit_ticks`),
