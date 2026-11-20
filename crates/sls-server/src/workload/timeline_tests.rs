@@ -1,6 +1,5 @@
 use super::{
-    FrameContract, MemoryTicks, NodeLimits, Orientation, TimelineEvaluation, TimelineInput,
-    TimelineWorkload,
+    FrameContract, NodeLimits, Orientation, TimelineEvaluation, TimelineInput, TimelineWorkload,
 };
 use crate::result_store::ResultStore;
 use crate::tick_store::TickStore;
@@ -13,6 +12,28 @@ struct Permit;
 impl crate::EvaluationProgress for Permit {
     fn checkpoint(&self, _: u64) -> Result<bool, crate::Failure> {
         Ok(true)
+    }
+}
+
+/// In-memory tick frames, cloned one at a time: the test double standing in
+/// for a parsed scenario as a tick-frame source.
+struct MemoryTicks<'a> {
+    frames: &'a [Value],
+}
+impl<'a> MemoryTicks<'a> {
+    /// Bind the frames without cloning them.
+    fn new(frames: &'a [Value]) -> Self {
+        Self { frames }
+    }
+}
+impl super::TickFrames for MemoryTicks<'_> {
+    fn frames(
+        &self,
+    ) -> Result<Box<dyn Iterator<Item = Result<Value, crate::Failure>> + '_>, crate::Failure> {
+        Ok(Box::new(self.frames.iter().cloned().map(Ok)))
+    }
+    fn frame_failure(&self, cause: crate::Failure) -> super::EvaluationFailure {
+        super::EvaluationFailure::Frames(cause)
     }
 }
 struct CancelAt {
@@ -121,11 +142,10 @@ impl Scenario {
             result,
         }
     }
-    fn rows(&self) -> Vec<Value> {
-        let stored = self.stored();
-        let store = TickStore::new(&stored.path);
+    /// Observe the rows one tick source produces for this scenario.
+    fn rows_via(&self, stored: &Stored, ticks: &dyn crate::workload::TickFrames) -> Vec<Value> {
         let results = ResultStore::new(&stored.result);
-        match TimelineWorkload::new(&self.decoded()).controlled(&store, &results, &Permit) {
+        match TimelineWorkload::new(&self.decoded()).controlled(ticks, &results, &Permit) {
             Ok(crate::EvaluationOutcome::Complete(_summary)) => ResultStore::new(&stored.result)
                 .reader()
                 .expect("open result store")
@@ -134,20 +154,15 @@ impl Scenario {
             _ => panic!("a permitted timeline must complete"),
         }
     }
+    fn rows(&self) -> Vec<Value> {
+        let stored = self.stored();
+        let store = TickStore::new(&stored.path);
+        self.rows_via(&stored, &store)
+    }
     fn memory_rows(&self) -> Vec<Value> {
         let stored = self.stored();
-        let frames = MemoryTicks {
-            frames: self.ticks.as_array().expect("fixture frames"),
-        };
-        let results = ResultStore::new(&stored.result);
-        match TimelineWorkload::new(&self.decoded()).controlled(&frames, &results, &Permit) {
-            Ok(crate::EvaluationOutcome::Complete(_summary)) => ResultStore::new(&stored.result)
-                .reader()
-                .expect("open result store")
-                .collect::<Result<Vec<_>, _>>()
-                .expect("read result rows"),
-            _ => panic!("a permitted in-memory timeline must complete"),
-        }
+        let frames = MemoryTicks::new(self.ticks.as_array().expect("fixture frames"));
+        self.rows_via(&stored, &frames)
     }
     fn verdict(&self, progress: &dyn crate::EvaluationProgress) -> &'static str {
         let stored = self.stored();
@@ -511,6 +526,22 @@ fn evaluates_in_memory_frames_identically_to_the_store() {
         scenario.memory_rows(),
         scenario.rows(),
         "in-memory frames must produce identical rows to the job-owned tick store"
+    );
+}
+
+#[test]
+fn classifies_a_malformed_memory_frame_as_a_frame_failure() {
+    let scenario = Scenario::valid();
+    let stored = scenario.stored();
+    let malformed = [json!({"ue":{"position_m":[100.0,0.0,1.5]}})];
+    let frames = MemoryTicks::new(&malformed);
+    let results = ResultStore::new(&stored.result);
+    let error = TimelineWorkload::new(&scenario.decoded())
+        .controlled(&frames, &results, &Permit)
+        .expect_err("a malformed in-memory frame must fail the job");
+    assert!(
+        matches!(error, crate::workload::EvaluationFailure::Frames(_)),
+        "a memory-source parse fault must be a frame failure, never a tick store failure; observed {error:?}"
     );
 }
 

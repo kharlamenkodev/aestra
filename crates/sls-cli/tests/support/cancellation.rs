@@ -27,7 +27,8 @@ impl Observation for MonitorCancellation {
         let (entered, entry) = mpsc::sync_channel(1);
         let evaluation = Arc::new(GatedEvaluation::new(
             entered,
-            NumericalEvaluation::new(env!("CARGO_PKG_VERSION")),
+            NumericalEvaluation::bundled(env!("CARGO_PKG_VERSION"))
+                .expect("parse the bundled scenarios"),
         ));
         let thread = std::thread::spawn(move || {
             let home = tempfile::tempdir()?;

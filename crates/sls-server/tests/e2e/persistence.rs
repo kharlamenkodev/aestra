@@ -106,9 +106,13 @@ impl HostLifetime for ChildHost {
             let evaluation: Arc<dyn JobEvaluation> = match &self.gate {
                 Some(path) => Arc::new(GatedEvaluation::new(
                     EvaluationGate::new(path.clone()),
-                    NumericalEvaluation::new(env!("CARGO_PKG_VERSION")),
+                    NumericalEvaluation::bundled(env!("CARGO_PKG_VERSION"))
+                        .expect("parse the bundled scenarios"),
                 )),
-                None => Arc::new(NumericalEvaluation::new(env!("CARGO_PKG_VERSION"))),
+                None => Arc::new(
+                    NumericalEvaluation::bundled(env!("CARGO_PKG_VERSION"))
+                        .expect("parse the bundled scenarios"),
+                ),
             };
             let home = tempfile::tempdir()?;
             HttpService::with_evaluation(runtime, evaluation, &sls_ui::StaticAssets, home.path())

@@ -176,7 +176,8 @@ impl StreamedService {
         let (evaluated, notify) = mpsc::channel();
         let evaluation = Arc::new(NotifiedEvaluation::new(
             evaluated,
-            NumericalEvaluation::new(env!("CARGO_PKG_VERSION")),
+            NumericalEvaluation::bundled(env!("CARGO_PKG_VERSION"))
+                .expect("parse the bundled scenarios"),
         ));
         let home = tempfile::tempdir()?;
         let home_path = home.path().to_owned();
@@ -999,7 +1000,8 @@ impl GatedTimeline {
         let (sender, visits) = std::sync::mpsc::channel();
         let evaluation = Arc::new(BoundaryEvaluation::new(
             sender,
-            NumericalEvaluation::new(env!("CARGO_PKG_VERSION")),
+            NumericalEvaluation::bundled(env!("CARGO_PKG_VERSION"))
+                .expect("parse the bundled scenarios"),
         ));
         let home = tempfile::tempdir()?;
         let home_path = home.path().to_owned();
@@ -1415,7 +1417,8 @@ fn interrupted_store_evidence() -> Result<Value, Failure> {
     let (sender, visits) = std::sync::mpsc::channel();
     let evaluation = Arc::new(BoundaryEvaluation::new(
         sender,
-        NumericalEvaluation::new(env!("CARGO_PKG_VERSION")),
+        NumericalEvaluation::bundled(env!("CARGO_PKG_VERSION"))
+            .expect("parse the bundled scenarios"),
     ));
     let home = tempfile::tempdir()?;
     let home_path = home.path().to_owned();

@@ -3,7 +3,7 @@
 **Blocked by:** 01: Scenario catalog and scenario listing; 02: Timeline evaluation consumes
 in-memory tick frames.
 
-**Status:** ready-for-agent
+**Status:** completed
 
 > **Carry-forward from ticket 02** (review-deferred items you must close here): (N2) add a
 > constructor to `MemoryTicks` and re-export it from `workload` so `crate::workload::MemoryTicks::new(..)`
@@ -195,3 +195,25 @@ numbers as the legacy streamed path.
 - [ ] An unknown scenario id returns 404; an unknown/unopened project returns 404.
 - [ ] Scenario-launched jobs do not materialize a per-job `.ticks` copy.
 - [ ] Unit + HTTP + parity tests cover the above; `mise run fmt` + full `mise run ci` green.
+
+## Review & handoff
+
+Independent review (DeepSeek V4.1 Flash, three rounds) ended **ACCEPT** — resolved 7, open 0, new 4
+(worst severity MINOR). Committed.
+
+Documented deviations and follow-ups (non-blocking):
+
+- **NEW-1 (MINOR)** — `NumericalEvaluation::bundled(version) -> Result<Self, Failure>` is a factory
+  that performs parse work (the ticket-01 S1 shape); only test/embedding call sites use it. Follow-up:
+  a bind-only constructor.
+- **NEW-2 (MINOR)** — the parity assertion compares Booleans and hides the observed/expected dB
+  values; surface them in the failure message.
+- **NEW-3 (NIT)** — `HttpService::with_evaluation` stores a `version: ""` sentinel; replace with a
+  two-variant field.
+- **NEW-4 (NIT)** — `returns_404_for_an_unknown_project` uses `unwrap()` and re-builds the launch
+  fixture; route through the `Result` fixture.
+- **Supersession** — `MemoryTicks` was removed from production (the in-memory frame source is now
+  `impl TickFrames for Scenario`); the ticket-02 carry-forward `N2` is superseded, not literally
+  implemented.
+- **Deviation** — `docs/api/persisted-observations-v1.json` was intentionally left unchanged (it holds
+  observation shapes only; the run-record envelope lives in `Record` + OpenAPI `Job` + `server-api.md`).

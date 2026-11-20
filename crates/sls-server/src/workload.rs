@@ -323,6 +323,8 @@ pub enum EvaluationFailure {
     Runtime(crate::Failure),
     /// The job-owned tick store is missing, unreadable or malformed.
     TickStore(crate::Failure),
+    /// An in-memory tick frame is malformed or inconsistent with the validated scenario.
+    Frames(crate::Failure),
     /// The job-owned result store cannot be written, synchronized or read.
     ResultStore(crate::Failure),
     /// Indexed distance evaluation failure.
@@ -355,6 +357,7 @@ impl std::fmt::Display for EvaluationFailure {
             Self::Panicked => output.write_str("evaluator panicked; see server diagnostics"),
             Self::Runtime(error) => std::fmt::Display::fmt(error, output),
             Self::TickStore(error) => write!(output, "tick store failure: {error}"),
+            Self::Frames(error) => write!(output, "tick frame failure: {error}"),
             Self::ResultStore(error) => write!(output, "result store failure: {error}"),
             Self::Distance(error) => std::fmt::Display::fmt(error, output),
             Self::Budget(error) => std::fmt::Display::fmt(error, output),
@@ -370,6 +373,7 @@ impl std::error::Error for EvaluationFailure {
             Self::Panicked => return None,
             Self::Runtime(error)
             | Self::TickStore(error)
+            | Self::Frames(error)
             | Self::ResultStore(error)
             | Self::Existing(error) => error.as_ref(),
             Self::Distance(error) => error,

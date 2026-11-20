@@ -1,4 +1,5 @@
-use super::{JobLifecycle, JobRecords, JobState, Jobs};
+use super::{JobLifecycle, JobRecords, JobState, Jobs, ScenarioAdmission};
+use crate::workload::TimelineScenario;
 use crate::{EvaluationProgress, Failure, JobEvaluation, NumericalEvaluation};
 use serde_json::{Value, json};
 
@@ -35,11 +36,9 @@ impl StateTrial {
             if matches!(self.moment, Moment::Running) {
                 lifecycle.cancel("0b017800-88d7-4bbc-9952-ea33877f80c2", id)?;
             }
-            let outcome = NumericalEvaluation::new(env!("CARGO_PKG_VERSION")).evaluate(
-                &running,
-                directory.path(),
-                &Progress::new(&lifecycle, id),
-            );
+            let outcome = NumericalEvaluation::bundled(env!("CARGO_PKG_VERSION"))
+                .expect("parse the bundled scenarios")
+                .evaluate(&running, directory.path(), &Progress::new(&lifecycle, id));
             if matches!(self.moment, Moment::BeforeCommit) {
                 lifecycle.cancel("0b017800-88d7-4bbc-9952-ea33877f80c2", id)?;
             }
@@ -126,6 +125,111 @@ fn preserves_a_committed_failure_on_late_cancel() {
         "late cancellation must preserve the actual failed terminal outcome"
     );
 }
+const SCENARIO_TOML: &str = r#"
+schema_version = 1
+kind = "link.uma-los.timeline"
+carrier_hz = 3500000000
+
+[model]
+id = "uma-los-link-budget"
+
+[nodes.gnb]
+position_m = [0, 0, 25]
+orientation = { bearing_deg = 0, downtilt_deg = 0, slant_deg = 0 }
+
+[nodes.ue]
+
+[[ticks]]
+[ticks.ue]
+position_m = [100.0, 0.0, 1.5]
+orientation = { bearing_deg = 0, downtilt_deg = 0, slant_deg = 0 }
+
+[[ticks]]
+[ticks.ue]
+position_m = [100.005, 0.0, 1.5]
+orientation = { bearing_deg = 0, downtilt_deg = 0, slant_deg = 0 }
+"#;
+
+/// The resolved scenario admission of the parsed fixture, exactly as the
+/// launch route groups it from the parsed catalog definition.
+fn fixture_admission() -> ScenarioAdmission {
+    let definition = TimelineScenario::parse(SCENARIO_TOML).expect("parse fixture scenario");
+    ScenarioAdmission::new("fixture-scenario", "Fixture Scenario", &definition)
+}
+
+fn submit(admission: ScenarioAdmission, records: &Jobs, project: &str) -> Value {
+    records
+        .submit_scenario(
+            project,
+            uuid::Uuid::new_v4(),
+            admission,
+            &crate::archive::Projects::new(records.directory),
+        )
+        .expect("admit the resolved scenario atomically")
+}
+
+fn scenario_records() -> (tempfile::TempDir, crate::record_schema::ObservationSchemas) {
+    let directory = match std::env::var_os("SLS_TEST_RUNTIME_ROOT") {
+        Some(root) => tempfile::tempdir_in(root).expect("owned store space"),
+        None => tempfile::tempdir().expect("owned store space"),
+    };
+    let schema = serde_json::from_str(include_str!(
+        "../../../../docs/api/persisted-observations-v1.json"
+    ))
+    .expect("load observation schemas");
+    (directory, schema)
+}
+
+#[test]
+fn submit_scenario_records_scenario_id_label_and_tick_count() {
+    let (directory, schema) = scenario_records();
+    let records = Jobs::new(directory.path(), &schema);
+    let job = submit(
+        fixture_admission(),
+        &records,
+        "0b017800-88d7-4bbc-9952-ea33877f80c2",
+    );
+    assert_eq!(
+        json!({"scenario_id": job["scenario_id"], "scenario_label": job["scenario_label"],
+            "tick_count": job["configuration"]["tick_count"], "kind": job["configuration"]["kind"]}),
+        json!({"scenario_id":"fixture-scenario","scenario_label":"Fixture Scenario",
+            "tick_count":2,"kind":"link.uma-los.timeline"}),
+        "the admitted job must record the scenario identity, the known tick count and the resolved kind"
+    );
+}
+
+#[test]
+fn submit_scenario_sets_total_points_to_tick_count() {
+    let (directory, schema) = scenario_records();
+    let records = Jobs::new(directory.path(), &schema);
+    let job = submit(
+        fixture_admission(),
+        &records,
+        "0b017800-88d7-4bbc-9952-ea33877f80c2",
+    );
+    assert_eq!(
+        json!({"state": job["state"], "progress": job["progress"]}),
+        json!({"state":"queued","progress":{"completed_points":0,"total_points":2}}),
+        "a scenario job is admitted complete: no awaiting-ticks state exists"
+    );
+}
+
+#[test]
+fn record_round_trips_scenario_fields() {
+    let (directory, schema) = scenario_records();
+    let records = Jobs::new(directory.path(), &schema);
+    let project = "0b017800-88d7-4bbc-9952-ea33877f80c2";
+    let job = submit(fixture_admission(), &records, project);
+    let id = job["id"].as_str().expect("admitted ID");
+    let persisted = records.job(project, id).expect("read the persisted record");
+    assert_eq!(
+        json!({"scenario_id": persisted["scenario_id"], "scenario_label": persisted["scenario_label"],
+            "total_points": persisted["progress"]["total_points"]}),
+        json!({"scenario_id":"fixture-scenario","scenario_label":"Fixture Scenario","total_points":2}),
+        "the persisted record must round-trip the scenario identity and the atomically known total"
+    );
+}
+
 #[test]
 fn acknowledges_repeated_terminal_cancellation() {
     assert_eq!(

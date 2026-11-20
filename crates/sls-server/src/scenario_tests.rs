@@ -71,7 +71,8 @@ fn resolves_an_identical_configuration_to_admission() {
     .resolved()
     .expect("resolve via admission path");
     assert_eq!(
-        scenario.configuration, expected,
+        scenario.configuration.clone(),
+        expected,
         "the parsed scenario configuration must match the legacy admission output"
     );
 }

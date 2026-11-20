@@ -13,17 +13,18 @@ per tick to job-owned storage, the persisted record holds only a `{"rows": N}` s
 
 ## Implemented operations
 
-| Method | Path                             | Behavior                                                                           |
-| ------ | -------------------------------- | ---------------------------------------------------------------------------------- |
-| GET    | `/v1/health`                     | 200 `{status: "ready", server_id: UUID}`                                           |
-| GET    | `/v1/server`                     | Boot UUID, build version, API major 1, ready state, capability flags               |
-| GET    | `/v1/openapi.json`               | This build's OpenAPI 3.1 document as JSON                                          |
-| GET    | `/v1/scenarios`                  | Metadata-only catalog of the two bundled timeline scenarios                        |
-| GET    | `/v1/fs`                         | Read-only directory listing for the project picker; defaults to the user's home    |
-| POST   | `/v1/projects`                   | `{root: "/absolute/existing/directory"}`; 201 on first registration, 200 on reopen |
-| GET    | `/v1/projects/{project_id}`      | Project UUID, canonical root, UTC RFC 3339 created_at                              |
-| GET    | `/v1/projects/{project_id}/jobs` | 200 admission-ordered job page with optional continuation cursor                   |
-| POST   | `/v1/server/shutdown`            | Requires `{}`; 202 `{server_id: UUID, state: "draining"}`, then listener closes    |
+| Method | Path                                                     | Behavior                                                                           |
+| ------ | -------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| GET    | `/v1/health`                                             | 200 `{status: "ready", server_id: UUID}`                                           |
+| GET    | `/v1/server`                                             | Boot UUID, build version, API major 1, ready state, capability flags               |
+| GET    | `/v1/openapi.json`                                       | This build's OpenAPI 3.1 document as JSON                                          |
+| GET    | `/v1/scenarios`                                          | Metadata-only catalog of the two bundled timeline scenarios                        |
+| GET    | `/v1/fs`                                                 | Read-only directory listing for the project picker; defaults to the user's home    |
+| POST   | `/v1/projects`                                           | `{root: "/absolute/existing/directory"}`; 201 on first registration, 200 on reopen |
+| GET    | `/v1/projects/{project_id}`                              | Project UUID, canonical root, UTC RFC 3339 created_at                              |
+| GET    | `/v1/projects/{project_id}/jobs`                         | 200 admission-ordered job page with optional continuation cursor                   |
+| POST   | `/v1/projects/{project_id}/scenarios/{scenario_id}/jobs` | Atomic scenario launch: 202, or 404 for an unknown scenario/project                |
+| POST   | `/v1/server/shutdown`                                    | Requires `{}`; 202 `{server_id: UUID, state: "draining"}`, then listener closes    |
 
 Projects are selected independently of server working directory. Canonical aliases share an ID;
 distinct roots have separate project-local `.sls/project.json` UUIDs. Metadata carries
@@ -98,10 +99,13 @@ row-count summary `{"rows": N}` as its result, because its rows are appended per
 job-owned `.sls/jobs/<job UUID>.result` store (JSON Lines, one row per line) during execution;
 `finish` stores the summary in the record and the full table lives only in the store.
 There is no separate result reference that can become missing for the buffered workloads.
-A timeline scenario additionally owns `.sls/jobs/<job UUID>.ticks`, the append-only
-JSON Lines store of its streamed tick frames, and `.sls/jobs/<job UUID>.result`, the
-append-only JSON Lines store of its evaluated rows; both are job-owned data that survive
-restart exactly like the record and are read one line at a time. The job store also recognizes
+A timeline scenario admitted through the two-phase streaming path additionally
+owns `.sls/jobs/<job UUID>.ticks`, the append-only JSON Lines store of its
+streamed tick frames; every timeline job owns `.sls/jobs/<job UUID>.result`, the
+append-only JSON Lines store of its evaluated rows. Both are job-owned data that
+survive restart exactly like the record and are read one line at a time; a
+scenario launched through the atomic launch route has no `.ticks` store — its
+parsed frames are held in memory and evaluated one at a time. The job store also recognizes
 the transient `.pending`, `.lock` and `.progress` sidecars; those artifacts and the two
 job-owned stores are the only recognized files besides the record itself. A succeeded timeline record whose result store is
 missing, shorter than the summary, or corrupt (an unparsable line, or a row whose tick
@@ -715,15 +719,38 @@ timestamp is stored. The shared admission snapshot/provenance and persistence
 contracts apply. Cancelling a queued scenario that still awaits ticks retains
 the record without a result, like any queued cancellation.
 
+### Atomic scenario launch (server-owned catalog)
+
+`POST /v1/projects/{project_id}/scenarios/{scenario_id}/jobs` with an empty
+JSON object launches one of the two bundled scenarios by id
+(`GET /v1/scenarios` lists the ids and their committed tick counts). The
+server resolves the configuration and provenance from the parsed committed
+TOML, records the optional `scenario_id` and `scenario_label` fields on the
+job, sets the known tick count under `configuration.tick_count` and
+`progress.total_points`, and enqueues immediately: there is no awaiting-ticks
+state and no per-job `.ticks` store is materialized. Evaluation reads the
+parsed in-memory tick frames one at a time; the succeeded result is the same
+`{"rows": N}` summary plus job-owned `.result` store, served by the existing
+`/result` path, and its per-tick values equal the streamed path's. An unknown
+scenario id returns 404 `scenario_not_found`; an unknown or unopened project
+returns 404 `project_not_found`. The legacy two-phase configuration admission
+plus `/ticks` streaming above remains available and unchanged. Scenario record
+note: the schema-1 job record gains the optional top-level `scenario_id` and
+`scenario_label` fields, present only on jobs launched through this route.
+
 ### Timeline execution and result
 
-An admitted scenario runs on the shared worker: the timeline workload opens the
-job-owned tick store and evaluates one tick at a time with the accepted UMa
+An admitted scenario runs on the shared worker: the timeline workload reads its
+tick frames one at a time — from the job-owned tick store for a streamed
+admission, or from the parsed in-memory frame set of a scenario launched
+through the atomic launch route — and evaluates each tick with the accepted UMa
 LOS link-budget model, resolving both endpoints' antenna/panel state from the
 effective per-tick node state (static node values from `nodes`, dynamic node
 values from the tick frame) and running the accepted
-`ArrayLink` + `LinkBudget` + `BudgetRadio` composition, so execution memory
-stays bounded to one tick frame and one result row at a time. Each evaluated row
+`ArrayLink` + `LinkBudget` + `BudgetRadio` composition. The streamed path
+stays bounded to one tick frame and one result row at a time; a
+scenario-launched job holds its parsed frame set in memory (parsed once,
+shared, immutable) and consumes one frame and one result row at a time. Each evaluated row
 is appended immediately to the job-owned `.result` store (buffered and
 synchronized at the final checkpoint), never accumulated as an in-memory table;
 gNodeB steering is automatic

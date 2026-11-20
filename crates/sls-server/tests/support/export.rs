@@ -515,7 +515,8 @@ impl TestService {
         let (completion_sender, completion) = mpsc::channel();
         let evaluation = Arc::new(NotifiedEvaluation::new(
             completion_sender,
-            NumericalEvaluation::new(env!("CARGO_PKG_VERSION")),
+            NumericalEvaluation::bundled(env!("CARGO_PKG_VERSION"))
+                .expect("parse the bundled scenarios"),
         ));
         let home = tempfile::tempdir()?;
         let home_path = home.path().to_owned();
@@ -551,7 +552,8 @@ impl TestService {
         let evaluation = Arc::new(GatedEvaluation::new(
             started_sender,
             release_receiver,
-            NumericalEvaluation::new(env!("CARGO_PKG_VERSION")),
+            NumericalEvaluation::bundled(env!("CARGO_PKG_VERSION"))
+                .expect("parse the bundled scenarios"),
         ));
         let home = tempfile::tempdir()?;
         let home_path = home.path().to_owned();

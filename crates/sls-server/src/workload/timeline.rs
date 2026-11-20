@@ -246,10 +246,10 @@ impl TimelineWorkload<'_> {
         let slot_s = 15.0 / radio.subcarrier_spacing_hz;
         let mut appender = results.appender().map_err(EvaluationFailure::ResultStore)?;
         let mut count: u64 = 0;
-        for line in ticks.frames().map_err(EvaluationFailure::TickStore)? {
+        for line in ticks.frames().map_err(|cause| ticks.frame_failure(cause))? {
             let frame: BTreeMap<String, TickState> =
-                serde_json::from_value(line.map_err(EvaluationFailure::TickStore)?)
-                    .map_err(|cause| EvaluationFailure::TickStore(cause.into()))?;
+                serde_json::from_value(line.map_err(|cause| ticks.frame_failure(cause))?)
+                    .map_err(|cause| ticks.frame_failure(cause.into()))?;
             let index = count;
             count += 1;
             // Tick counts have no admission cap; only u32 is exact in binary64, so the
@@ -304,17 +304,9 @@ impl TimelineWorkload<'_> {
 pub(crate) trait TickFrames {
     /// Open an iterator over the ordered tick frames of this source.
     fn frames(&self) -> Result<Box<dyn Iterator<Item = Result<Value, Failure>> + '_>, Failure>;
-}
-
-/// In-memory tick frames (a parsed scenario), cloned one at a time.
-#[allow(dead_code)] // constructed by the parity test until ticket 03 launches scenarios from memory
-pub(crate) struct MemoryTicks<'a> {
-    frames: &'a [Value],
-}
-impl TickFrames for MemoryTicks<'_> {
-    fn frames(&self) -> Result<Box<dyn Iterator<Item = Result<Value, Failure>> + '_>, Failure> {
-        Ok(Box::new(self.frames.iter().cloned().map(Ok)))
-    }
+    /// Classify one frame-level failure from this source, so a memory-source
+    /// parse fault is never mislabeled as a tick store failure.
+    fn frame_failure(&self, cause: Failure) -> EvaluationFailure;
 }
 
 /// Execution of an admitted timeline scenario from a source of tick frames.
@@ -463,9 +455,10 @@ impl FrameContract {
     }
 }
 
-/// One parsed timeline scenario: the resolved static configuration, the ordered
-/// tick frames, and the tick count, ready for server-side evaluation.
-#[allow(dead_code)] // consumed by the launch route (ticket 03)
+/// One parsed timeline scenario: the explicit resolved-value record produced
+/// at the parse boundary — the resolved static configuration, the ordered
+/// tick frames, the tick count and the provenance, ready for server-side
+/// admission and evaluation.
 pub(crate) struct TimelineScenario {
     pub(crate) configuration: Value,
     pub(crate) frames: Vec<Value>,

@@ -47,11 +47,10 @@ impl EvaluationCase {
         let directory = std::env::var_os("SLS_TEST_RUNTIME_ROOT")
             .map_or_else(tempfile::tempdir, tempfile::tempdir_in)
             .expect("owned evaluation space");
-        match NumericalEvaluation::new(self.version).evaluate(
-            &job,
-            directory.path(),
-            &Boundary::new(self.until),
-        ) {
+        match NumericalEvaluation::bundled(self.version)
+            .expect("parse the bundled scenarios")
+            .evaluate(&job, directory.path(), &Boundary::new(self.until))
+        {
             Ok(EvaluationOutcome::Complete(_)) => Outcome::Complete,
             Ok(EvaluationOutcome::Cancelled) => Outcome::Cancelled,
             Err(EvaluationFailure::Runtime(_)) => Outcome::Runtime,
@@ -157,11 +156,9 @@ fn stored_rows(directory: &std::path::Path) -> Value {
 }
 
 fn completed_store_rows(directory: &std::path::Path, job: &Value) -> Result<Value, Failure> {
-    let outcome = NumericalEvaluation::new(env!("CARGO_PKG_VERSION")).evaluate(
-        job,
-        directory,
-        &Boundary::new(2),
-    );
+    let outcome = NumericalEvaluation::bundled(env!("CARGO_PKG_VERSION"))
+        .expect("parse the bundled scenarios")
+        .evaluate(job, directory, &Boundary::new(2));
     completed_summary(outcome);
     Ok(stored_rows(directory))
 }
@@ -169,11 +166,9 @@ fn completed_store_rows(directory: &std::path::Path, job: &Value) -> Result<Valu
 #[test]
 fn evaluates_the_stored_tick_from_the_job_owned_store() {
     let (directory, job) = timeline_with_store();
-    let outcome = NumericalEvaluation::new(env!("CARGO_PKG_VERSION")).evaluate(
-        &job,
-        directory.path(),
-        &Boundary::new(2),
-    );
+    let outcome = NumericalEvaluation::bundled(env!("CARGO_PKG_VERSION"))
+        .expect("parse the bundled scenarios")
+        .evaluate(&job, directory.path(), &Boundary::new(2));
     assert_eq!(
         completed_summary(outcome),
         json!({"rows": 1}),
@@ -194,13 +189,39 @@ fn appends_the_evaluated_row_to_the_job_owned_result_store() {
 #[test]
 fn classifies_a_missing_tick_store_as_a_job_failure() {
     let directory = owned_space();
-    let outcome = NumericalEvaluation::new(env!("CARGO_PKG_VERSION")).evaluate(
-        &timeline_job(),
-        directory.path(),
-        &Boundary::new(2),
-    );
+    let outcome = NumericalEvaluation::bundled(env!("CARGO_PKG_VERSION"))
+        .expect("parse the bundled scenarios")
+        .evaluate(&timeline_job(), directory.path(), &Boundary::new(2));
     assert!(
         matches!(outcome, Err(EvaluationFailure::TickStore(_))),
         "a missing tick store must fail the job, not the worker; observed {outcome:?}"
+    );
+}
+
+#[test]
+fn selects_the_parsed_in_memory_frames_for_a_scenario_job() {
+    let directory = owned_space();
+    let mut job = timeline_job();
+    job["scenario_id"] = json!("move-away");
+    let outcome = NumericalEvaluation::bundled(env!("CARGO_PKG_VERSION"))
+        .expect("parse the bundled scenarios")
+        .evaluate(&job, directory.path(), &Boundary::new(0));
+    assert!(
+        matches!(outcome, Ok(EvaluationOutcome::Cancelled)),
+        "a scenario job must evaluate from the parsed in-memory frames; observed {outcome:?}"
+    );
+}
+
+#[test]
+fn rejects_an_unknown_scenario_id_in_the_job_record() {
+    let directory = owned_space();
+    let mut job = timeline_job();
+    job["scenario_id"] = json!("unknown-scenario");
+    let outcome = NumericalEvaluation::bundled(env!("CARGO_PKG_VERSION"))
+        .expect("parse the bundled scenarios")
+        .evaluate(&job, directory.path(), &Boundary::new(2));
+    assert!(
+        matches!(outcome, Err(EvaluationFailure::Runtime(_))),
+        "an unknown scenario id must fail the job as a runtime fault; observed {outcome:?}"
     );
 }

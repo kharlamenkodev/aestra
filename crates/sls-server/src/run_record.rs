@@ -226,6 +226,8 @@ struct Record {
     provenance: Value,
     result: Option<Value>,
     error: Option<Value>,
+    scenario_id: Option<String>,
+    scenario_label: Option<String>,
 }
 impl Record {
     fn representation(self) -> Value {
@@ -269,6 +271,14 @@ impl Record {
         for (name, value) in [("result", self.result), ("error", self.error)] {
             if let Some(value) = value {
                 object.insert(name.into(), value);
+            }
+        }
+        for (name, value) in [
+            ("scenario_id", self.scenario_id),
+            ("scenario_label", self.scenario_label),
+        ] {
+            if let Some(value) = value {
+                object.insert(name.into(), value.into());
             }
         }
         Value::Object(object)

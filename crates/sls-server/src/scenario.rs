@@ -1,5 +1,7 @@
 use crate::Failure;
-use crate::workload::TimelineScenario;
+use crate::workload::{TickFrames, TimelineScenario};
+use serde_json::Value;
+use std::sync::Arc;
 
 /// Metadata for one cataloged scenario, served by `GET /v1/scenarios`.
 #[derive(serde::Serialize)]
@@ -12,11 +14,61 @@ pub(crate) struct ScenarioMetadata {
     tick_count: u64,
 }
 
-/// One cataloged scenario: its metadata and its parsed definition.
+/// One cataloged scenario: its metadata and its parsed definition. The only
+/// behaviors are producing its atomic admission record and serving its
+/// validated tick frames one at a time; the state stays private.
 pub(crate) struct Scenario {
-    pub(in crate::scenario) metadata: ScenarioMetadata,
-    #[allow(dead_code)] // consumed by the launch route (ticket 03)
-    pub(in crate::scenario) definition: TimelineScenario,
+    metadata: ScenarioMetadata,
+    definition: TimelineScenario,
+}
+impl Scenario {
+    /// The resolved admission record of this scenario: catalog identity plus
+    /// the parsed definition's resolved configuration, provenance and known
+    /// tick count, grouped for the admission boundary.
+    pub(crate) fn admission(&self) -> ScenarioAdmission {
+        ScenarioAdmission::new(self.metadata.id, self.metadata.label, &self.definition)
+    }
+}
+impl TickFrames for Scenario {
+    fn frames(&self) -> Result<Box<dyn Iterator<Item = Result<Value, Failure>> + '_>, Failure> {
+        Ok(Box::new(self.definition.frames.iter().cloned().map(Ok)))
+    }
+    fn frame_failure(&self, cause: Failure) -> crate::workload::EvaluationFailure {
+        crate::workload::EvaluationFailure::Frames(cause)
+    }
+}
+
+/// The resolved scenario inputs admitted atomically by the launch route:
+/// catalog identity plus the parsed definition's resolved values, grouped at
+/// the admission boundary so admission never reaches into domain objects.
+pub(crate) struct ScenarioAdmission {
+    /// The catalog id recorded on the job.
+    pub(crate) scenario_id: String,
+    /// The human-readable catalog label recorded on the job.
+    pub(crate) scenario_label: String,
+    /// The resolved configuration; `tick_count` is added at admission.
+    pub(crate) configuration: Value,
+    /// The resolved scientific provenance.
+    pub(crate) provenance: Value,
+    /// The known number of validated tick frames.
+    pub(crate) tick_count: u64,
+}
+impl ScenarioAdmission {
+    /// Bind the resolved admission inputs without re-validating them; they
+    /// were validated when the catalog TOML was parsed.
+    pub(crate) fn new(
+        scenario_id: &str,
+        scenario_label: &str,
+        definition: &TimelineScenario,
+    ) -> Self {
+        Self {
+            scenario_id: scenario_id.to_owned(),
+            scenario_label: scenario_label.to_owned(),
+            configuration: definition.configuration.clone(),
+            provenance: definition.provenance.clone(),
+            tick_count: definition.tick_count,
+        }
+    }
 }
 
 /// A static scenario definition: metadata plus the embedded TOML text.
@@ -30,13 +82,28 @@ struct ScenarioDefinition {
     text: &'static str,
 }
 
+impl ScenarioDefinition {
+    /// Bind the static catalog fields with the parsed tick count.
+    fn metadata(&self, tick_count: u64) -> ScenarioMetadata {
+        ScenarioMetadata {
+            id: self.id,
+            label: self.label,
+            description: self.description,
+            tags: self.tags.clone(),
+            trajectory: self.trajectory,
+            tick_count,
+        }
+    }
+}
+
 /// The server-owned catalog of bundled scenarios. The constructor binds the
 /// two static definitions; `parse()` performs the actual TOML parsing.
 pub(crate) struct ScenarioCatalog {
     definitions: Vec<ScenarioDefinition>,
 }
 
-/// The parsed scenario set, ready for listing and launch.
+/// The parsed scenario set, ready for listing, launch and evaluation. Shared
+/// immutably by the routing layer and the worker.
 pub(crate) struct ParsedScenarios {
     scenarios: Vec<Scenario>,
 }
@@ -73,30 +140,22 @@ impl ScenarioCatalog {
     /// Parse each committed TOML into its resolved configuration and tick
     /// frames. Returns an error on a malformed committed TOML so the server
     /// fails loudly before readiness.
-    pub(crate) fn parse(&self) -> Result<ParsedScenarios, Failure> {
+    pub(crate) fn parse(&self) -> Result<Arc<ParsedScenarios>, Failure> {
         let scenarios = self
             .definitions
             .iter()
             .map(|definition| {
-                let text = ScenarioText {
+                let parsed = (ScenarioText {
                     text: definition.text,
-                };
-                let parsed = text.parse()?;
-                let tick_count = parsed.tick_count;
+                })
+                .parse()?;
                 Ok(Scenario {
-                    metadata: ScenarioMetadata {
-                        id: definition.id,
-                        label: definition.label,
-                        description: definition.description,
-                        tags: definition.tags.clone(),
-                        trajectory: definition.trajectory,
-                        tick_count,
-                    },
+                    metadata: definition.metadata(parsed.tick_count),
                     definition: parsed,
                 })
             })
             .collect::<Result<Vec<_>, Failure>>()?;
-        Ok(ParsedScenarios { scenarios })
+        Ok(Arc::new(ParsedScenarios { scenarios }))
     }
 }
 
@@ -117,7 +176,6 @@ impl ParsedScenarios {
     }
 
     /// The parsed scenario for one id, if cataloged.
-    #[allow(dead_code)] // consumed by the launch route (ticket 03)
     pub(crate) fn definition(&self, id: &str) -> Option<&Scenario> {
         self.scenarios
             .iter()

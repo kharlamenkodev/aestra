@@ -1,6 +1,7 @@
 use crate::archive::AdmissionOrder;
 use crate::record_schema::ObservationSchemas;
 use crate::run_record::StoredRun;
+use crate::scenario::ScenarioAdmission;
 use crate::workload::{Configuration, Evaluation, Workload};
 use crate::{Failure, LocalRecord, Publish, RunValidity};
 use serde::Deserialize;
@@ -22,6 +23,17 @@ pub(crate) trait JobRecords {
         body: Value,
         order: &dyn AdmissionOrder,
     ) -> Result<Value, AdmissionError>;
+    /// Admit one catalog-resolved scenario atomically: the configuration and
+    /// provenance come from the parsed scenario, the tick count is known, and
+    /// the job is recorded queued with no "awaiting ticks" state. The inputs
+    /// are server-resolved, so the only failure mode is storage.
+    fn submit_scenario(
+        &self,
+        project: &str,
+        boot: Uuid,
+        scenario: ScenarioAdmission,
+        order: &dyn AdmissionOrder,
+    ) -> Result<Value, Failure>;
     fn all(&self, project: &str) -> Result<Vec<Value>, Failure>;
     fn job(&self, project: &str, id: &str) -> Result<Value, JobReadError>;
 }
@@ -71,6 +83,31 @@ impl JobRecords for Jobs<'_> {
         )
         .publish()
         .map_err(AdmissionError::Storage)?;
+        Ok(job)
+    }
+
+    fn submit_scenario(
+        &self,
+        project: &str,
+        boot: Uuid,
+        scenario: ScenarioAdmission,
+        order: &dyn AdmissionOrder,
+    ) -> Result<Value, Failure> {
+        let sequence = order.sequence()?;
+        let now = OffsetDateTime::now_utc().format(&Rfc3339)?;
+        let id = Uuid::new_v4();
+        let mut configuration = scenario.configuration;
+        configuration["tick_count"] = json!(scenario.tick_count);
+        let job = json!({"id":id,"project_id":project,"submitted_server_id":boot,
+            "record_version":1,"state":"queued","cancellation_requested":false,"admission_sequence":sequence,"progress":{"completed_points":0,"total_points":scenario.tick_count},
+            "created_at":now,"configuration":configuration,"provenance":scenario.provenance,
+            "scenario_id":scenario.scenario_id,"scenario_label":scenario.scenario_label});
+        std::fs::create_dir_all(self.directory)?;
+        LocalRecord::new(
+            &self.directory.join(id.to_string()),
+            &serde_json::to_vec(&job)?,
+        )
+        .publish()?;
         Ok(job)
     }
 
@@ -369,6 +406,7 @@ impl JobLifecycle for JobState<'_> {
                         &error,
                         crate::EvaluationFailure::Runtime(_)
                             | crate::EvaluationFailure::TickStore(_)
+                            | crate::EvaluationFailure::Frames(_)
                             | crate::EvaluationFailure::ResultStore(_)
                     ) {
                         "worker_evaluation_failed"

@@ -54,6 +54,9 @@ impl TickFrames for TickStore<'_> {
     fn frames(&self) -> Result<Box<dyn Iterator<Item = Result<Value, Failure>> + '_>, Failure> {
         Ok(Box::new(self.reader()?))
     }
+    fn frame_failure(&self, cause: Failure) -> crate::workload::EvaluationFailure {
+        crate::workload::EvaluationFailure::TickStore(cause)
+    }
 }
 
 /// Synchronize the owning directory so create/rename/removal of the store is durable.

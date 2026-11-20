@@ -37,7 +37,8 @@ impl EndpointCase {
         let (complete, completion) = mpsc::channel();
         let evaluation = Arc::new(NotifiedEvaluation::new(
             complete,
-            NumericalEvaluation::new(env!("CARGO_PKG_VERSION")),
+            NumericalEvaluation::bundled(env!("CARGO_PKG_VERSION"))
+                .expect("parse the bundled scenarios"),
         ));
         let home = tempfile::tempdir()?;
         let home_path = home.path().to_owned();

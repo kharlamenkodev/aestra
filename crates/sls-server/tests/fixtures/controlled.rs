@@ -208,7 +208,8 @@ impl ControlledBoot {
         let (sender, visits) = mpsc::channel();
         let evaluator = Arc::new(ControlledEvaluation::new(
             sender,
-            NumericalEvaluation::new(env!("CARGO_PKG_VERSION")),
+            NumericalEvaluation::bundled(env!("CARGO_PKG_VERSION"))
+                .expect("parse the bundled scenarios"),
         ));
         let thread = std::thread::spawn(move || {
             let home = tempfile::tempdir()?;

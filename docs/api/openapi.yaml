@@ -300,6 +300,53 @@ paths:
         admit the static configuration only (no inline ticks; a non-empty inline ticks sequence returns 422
         invalid_configuration) and are recorded queued without entering the worker queue; the client then streams
         ticks through POST /v1/projects/{project_id}/jobs/{job_id}/ticks, after which the job is enqueued.
+  /v1/projects/{project_id}/scenarios/{scenario_id}/jobs:
+    post:
+      operationId: launchScenarioJob
+      summary: Launch one bundled scenario by id, admitted atomically from the parsed catalog definition
+      tags:
+        - Jobs
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - name: scenario_id
+          in: path
+          required: true
+          schema:
+            type: string
+            enum:
+              - move-away
+              - perpendicular-crossing
+          description: "Id of one bundled scenario from GET /v1/scenarios."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyAction"
+      responses:
+        "202":
+          description: The scenario configuration and provenance were resolved from the parsed catalog
+            definition, the known tick count was recorded under configuration.tick_count and
+            progress.total_points, and the job was enqueued immediately; no per-job .ticks store is
+            materialized.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        "400":
+          description: "invalid_action: the request body must be an empty JSON object."
+        "404":
+          description: scenario_not_found for an unknown scenario id; project_not_found for an
+            unknown or unopened project.
+        "500":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+      description: "Atomic scenario launch. The server owns the scenario TOML: it parses the
+        definition once at startup, admits the resolved configuration with scenario_id and
+        scenario_label recorded on the job, sets the known tick count, and enqueues without an
+        awaiting-ticks state. Evaluation reads the shared parsed in-memory tick frames; the
+        succeeded result is served by the existing /result path."
   /v1/projects/{project_id}/jobs/{job_id}/ticks:
     post:
       operationId: streamJobTicks
@@ -1387,7 +1434,10 @@ components:
         total_points:
           type: integer
           minimum: 0
-          description: Zero for a queued timeline scenario whose ticks have not been streamed yet.
+          description: Known at admission for a job launched through POST
+            /v1/projects/{project_id}/scenarios/{scenario_id}/jobs; zero for a queued timeline
+            scenario admitted through the legacy streaming path whose ticks have not been streamed
+            yet.
       required:
         - completed_points
         - total_points
@@ -1487,6 +1537,15 @@ components:
         recovered_at:
           type: string
           format: date-time
+        scenario_id:
+          type: string
+          description: "Present only on jobs launched through POST
+            /v1/projects/{project_id}/scenarios/{scenario_id}/jobs: the catalog id of the launched
+            scenario."
+        scenario_label:
+          type: string
+          description: "Present only on scenario-launched jobs: the human-readable catalog label of
+            the launched scenario."
       required:
         - id
         - project_id
@@ -2999,11 +3058,13 @@ components:
       additionalProperties: false
       description: Static identity of a time-evolving scenario for the accepted UMa LOS link budget. Node keys
         must be exactly gnb and ue; each node is static (both position_m and orientation) or dynamic (neither);
-        half-states fail admission. The ordered tick frames arrive as a streamed JSON Lines sequence through
-        POST /v1/projects/{project_id}/jobs/{job_id}/ticks, one frame per line holding exactly the dynamic
-        nodes, positions finite in [-10000,10000] m, orientation angles finite in [-180,180] deg. Each admitted
-        tick is evaluated with the accepted link budget; gNodeB steering is automatic geometric tracking toward
-        the effective UE position and the UE stays local-boresight.
+        half-states fail admission. For the legacy streaming path, the ordered tick frames arrive as a streamed
+        JSON Lines sequence through POST /v1/projects/{project_id}/jobs/{job_id}/ticks, one frame per line
+        holding exactly the dynamic nodes, positions finite in [-10000,10000] m, orientation angles finite in
+        [-180,180] deg; a job launched through POST /v1/projects/{project_id}/scenarios/{scenario_id}/jobs
+        instead evaluates the parsed tick frames of the server-owned catalog scenario and never materializes a
+        .ticks store. Each admitted tick is evaluated with the accepted link budget; gNodeB steering is
+        automatic geometric tracking toward the effective UE position and the UE stays local-boresight.
     TimelineModelSelection:
       type: object
       properties:
@@ -3093,8 +3154,10 @@ components:
         tick_count:
           type: integer
           minimum: 1
-          description: Number of streamed tick frames recorded when the tick stream completed; absent
-            while a queued scenario still awaits its ticks.
+          description: Number of tick frames — recorded at admission for a job launched through POST
+            /v1/projects/{project_id}/scenarios/{scenario_id}/jobs, or recorded when the streamed tick
+            sequence completes for the legacy streaming path; absent while a queued legacy scenario
+            still awaits its ticks.
       required:
         - schema_version
         - kind

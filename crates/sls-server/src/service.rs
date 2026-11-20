@@ -36,20 +36,17 @@ pub struct HttpService<'a> {
     directory: &'a Path,
     web: &'a dyn AssetSource,
     home: &'a Path,
-    evaluation: Arc<dyn crate::JobEvaluation>,
+    evaluation: Option<Arc<dyn crate::JobEvaluation>>,
+    version: &'static str,
     env: Option<std::ffi::OsString>,
 }
 
 impl<'a> HttpService<'a> {
-    /// Bind runtime storage without creating it or opening sockets.
+    /// Bind runtime storage without creating it or opening sockets. `serve`
+    /// parses the bundled scenario catalog once and shares the parsed set
+    /// between the routing layer and the worker's numerical evaluation.
     pub fn new(directory: &'a Path, web: &'a dyn AssetSource, home: &'a Path) -> Self {
-        Self::binding(
-            directory,
-            None,
-            web,
-            home,
-            Arc::new(crate::NumericalEvaluation::new(env!("CARGO_PKG_VERSION"))),
-        )
+        Self::binding(directory, None, web, home, None, env!("CARGO_PKG_VERSION"))
     }
     /// Bind an owned evaluation collaborator; it uses the same worker and public API.
     pub fn with_evaluation(
@@ -58,7 +55,7 @@ impl<'a> HttpService<'a> {
         web: &'a dyn AssetSource,
         home: &'a Path,
     ) -> Self {
-        Self::binding(directory, None, web, home, evaluation)
+        Self::binding(directory, None, web, home, Some(evaluation), "")
     }
     /// Bind an environment-supplied port override without reading the environment;
     /// the value is consulted only when `serve` resolves the port.
@@ -68,13 +65,7 @@ impl<'a> HttpService<'a> {
         web: &'a dyn AssetSource,
         home: &'a Path,
     ) -> Self {
-        Self::binding(
-            directory,
-            env,
-            web,
-            home,
-            Arc::new(crate::NumericalEvaluation::new(env!("CARGO_PKG_VERSION"))),
-        )
+        Self::binding(directory, env, web, home, None, env!("CARGO_PKG_VERSION"))
     }
 
     fn binding(
@@ -82,13 +73,15 @@ impl<'a> HttpService<'a> {
         env: Option<std::ffi::OsString>,
         web: &'a dyn AssetSource,
         home: &'a Path,
-        evaluation: Arc<dyn crate::JobEvaluation>,
+        evaluation: Option<Arc<dyn crate::JobEvaluation>>,
+        version: &'static str,
     ) -> Self {
         Self {
             directory,
             web,
             home,
             evaluation,
+            version,
             env,
         }
     }
@@ -137,9 +130,15 @@ impl Service for HttpService<'_> {
             "../../../docs/api/persisted-observations-v1.json"
         ))?);
         let mut leases = Vec::new();
-        let worker = Worker::new(Arc::clone(&self.evaluation), Arc::clone(&schema)).launch()?;
-        let catalog = ScenarioCatalog::bundled();
-        let scenarios = catalog.parse()?;
+        let scenarios = ScenarioCatalog::bundled().parse()?;
+        let evaluation = match &self.evaluation {
+            Some(evaluation) => Arc::clone(evaluation),
+            None => Arc::new(crate::NumericalEvaluation::with_scenarios(
+                self.version,
+                Arc::clone(&scenarios),
+            )),
+        };
+        let worker = Worker::new(evaluation, Arc::clone(&schema)).launch()?;
         let context = RouteContext {
             schema: &schema,
             web: self.web,
@@ -782,6 +781,10 @@ impl Routing for Routes<'_> {
                 let parts: Vec<_> = path.split('/').collect();
                 if parts.len() >= 4 && parts[1..3] == ["v1", "projects"] {
                     let canonical_project = method == "GET" && parts.len() == 4;
+                    let scenario_launch = method == "POST"
+                        && parts.len() == 7
+                        && parts[4] == "scenarios"
+                        && parts[6] == "jobs";
                     let canonical_jobs = parts.get(4) == Some(&"jobs")
                         && parts.last().is_some_and(|part| !part.is_empty())
                         && (((method == "GET" || method == "POST") && parts.len() == 5)
@@ -794,7 +797,7 @@ impl Routing for Routes<'_> {
                                     && ["cancel", "ticks"].contains(&parts[6]))
                                     || (method == "GET"
                                         && ["manifest", "result", "export"].contains(&parts[6])))));
-                    if !canonical_project && !canonical_jobs {
+                    if !canonical_project && !canonical_jobs && !scenario_launch {
                         return Problem::new(404, "route_not_found", "Unknown API route").reply();
                     }
                     let project = match Projects::new(self.projects).project(parts[3]) {
@@ -824,6 +827,45 @@ impl Routing for Routes<'_> {
                         .reply();
                     };
                     let directory = Path::new(root).join(".sls/jobs");
+                    if scenario_launch {
+                        if body != Some(json!({})) {
+                            return Problem::new(400, "invalid_action", "Expected an empty object")
+                                .reply();
+                        }
+                        let scenario_id = parts[5];
+                        let Some(scenario) = self.context.scenarios.definition(scenario_id) else {
+                            return Problem::new(404, "scenario_not_found", "Unknown scenario")
+                                .reply();
+                        };
+                        let admitted = Jobs::new(&directory, self.context.schema).submit_scenario(
+                            project_id,
+                            self.record.server_id,
+                            scenario.admission(),
+                            &Projects::new(self.projects),
+                        );
+                        return match admitted {
+                            Ok(job) => {
+                                let delivery = job["id"]
+                                    .as_str()
+                                    .ok_or("admitted ID missing")
+                                    .map_err(Failure::from)
+                                    .and_then(|id| {
+                                        self.worker.enqueue(directory.clone(), id.to_owned())
+                                    });
+                                match delivery {
+                                    Ok(()) => Reply::new(202, job, false),
+                                    Err(error) => {
+                                        Problem::new(500, "worker_unavailable", &error.to_string())
+                                            .reply()
+                                    }
+                                }
+                            }
+                            Err(error) => {
+                                FailureProblem::new(500, "job_storage_error", error.as_ref())
+                                    .reply()
+                            }
+                        };
+                    }
                     if parts.get(4) == Some(&"jobs")
                         && parts.last().is_some_and(|part| !part.is_empty())
                     {
