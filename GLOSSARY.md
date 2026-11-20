@@ -1,0 +1,33 @@
+# System Level Simulator
+
+The shared vocabulary for the SLS domain: the server owns fixed scenarios and runs them, the
+browser controls and monitors runs, and results are CSV files on the server.
+
+## Language
+
+**Scenario**:
+A server-owned, id-keyed simulation definition: one static configuration plus ordered tick frames,
+authored as a TOML document.
+_Avoid_: preset, template.
+
+**Catalog**:
+The server's fixed set of scenarios, exposed by id.
+
+**Job**:
+One admitted execution of a scenario within a project; at most one result per job. The browser
+presents jobs as "simulations".
+_Avoid_: run, simulation (as the stored concept).
+
+**Result**:
+The CSV artifact of a completed job: a self-describing table that embeds the job's provenance and
+resolved configuration, followed by the per-tick rows. Read from the server's filesystem, not over
+HTTP.
+
+**Provenance**:
+The immutable scientific identity of a job: engine version, model revisions, coordinate/time
+conventions, and 3GPP clause references, recorded for reproducibility.
+
+**Workload kind**:
+A class of computation the engine performs (element, endpoints, array, propagation, budget,
+timeline). Only the timeline is user-facing; the ingredient stages are internal and validated by
+tests.
