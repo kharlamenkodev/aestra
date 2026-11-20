@@ -14,7 +14,8 @@ use sls_core::{
     Parameters, Response,
 };
 pub(crate) use timeline::{
-    FrameContract, TimelineEvaluation, TimelineInput, TimelineScenario, TimelineWorkload,
+    FrameContract, TickFrames, TimelineEvaluation, TimelineInput, TimelineScenario,
+    TimelineWorkload,
 };
 
 #[derive(Deserialize)]

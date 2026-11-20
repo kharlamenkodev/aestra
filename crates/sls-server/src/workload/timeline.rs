@@ -6,8 +6,8 @@ use super::{
     AdmissionError, ElementParameters, Endpoint, EndpointPattern, EndpointPatternResponse,
     Evaluation, EvaluationFailure, Model, Orientation, Pattern, PatternResponse,
 };
+use crate::Failure;
 use crate::result_store::ResultStore;
-use crate::tick_store::TickStore;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sls_core::{
@@ -238,7 +238,7 @@ impl TimelineWorkload<'_> {
     }
     fn table(
         &self,
-        ticks: &TickStore,
+        ticks: &dyn TickFrames,
         results: &ResultStore,
         progress: &dyn crate::EvaluationProgress,
     ) -> Result<Option<Value>, EvaluationFailure> {
@@ -246,7 +246,7 @@ impl TimelineWorkload<'_> {
         let slot_s = 15.0 / radio.subcarrier_spacing_hz;
         let mut appender = results.appender().map_err(EvaluationFailure::ResultStore)?;
         let mut count: u64 = 0;
-        for line in ticks.reader().map_err(EvaluationFailure::TickStore)? {
+        for line in ticks.frames().map_err(EvaluationFailure::TickStore)? {
             let frame: BTreeMap<String, TickState> =
                 serde_json::from_value(line.map_err(EvaluationFailure::TickStore)?)
                     .map_err(|cause| EvaluationFailure::TickStore(cause.into()))?;
@@ -300,14 +300,31 @@ impl TimelineWorkload<'_> {
         Ok(Some(json!({"rows": count})))
     }
 }
-/// Execution of an admitted timeline scenario from its job-owned tick store.
+/// A source of tick frames read one at a time, in order.
+pub(crate) trait TickFrames {
+    /// Open an iterator over the ordered tick frames of this source.
+    fn frames(&self) -> Result<Box<dyn Iterator<Item = Result<Value, Failure>> + '_>, Failure>;
+}
+
+/// In-memory tick frames (a parsed scenario), cloned one at a time.
+#[allow(dead_code)] // constructed by the parity test until ticket 03 launches scenarios from memory
+pub(crate) struct MemoryTicks<'a> {
+    frames: &'a [Value],
+}
+impl TickFrames for MemoryTicks<'_> {
+    fn frames(&self) -> Result<Box<dyn Iterator<Item = Result<Value, Failure>> + '_>, Failure> {
+        Ok(Box::new(self.frames.iter().cloned().map(Ok)))
+    }
+}
+
+/// Execution of an admitted timeline scenario from a source of tick frames.
 pub(crate) trait TimelineEvaluation {
-    /// Evaluate one tick at a time from the store, appending each result row to the
+    /// Evaluate one tick at a time from the frame source, appending each result row to the
     /// job-owned result store and cooperating at each tick boundary.
-    /// A missing or damaged store fails this job without terminating the worker.
+    /// A missing or damaged source fails this job without terminating the worker.
     fn controlled(
         &self,
-        ticks: &TickStore,
+        ticks: &dyn TickFrames,
         results: &ResultStore,
         progress: &dyn crate::EvaluationProgress,
     ) -> Result<crate::EvaluationOutcome, EvaluationFailure>;
@@ -315,7 +332,7 @@ pub(crate) trait TimelineEvaluation {
 impl TimelineEvaluation for TimelineWorkload<'_> {
     fn controlled(
         &self,
-        ticks: &TickStore,
+        ticks: &dyn TickFrames,
         results: &ResultStore,
         progress: &dyn crate::EvaluationProgress,
     ) -> Result<crate::EvaluationOutcome, EvaluationFailure> {

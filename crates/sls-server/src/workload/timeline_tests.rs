@@ -1,5 +1,6 @@
 use super::{
-    FrameContract, NodeLimits, Orientation, TimelineEvaluation, TimelineInput, TimelineWorkload,
+    FrameContract, MemoryTicks, NodeLimits, Orientation, TimelineEvaluation, TimelineInput,
+    TimelineWorkload,
 };
 use crate::result_store::ResultStore;
 use crate::tick_store::TickStore;
@@ -131,6 +132,21 @@ impl Scenario {
                 .collect::<Result<Vec<_>, _>>()
                 .expect("read result rows"),
             _ => panic!("a permitted timeline must complete"),
+        }
+    }
+    fn memory_rows(&self) -> Vec<Value> {
+        let stored = self.stored();
+        let frames = MemoryTicks {
+            frames: self.ticks.as_array().expect("fixture frames"),
+        };
+        let results = ResultStore::new(&stored.result);
+        match TimelineWorkload::new(&self.decoded()).controlled(&frames, &results, &Permit) {
+            Ok(crate::EvaluationOutcome::Complete(_summary)) => ResultStore::new(&stored.result)
+                .reader()
+                .expect("open result store")
+                .collect::<Result<Vec<_>, _>>()
+                .expect("read result rows"),
+            _ => panic!("a permitted in-memory timeline must complete"),
         }
     }
     fn verdict(&self, progress: &dyn crate::EvaluationProgress) -> &'static str {
@@ -485,6 +501,16 @@ fn evaluates_each_tick_with_the_link_budget() {
                 && row["noise_dbm"].is_number()
                 && row["snr_db"].is_number()),
         "every tick must carry the complete accepted link budget; observed {rows:?}"
+    );
+}
+
+#[test]
+fn evaluates_in_memory_frames_identically_to_the_store() {
+    let scenario = Scenario::valid();
+    assert_eq!(
+        scenario.memory_rows(),
+        scenario.rows(),
+        "in-memory frames must produce identical rows to the job-owned tick store"
     );
 }
 

@@ -1,7 +1,7 @@
 //! Job-owned append-only tick storage: one JSON Lines frame per scenario tick.
 
 use crate::Failure;
-use crate::workload::FrameContract;
+use crate::workload::{FrameContract, TickFrames};
 use serde_json::Value;
 use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -47,6 +47,12 @@ impl<'a> TickStore<'a> {
         Ok(TickLines::new(BufReader::new(std::fs::File::open(
             self.path,
         )?)))
+    }
+}
+
+impl TickFrames for TickStore<'_> {
+    fn frames(&self) -> Result<Box<dyn Iterator<Item = Result<Value, Failure>> + '_>, Failure> {
+        Ok(Box::new(self.reader()?))
     }
 }
 
