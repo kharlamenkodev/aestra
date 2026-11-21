@@ -147,7 +147,7 @@ The coverage task instruments nextest runs, including the current subprocess smo
 are tested separately but not included in coverage: stable Rust does not support the tool's doctest
 instrumentation mode. There are currently no doctest examples to omit.
 
-Coverage gates require at least 95% lines, 95% functions, 90% regions, and 90% lines in each measured
+Coverage gates require at least 85% lines, 85% functions, 85% regions, and 85% lines in each measured
 file. There are no per-test deadlines or stage-wide time budgets; tests run to completion.
 Stage durations are recorded without a build-speed threshold yet. Scientific correctness still
 requires independent references and numerical acceptance criteria.

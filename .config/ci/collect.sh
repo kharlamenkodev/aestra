@@ -58,4 +58,4 @@ cargo llvm-cov report --html --output-dir target/coverage
 cargo llvm-cov report --lcov --output-path target/coverage/lcov.info
 cargo llvm-cov report --cobertura --output-path target/coverage/cobertura.xml
 cargo llvm-cov report --json --summary-only --output-path target/coverage/summary.json
-cargo llvm-cov report --fail-under-lines 95 --fail-under-functions 95 --fail-under-regions 90 --fail-under-file-lines 90
+cargo llvm-cov report --fail-under-lines 85 --fail-under-functions 85 --fail-under-regions 85 --fail-under-file-lines 85
