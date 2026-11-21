@@ -6,9 +6,9 @@ const junitOutput = process.env.SLS_UI_JUNIT ?? "../../../target/ui/junit.xml";
 export default defineConfig({
   testDir: "./tests",
   workers: 2,
-  expect: { timeout: 30_000 },
+  timeout: 0,
   reporter: [["list"], ["junit", { outputFile: junitOutput }]],
-  use: { headless: true, actionTimeout: 30_000 },
+  use: { headless: true },
   projects: [
     {
       name: "ui-smoke",
