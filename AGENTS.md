@@ -20,3 +20,17 @@ changing checks or interpreting a failure. A subset of checks, an earlier run, o
 replace this gate. Report its result and failed stage; fix failures and rerun before claiming the
 work is verified. If execution is blocked, report the blocker explicitly and do not claim a pass.
 Review EO/Angry Tests compliance separately; automated success does not certify design compliance.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live as markdown files under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Five canonical roles; each label string equals its role name (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
