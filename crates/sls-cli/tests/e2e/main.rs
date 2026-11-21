@@ -10,8 +10,7 @@ mod pipeline;
 mod pipeline_fixture;
 
 mod invocation;
-mod monitor;
-use monitor::{MonitorObservation, RemoteMonitor};
+mod scenario;
 mod stopped;
 use conflict::{ConflictObservation, HeldPort};
 use stopped::StoppedService;
@@ -46,17 +45,15 @@ fn identifies_the_simulator_in_explicit_help() {
 }
 
 #[test]
-fn explains_the_supported_numerical_submission() {
+fn explains_the_browser_surface() {
     assert_eq!(
         Invocation::new(&["--help"])
             .stdout()
             .expect("read help")
             .lines()
             .nth(2),
-        Some(
-            "Open the current project monitor or submit one antenna element with sls run --config sls.toml."
-        ),
-        "help must disclose supported scalar submission",
+        Some("Open the SLS UI in the default browser."),
+        "help must disclose the browser surface",
     );
 }
 
@@ -119,98 +116,13 @@ fn identifies_the_unsupported_option() {
 }
 
 #[test]
-fn reuses_one_server_for_subsequent_monitors() {
+fn rejects_the_retired_submission_subcommand_with_exit_two() {
     assert_eq!(
-        Workflow::new("reuse")
-            .observe()
-            .expect("reuse a discovered boot"),
-        serde_json::json!({"same_boot":true,"same_project":true}),
-        "subsequent clients must share boot and canonical project identity"
-    );
-}
-
-#[test]
-fn selects_distinct_projects_during_concurrent_startup() {
-    assert_eq!(
-        Workflow::new("concurrent")
-            .observe()
-            .expect("race two initial launches"),
-        serde_json::json!({"same_boot":true,"different_project":true,"selected_root":true}),
-        "simultaneous launches must share one service while preserving project selection"
-    );
-}
-
-#[test]
-fn exposes_the_monitor_project_to_external_http_clients() {
-    assert_eq!(
-        Workflow::new("external")
-            .observe()
-            .expect("observe through public HTTP"),
-        serde_json::json!({"same_project":true,"jobs":{"items":[],"next_cursor":null}}),
-        "HTTP clients must see the monitor's project and empty job page"
-    );
-}
-
-#[test]
-fn reports_invalid_discovery_without_starting_a_replacement() {
-    assert_eq!(
-        Workflow::new("invalid")
-            .observe()
-            .expect("replace a damaged registration"),
-        serde_json::json!({"exit":1,"record":"{","started":false}),
-        "damaged discovery must remain observable without starting a replacement"
-    );
-}
-#[test]
-fn replaces_stale_discovery_before_opening_a_monitor() {
-    assert_eq!(
-        Workflow::new("stale")
-            .observe()
-            .expect("replace a stale registration"),
-        serde_json::json!({"ready":true,"empty":true,"root":true}),
-        "stale ports must not prevent a fresh service startup"
-    );
-}
-#[test]
-fn refuses_a_competing_service_after_live_discovery_is_damaged() {
-    assert_eq!(
-        Workflow::new("invalid-live")
-            .observe()
-            .expect("observe lifetime ownership"),
-        serde_json::json!({"exit":1,"same_boot":true}),
-        "the lifetime lock must prevent duplicate services even with corrupted discovery"
-    );
-}
-#[test]
-fn reports_a_service_failure_during_monitor_refresh() {
-    assert_eq!(
-        Workflow::new("refresh-failure")
-            .observe()
-            .expect("refresh after shutdown"),
-        serde_json::json!(1),
-        "a failed refresh must terminate with a visible failure instead of a fabricated empty table"
-    );
-}
-
-#[test]
-fn reports_invalid_terminal_input_as_a_failure() {
-    assert_eq!(
-        Workflow::new("input-error")
-            .observe()
-            .expect("send invalid UTF-8 input"),
-        serde_json::json!(1),
-        "input read errors must not be treated as successful monitor closure"
-    );
-}
-
-#[test]
-fn keeps_the_server_alive_when_the_terminal_interrupts_the_monitor() {
-    assert_eq!(
-        Workflow::new("interrupt")
-            .observe()
-            .expect("interrupt only the client group"),
-        serde_json::json!({"monitor_interrupted":true,"server_ready":true}),
-        "terminal signals must not control the shared server lifetime"
+        Invocation::new(&["run", "--config", "sls.toml"])
+            .exit_code()
+            .expect("reject the retired subcommand"),
+        Some(2),
+        "the removed submission surface must retain clap's usage-error exit code",
     );
 }
 
@@ -232,217 +144,6 @@ fn rejects_shutdown_when_the_service_record_is_stale() {
             .expect("shutdown a refused isolated listener"),
         serde_json::json!({"exit":1,"started":false}),
         "shutdown must fail without replacement startup when discovery is stale"
-    );
-}
-
-#[test]
-fn displays_a_job_received_from_a_contractual_http_peer() {
-    assert_eq!(RemoteMonitor::new(serde_json::json!({"items":[{"id":"3250b235-98d5-4090-9d2e-25f0d937b4e1","state":"running","progress":{"completed_points":3,"total_points":11}}],"next_cursor":null})).row().expect("open the monitor over a nonempty peer page"), Some("3250b235-98d5-4090-9d2e-25f0d937b4e1  running  3/11".to_owned()), "the real monitor must display the received job rather than unconditional No jobs");
-}
-#[test]
-fn rejects_a_malformed_job_page_in_the_real_monitor() {
-    assert_eq!(
-        RemoteMonitor::new(serde_json::json!({"items":"corrupt","next_cursor":null}))
-            .exit()
-            .expect("open the monitor over malformed peer data"),
-        1,
-        "malformed job data must produce a visible process failure instead of a fabricated empty table"
-    );
-}
-
-#[test]
-fn returns_a_detached_job_identifier() {
-    assert_eq!(
-        Workflow::new("element-detach")
-            .observe()
-            .expect("observe isolated submission"),
-        serde_json::json!({"exit":0,"identifier":true,"state":"succeeded"}),
-        "verify detach CLI submission contract"
-    );
-}
-
-#[test]
-fn matches_the_external_http_result_from_cli() {
-    assert_eq!(
-        Workflow::new("element-equivalence")
-            .observe()
-            .expect("observe isolated submission"),
-        serde_json::json!(true),
-        "verify equivalence CLI submission contract"
-    );
-}
-
-#[test]
-fn rejects_malformed_toml() {
-    assert_eq!(
-        Workflow::new("element-malformed")
-            .observe()
-            .expect("observe isolated submission"),
-        serde_json::json!(1),
-        "verify malformed CLI submission contract"
-    );
-}
-
-#[test]
-fn rejects_unsupported_toml_models() {
-    assert_eq!(
-        Workflow::new("element-rejected")
-            .observe()
-            .expect("observe isolated submission"),
-        serde_json::json!(1),
-        "verify rejected CLI submission contract"
-    );
-}
-
-#[test]
-fn reports_failed_numerical_jobs() {
-    assert_eq!(
-        Workflow::new("element-failed")
-            .observe()
-            .expect("observe isolated submission"),
-        serde_json::json!({"exit":1,"failure":true}),
-        "verify failed CLI submission contract"
-    );
-}
-
-#[test]
-fn rejects_nonfinite_toml_angles() {
-    assert_eq!(
-        Workflow::new("element-nan")
-            .observe()
-            .expect("observe isolated submission"),
-        serde_json::json!(1),
-        "verify nan CLI submission contract"
-    );
-}
-
-#[test]
-fn reports_missing_configuration_files() {
-    assert_eq!(
-        Workflow::new("element-missing")
-            .observe()
-            .expect("observe isolated submission"),
-        serde_json::json!(1),
-        "verify missing CLI submission contract"
-    );
-}
-
-#[test]
-fn detaches_an_oriented_endpoint_job_and_retains_its_completed_result() {
-    assert_eq!(
-        support::Workflow::new("endpoints-detach")
-            .observe()
-            .expect("detach supported endpoint job"),
-        serde_json::json!({"exit":0,"identifier":true,"state":"succeeded"}),
-        "detach must print the admitted UUID and leave endpoint execution alive"
-    );
-}
-
-macro_rules! assert_endpoint_agreement {
-    ($workflow:expr, $contract:expr) => {{
-        let comparison = $workflow
-            .observe()
-            .expect("observe oriented endpoint contract");
-        assert_eq!(
-            comparison
-                .get("observed")
-                .expect("observed response required"),
-            comparison
-                .get("expected")
-                .expect("reference response required"),
-            "{}",
-            $contract
-        );
-    }};
-}
-#[test]
-fn returns_the_same_oriented_result_through_cli_and_http() {
-    assert_endpoint_agreement!(
-        Workflow::new("endpoints-http"),
-        "CLI JSON must equal the external HTTP result envelope"
-    );
-}
-#[test]
-fn preserves_the_complete_oriented_input_after_the_toml_file_changes() {
-    assert_endpoint_agreement!(
-        Workflow::new("endpoints-snapshot"),
-        "editing TOML must preserve the complete admitted configuration"
-    );
-}
-#[test]
-fn exits_successfully_after_waiting_for_an_oriented_job() {
-    assert_eq!(
-        Workflow::new("endpoints-exit")
-            .observe()
-            .expect("wait for oriented CLI process"),
-        serde_json::json!(0),
-        "a supported oriented submission must exit successfully"
-    );
-}
-#[test]
-fn renders_the_oriented_global_direction_in_the_running_monitor() {
-    assert_eq!(
-        Workflow::new("endpoints-global-view")
-            .observe()
-            .expect("refresh oriented monitor"),
-        serde_json::json!(
-            "global gNodeB -> UE zenith 90 deg, azimuth 0 deg; matched single polarization"
-        ),
-        "monitor must render the submitted global link direction and polarization"
-    );
-}
-macro_rules! assert_rendered_direction {
-    ($workflow:expr, $expected:expr) => {{
-        let observed = $workflow.observe().expect("observe monitor local direction");
-        let values: [f64;2] = serde_json::from_value(observed).expect("local angles must be numbers");
-        let expected: [f64;2] = $expected;
-        assert!(values.iter().zip(expected).all(|(actual,reference)| (actual-reference).abs() <= 1e-10),
-            "expected monitor [zenith,azimuth] {expected:?} deg, observed {values:?} deg; absolute tolerance 1e-10 deg");
-    }};
-}
-#[test]
-fn renders_the_gnodeb_local_direction_in_the_running_monitor() {
-    assert_rendered_direction!(Workflow::new("endpoints-gnb-view"), [90.0, -32.5]);
-}
-#[test]
-fn renders_the_ue_local_direction_in_the_running_monitor() {
-    assert_rendered_direction!(Workflow::new("endpoints-ue-view"), [90.0, 0.0]);
-}
-macro_rules! assert_rendered_gain {
-    ($workflow:expr, $expected:expr) => {{
-        let observed = $workflow.observe().expect("observe monitor UE gain");
-        let gain = observed.as_f64().expect("rendered UE gain must be a number");
-        let expected: f64 = $expected;
-        assert!((gain-expected).abs() <= 1e-9,
-            "expected monitor UE gain {expected} dBi, observed {gain} dBi; absolute tolerance 1e-9 dB");
-    }};
-}
-#[test]
-fn renders_the_ue_gain_in_the_running_monitor() {
-    assert_rendered_gain!(Workflow::new("endpoints-ue-gain"), 8.0);
-}
-
-mod arrays;
-
-mod pages;
-mod sweeps;
-
-mod propagation;
-
-mod budget;
-
-mod distance;
-
-mod scenario;
-
-#[test]
-fn displays_the_actual_monitor_cancellation_outcome() {
-    assert_eq!(
-        Workflow::new("cancel-view")
-            .observe()
-            .expect("observe actual monitor cancellation"),
-        serde_json::json!("cancelled  0/1"),
-        "the actual TUI must show cancellation and truthful zero-point progress"
     );
 }
 

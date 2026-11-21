@@ -8,6 +8,28 @@ const FAILED_ELEMENT_CONFIGURATION = JSON.stringify({
   direction: { zenith_deg: -1, azimuth_deg: 0 },
 });
 
+const TINY_ELEMENT_CONFIGURATION = JSON.stringify({
+  schema_version: 1,
+  kind: "antenna.element.evaluate",
+  model: { id: "3gpp-element" },
+  direction: { zenith_deg: 122.5, azimuth_deg: 32.5 },
+});
+
+export async function submitTinyElementJob(
+  baseUrl: string,
+  projectId: string,
+): Promise<string> {
+  const response = await postJson(
+    `${baseUrl}/v1/projects/${projectId}/jobs`,
+    { configuration: JSON.parse(TINY_ELEMENT_CONFIGURATION) },
+  );
+  if (response.status !== 202) {
+    throw new Error(`job admission failed with ${response.status}`);
+  }
+  const body = (await response.json()) as { id: string };
+  return body.id;
+}
+
 export type CliResult = { code: number; stdout: string; stderr: string };
 
 export async function sls(

@@ -14,14 +14,7 @@ fn main() {
             home.clone(),
         )
         .directory()?;
-        Application::new(
-            action,
-            runtime,
-            home,
-            std::env::current_exe()?,
-            std::env::current_dir()?,
-        )
-        .execute()
+        Application::new(action, runtime, home, std::env::current_exe()?).execute()
     })();
     if let Err(error) = result {
         eprintln!("sls: {error}");

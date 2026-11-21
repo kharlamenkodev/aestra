@@ -1,20 +1,9 @@
 import { type BrowserContext, expect, test } from "@playwright/test";
-import * as fs from "node:fs";
-import * as path from "node:path";
 import { startServer } from "../fixtures/server";
-import { sls } from "../helpers/sls";
+import { openProject, submitTinyElementJob } from "../helpers/sls";
 import { browse, openProjectThroughPicker, startScenario, workspace } from "../helpers/ui";
 
-const TINY_ELEMENT_CONFIGURATION = `schema_version = 1
-kind = "antenna.element.evaluate"
-[model]
-id = "3gpp-element"
-[direction]
-zenith_deg = 122.5
-azimuth_deg = 32.5
-`;
-
-test("C13: closing the tab never stops a run, and a CLI-submitted job appears in the UI", async ({ browser }) => {
+test("C13: closing the tab never stops a run, and an externally submitted job appears in the UI", async ({ browser }) => {
   const owned = await workspace("c13");
   let context: BrowserContext | undefined;
   try {
@@ -39,17 +28,12 @@ test("C13: closing the tab never stops a run, and a CLI-submitted job appears in
       });
       await expect(moved.getByText("succeeded").first()).toBeVisible({ timeout: 120_000 });
 
-      // The CLI's bounded submission wait cannot outwait a queued position, so the
-      // tiny job is submitted once the queue has drained; it must then appear in
-      // the UI within one polling interval.
-      fs.writeFileSync(
-        path.join(owned.projectDir, "sls.toml"),
-        TINY_ELEMENT_CONFIGURATION,
-      );
-      const cli = await sls(["run", "--config", "sls.toml"], owned);
-      expect(cli.code).toBe(0);
-      // The CLI job is the only row named exactly "Timeline" (Move Away rows carry
-      // the preset label), and it must be a NEW row reaching succeeded.
+      // The tiny job is submitted through the public HTTP API once the queue has
+      // drained; it must then appear in the UI within one polling interval.
+      const projectId = await openProject(server.baseUrl, owned.projectDir);
+      await submitTinyElementJob(server.baseUrl, projectId);
+      // The submitted job is the only row named exactly "Timeline" (Move Away rows
+      // carry the preset label), and it must be a NEW row reaching succeeded.
       const cliRow = reopened
         .locator(".sim-row")
         .filter({ has: reopened.getByText("Timeline", { exact: true }) });

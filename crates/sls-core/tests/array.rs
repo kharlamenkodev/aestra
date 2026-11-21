@@ -266,6 +266,18 @@ check_number!(
     2e-7
 );
 check_number!(
+    doubles_the_panel_amplitude_against_the_quarter_wavelength_offset,
+    reference!(
+        [[0.0; 3], [10.125, 0.0, 0.0]],
+        [[0.0; 3], [180.0, 0.0, 0.0]],
+        [[2, 2], [1, 1]],
+        [Aim::Geometric, Aim::Boresight]
+    ),
+    Quantity::Coefficient(1),
+    -12.619146889603866,
+    2e-7
+);
+check_number!(
     evaluates_the_existing_compound_element_pattern,
     reference!(
         [[0.0; 3], [10.0, 0.0, 0.0]],

@@ -620,14 +620,11 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "rustix",
- "serde",
  "serde_json",
- "sls-scenario",
  "sls-server",
  "sls-ui",
  "tempfile",
  "tiny_http",
- "toml",
  "ureq",
  "uuid",
 ]

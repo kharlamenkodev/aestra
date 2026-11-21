@@ -1,12 +1,11 @@
 //! Command-line interface for SLS.
 //!
-//! The default invocation opens a project monitor through the shared loopback service.
+//! The default invocation opens the SLS UI through the shared loopback service.
 
+mod application;
 mod browser;
-mod monitor;
-mod result_csv;
-mod submission;
-pub use monitor::{Application, Execution, JobTable, ResultTable, Table};
+
+pub use application::{Application, Execution};
 
 use std::ffi::OsString;
 
@@ -18,7 +17,7 @@ use clap::{Parser, Subcommand};
     name = "sls",
     version,
     about = "5G NR system-level simulator",
-    long_about = "5G NR system-level simulator.\n\nOpen the current project monitor or submit one antenna element with sls run --config sls.toml."
+    long_about = "5G NR system-level simulator.\n\nOpen the SLS UI in the default browser."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -27,15 +26,6 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
-    /// Submit one configured antenna element; wait for its result by default.
-    Run {
-        /// TOML configuration file.
-        #[arg(long, default_value = "sls.toml")]
-        config: std::path::PathBuf,
-        /// Return the admitted job identifier immediately.
-        #[arg(long)]
-        detach: bool,
-    },
     /// Open the SLS UI in the default browser.
     Ui,
     /// Control the shared loopback server.
@@ -56,15 +46,6 @@ enum ServerAction {
 /// Executable operation selected by validated command-line arguments.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Action {
-    /// Submit one TOML configuration through the public API.
-    Run {
-        /// Configuration path, relative to the invocation directory.
-        config: std::path::PathBuf,
-        /// Return the job ID without waiting for completion.
-        detach: bool,
-    },
-    /// Open the selected project's monitor.
-    Monitor,
     /// Open the SLS UI in the default browser.
     Ui,
     /// Run the service in the foreground (internal startup protocol).
@@ -98,9 +79,7 @@ where
 {
     fn action(&self) -> Result<Action, clap::Error> {
         Ok(match Cli::try_parse_from(self.arguments.clone())?.command {
-            None => Action::Monitor,
-            Some(Commands::Ui) => Action::Ui,
-            Some(Commands::Run { config, detach }) => Action::Run { config, detach },
+            None | Some(Commands::Ui) => Action::Ui,
             Some(Commands::Server {
                 action: ServerAction::Serve,
             }) => Action::Serve,
@@ -117,13 +96,11 @@ mod tests {
     use clap::error::ErrorKind;
 
     #[test]
-    fn selects_the_monitor_on_default_invocation() {
+    fn selects_the_ui_on_default_invocation() {
         assert_eq!(
-            CommandLine::new(["sls"])
-                .action()
-                .expect("select the monitor"),
-            Action::Monitor,
-            "a plain invocation must select interactive execution rather than help",
+            CommandLine::new(["sls"]).action().expect("select the ui"),
+            Action::Ui,
+            "a plain invocation must select the browser surface rather than help",
         );
     }
 
@@ -190,14 +167,15 @@ mod tests {
             "version information must bypass runtime discovery and execution"
         );
     }
+    #[test]
+    fn rejects_the_retired_run_subcommand() {
+        assert_eq!(
+            CommandLine::new(["sls", "run", "--config", "sls.toml"])
+                .action()
+                .expect_err("reject the retired run subcommand")
+                .kind(),
+            ErrorKind::InvalidSubcommand,
+            "the removed submission surface must fail as an invalid subcommand",
+        );
+    }
 }
-
-mod sweep;
-
-mod propagation;
-
-mod budget;
-
-mod distance;
-
-mod timeline;
