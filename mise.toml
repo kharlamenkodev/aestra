@@ -70,11 +70,11 @@ run = ".config/ci/verify-ui-dist.sh"
 
 [tasks."test:unit"]
 description = "Run library and binary unit tests, one nextest run per crate that has them"
-run = "for crate in sls-server sls-cli sls-scenario sls-ui; do cargo nextest run -p \"$crate\" --all-features --locked --no-tests=fail --retries 0 --flaky-result fail -E 'kind(lib) | kind(bin)' || exit 1; done"
+run = "for crate in sls-server sls-cli sls-ui; do cargo nextest run -p \"$crate\" --all-features --locked --no-tests=fail --retries 0 --flaky-result fail -E 'kind(lib) | kind(bin)' || exit 1; done"
 
 [tasks."test:integration"]
 description = "Run public-interface integration tests, one nextest run per crate"
-run = "for crate in sls-core sls-server sls-cli sls-scenario; do cargo nextest run -p \"$crate\" --all-features --locked --no-tests=fail --retries 0 --flaky-result fail -E 'kind(test) & !binary(e2e) & !binary(smoke)' || exit 1; done"
+run = "for crate in sls-core sls-server sls-cli; do cargo nextest run -p \"$crate\" --all-features --locked --no-tests=fail --retries 0 --flaky-result fail -E 'kind(test) & !binary(e2e) & !binary(smoke)' || exit 1; done"
 
 [tasks."test:e2e"]
 description = "Run executable-boundary tests in temporary project directories, one nextest run per crate that has them"

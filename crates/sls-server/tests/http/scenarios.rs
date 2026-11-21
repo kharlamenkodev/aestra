@@ -146,13 +146,14 @@ fn reports_the_committed_tick_counts() {
     let service = CatalogService::launch().expect("launch catalog service");
     let body = service.list().expect("list scenarios");
     let items = body.as_array().expect("scenario list array");
-    let tick_counts: Vec<u64> = items
+    let id_count_pairs: Vec<(&str, u64)> = items
         .iter()
-        .filter_map(|item| item["tick_count"].as_u64())
+        .filter_map(|item| Some((item["id"].as_str()?, item["tick_count"].as_u64()?)))
         .collect();
-    assert!(
-        tick_counts.contains(&20_000) && tick_counts.contains(&30_000),
-        "the committed tick counts 20000 and 30000 must be reported; observed {tick_counts:?}"
+    assert_eq!(
+        id_count_pairs,
+        vec![("move-away", 20_000), ("perpendicular-crossing", 30_000)],
+        "each bundled id must report its own committed tick count"
     );
 }
 

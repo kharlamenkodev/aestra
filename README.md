@@ -61,13 +61,12 @@ needed only for frontend development and the Playwright browser tests.
 
 ## Workspace
 
-| Crate          | Responsibility                                                                                      |
-| -------------- | --------------------------------------------------------------------------------------------------- |
-| `sls-core`     | Numerical engine: antenna element/array response, orientation, UMa LOS path loss, link budget       |
-| `sls-server`   | Shared-server lifecycle, discovery, HTTP API, project registration, and the embedded web root       |
-| `sls-cli`      | Project monitor, `sls ui`, submission/export and server lifecycle commands, help/version            |
-| `sls-scenario` | TOML scenario translation into the wire submission shapes                                           |
-| `sls-ui`       | The SLS UI frontend (React + TypeScript), its committed build, and the compile-time asset embedding |
+| Crate        | Responsibility                                                                                      |
+| ------------ | --------------------------------------------------------------------------------------------------- |
+| `sls-core`   | Numerical engine: antenna element/array response, orientation, UMa LOS path loss, link budget       |
+| `sls-server` | Shared-server lifecycle, discovery, HTTP API, project registration, and the embedded web root       |
+| `sls-cli`    | Project monitor, `sls ui`, submission/export and server lifecycle commands, help/version            |
+| `sls-ui`     | The SLS UI frontend (React + TypeScript), its committed build, and the compile-time asset embedding |
 
 Packages are private and cannot be published accidentally. A project distribution license has not
 yet been selected.

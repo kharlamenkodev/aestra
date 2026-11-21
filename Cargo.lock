@@ -637,14 +637,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sls-scenario"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "toml",
-]
-
-[[package]]
 name = "sls-server"
 version = "0.1.0"
 dependencies = [
