@@ -5,6 +5,7 @@
 **Status:** ready-for-agent
 
 > **Read first (your source of truth for the existing code):**
+>
 > - `crates/sls-server/src/export.rs` — `Column`, `ColumnKind`, `Csv`, `CsvEncoding`, `Reading`
 >   (the CSV encoding you will reuse), `StoredRow`, `TimelineTable::columns` (the timeline
 >   flattening, left alone this ticket).

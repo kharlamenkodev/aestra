@@ -5,6 +5,7 @@
 **Status:** ready-for-agent
 
 > **Read first (your source of truth):**
+>
 > - `crates/sls-server/src/evaluation.rs` — `NumericalEvaluation::evaluate` (the timeline branch you
 >   rewrite) and `with_scenarios`/`bundled` (the writer is threaded through here).
 > - `crates/sls-server/src/workload/timeline.rs` — `TimelineWorkload::table` / `controlled`
@@ -77,12 +78,12 @@ partial that the terminal cleanup discards. `jobs.rs`'s non-success cleanup call
 
 ### 3. Carve up `export.rs` (no dead code, no duplicates)
 
-| What | Where it goes |
-| --- | --- |
-| `Column`, `ColumnKind`, `Csv` (drop `encode`), `CsvEncoding` (drop `encode`), `Reading` | `result_writer.rs` (make `Reading` and its methods `pub(crate)`) |
-| `StoredRow` → `TimelineRow`, `TimelineTable::columns` → free `timeline_columns()` | `workload/timeline.rs` |
-| `BudgetColumns`, `BudgetEndpointColumns`, `BudgetEndpoint`, `BudgetObservation`, `PropagationColumns`, `PropagationObservation` | `workload/timeline.rs` |
-| `TimelineTable` (struct + `new` + `StreamingRows`), `StreamedRowBytes`, `StreamingRows`, `Rows`, `Record`, `Recording`, `Rendering`, `Manifest`, `ConfigurationHash`, `Fingerprinting`, `Flatten`, `Flattened`, `Selecting`, `Export`, `Exporting`, `ArrayEndpoint`, `Coefficient`, `PhaseMatrix`, `ElementFlatten`, `EndpointFlatten`, `ArrayFlatten`, `AngularSweepFlatten`, `LosFlatten`, `BudgetFlatten`, `DistanceFlatten` | **delete** |
+| What                                                                                                                                                                                                                                                                                                                                                                                                                            | Where it goes                                                    |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `Column`, `ColumnKind`, `Csv` (drop `encode`), `CsvEncoding` (drop `encode`), `Reading`                                                                                                                                                                                                                                                                                                                                         | `result_writer.rs` (make `Reading` and its methods `pub(crate)`) |
+| `StoredRow` → `TimelineRow`, `TimelineTable::columns` → free `timeline_columns()`                                                                                                                                                                                                                                                                                                                                               | `workload/timeline.rs`                                           |
+| `BudgetColumns`, `BudgetEndpointColumns`, `BudgetEndpoint`, `BudgetObservation`, `PropagationColumns`, `PropagationObservation`                                                                                                                                                                                                                                                                                                 | `workload/timeline.rs`                                           |
+| `TimelineTable` (struct + `new` + `StreamingRows`), `StreamedRowBytes`, `StreamingRows`, `Rows`, `Record`, `Recording`, `Rendering`, `Manifest`, `ConfigurationHash`, `Fingerprinting`, `Flatten`, `Flattened`, `Selecting`, `Export`, `Exporting`, `ArrayEndpoint`, `Coefficient`, `PhaseMatrix`, `ElementFlatten`, `EndpointFlatten`, `ArrayFlatten`, `AngularSweepFlatten`, `LosFlatten`, `BudgetFlatten`, `DistanceFlatten` | **delete**                                                       |
 
 Then delete `src/export.rs`, `src/export/`, and `mod export;` in `lib.rs`.
 
