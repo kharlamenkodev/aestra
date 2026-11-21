@@ -78,47 +78,22 @@ export async function submitFailedJob(
   return body.id;
 }
 
-export type PresetId = "move-away" | "perpendicular-crossing";
+export type ScenarioId = "move-away" | "perpendicular-crossing";
 
-export async function admitTimelineJob(
+export async function launchScenarioJob(
   baseUrl: string,
   projectId: string,
-  preset: PresetId,
+  scenarioId: ScenarioId,
 ): Promise<string> {
-  const configuration: unknown = await (
-    await fetch(`${baseUrl}/${preset}/configuration.json`)
-  ).json();
-  const response = await postJson(`${baseUrl}/v1/projects/${projectId}/jobs`, {
-    configuration,
-  });
+  const response = await postJson(
+    `${baseUrl}/v1/projects/${projectId}/scenarios/${scenarioId}/jobs`,
+    {},
+  );
   if (response.status !== 202) {
-    throw new Error(`job admission failed with ${response.status}`);
+    throw new Error(`scenario launch failed with ${response.status}`);
   }
   const body = (await response.json()) as { id: string };
   return body.id;
-}
-
-export async function streamPresetTicks(
-  baseUrl: string,
-  projectId: string,
-  jobId: string,
-  preset: PresetId,
-): Promise<void> {
-  const ticks = await (await fetch(`${baseUrl}/${preset}/ticks.jsonl`)).text();
-  const response = await fetch(
-    `${baseUrl}/v1/projects/${projectId}/jobs/${jobId}/ticks`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-ndjson",
-        "X-Tick-Count": String(ticks.trimEnd().split("\n").length),
-      },
-      body: ticks,
-    },
-  );
-  if (!response.ok) {
-    throw new Error(`tick streaming failed with ${response.status}`);
-  }
 }
 
 export async function waitForTerminalJobs(

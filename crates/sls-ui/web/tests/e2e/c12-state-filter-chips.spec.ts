@@ -4,7 +4,7 @@ import { openProject, submitFailedJob, waitForTerminalJobs } from "../helpers/sl
 import {
   browse,
   openProjectThroughPicker,
-  startPreset,
+  startScenario,
   waitForRowState,
   workspace,
 } from "../helpers/ui";
@@ -16,7 +16,7 @@ test("C12: state filter chips narrow the simulation list correctly", async ({ pa
     try {
       await browse(page, server.baseUrl);
       await openProjectThroughPicker(page, owned.projectDir);
-      await startPreset(page, "Move Away");
+      await startScenario(page, "Move Away");
       await waitForRowState(page, "Move Away", "succeeded");
       const projectId = await openProject(server.baseUrl, owned.projectDir);
       await submitFailedJob(server.baseUrl, projectId);

@@ -59,6 +59,7 @@ function serveLiveServer(url: RequestInfo | URL, init?: RequestInit): Promise<Re
           admission_sequence: 4,
           created_at: "2026-11-18T09:14:02",
           progress: { completed_points: 1, total_points: 10 },
+          scenario_label: "Alpha",
         }],
         next_cursor: null,
       }),
@@ -74,10 +75,6 @@ function openRecentProject(): void {
   window.localStorage.setItem(
     "sls-ui.recents",
     JSON.stringify([{ root: PROJECT_ROOT, name: "radio-study" }]),
-  );
-  window.localStorage.setItem(
-    "sls-ui.presets",
-    JSON.stringify({ [JOB_ID]: "Alpha" }),
   );
 }
 

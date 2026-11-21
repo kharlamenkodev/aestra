@@ -8,14 +8,15 @@ export function formatStamp(createdAt: string): string {
   }:${pad(at.getMinutes())}`;
 }
 
-export function deriveName(job: JobSummary, presetByJobId: Map<string, string>): string {
-  const label = presetByJobId.get(job.id);
+export function deriveName(job: JobSummary): string {
   const stamp = formatStamp(job.created_at);
-  return label === undefined ? `Timeline — ${stamp}` : `${label} — ${stamp}`;
+  return job.scenario_label === undefined
+    ? `Timeline — ${stamp}`
+    : `${job.scenario_label} — ${stamp}`;
 }
 
-export function deriveLabel(job: JobSummary, presetByJobId: Map<string, string>): string {
-  return presetByJobId.get(job.id) ?? "Timeline";
+export function deriveLabel(job: JobSummary): string {
+  return job.scenario_label ?? "Timeline";
 }
 
 const MONTHS = [

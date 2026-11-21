@@ -7,8 +7,8 @@ pub fn lookup(path: &str) -> Option<Asset> {
             bytes: include_bytes!("../dist/assets/index-CXveeuiL.css"),
             content_type: "text/css; charset=utf-8",
         }),
-        "/assets/index-DbpxgHiI.js" => Some(Asset {
-            bytes: include_bytes!("../dist/assets/index-DbpxgHiI.js"),
+        "/assets/index-S2Rt0qWm.js" => Some(Asset {
+            bytes: include_bytes!("../dist/assets/index-S2Rt0qWm.js"),
             content_type: "application/javascript",
         }),
         "/index.html" => Some(Asset {

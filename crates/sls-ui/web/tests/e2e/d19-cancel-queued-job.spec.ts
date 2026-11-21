@@ -3,7 +3,7 @@ import { startServer } from "../fixtures/server";
 import {
   browse,
   openProjectThroughPicker,
-  startPreset,
+  startScenario,
   waitForRowState,
   workspace,
 } from "../helpers/ui";
@@ -15,8 +15,8 @@ test("D19: cancelling a queued job prevents its execution while the running job 
     try {
       await browse(page, server.baseUrl);
       await openProjectThroughPicker(page, owned.projectDir);
-      await startPreset(page, "Perpendicular Crossing");
-      await startPreset(page, "Move Away");
+      await startScenario(page, "Perpendicular Crossing");
+      await startScenario(page, "Move Away");
       const queued = page
         .locator(".sim-row", { hasText: "Move Away" })
         .filter({ hasText: "queued" })

@@ -4,7 +4,7 @@ import {
   browse,
   openDashboard,
   openProjectThroughPicker,
-  startPreset,
+  startScenario,
   waitForRowState,
   workspace,
 } from "../helpers/ui";
@@ -16,7 +16,7 @@ test("E20: the dashboard renders the derived name, timestamps, preset, project, 
     try {
       await browse(page, server.baseUrl);
       await openProjectThroughPicker(page, owned.projectDir);
-      await startPreset(page, "Move Away");
+      await startScenario(page, "Move Away");
       await waitForRowState(page, "Move Away", "succeeded");
       await openDashboard(page, "Move Away");
       await expect(page.locator(".dash-title")).toHaveText(

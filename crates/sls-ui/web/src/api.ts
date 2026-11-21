@@ -78,6 +78,19 @@ export async function openProject(root: string): Promise<Project> {
   return { id: opened.id, root: opened.root, name: lastSegment(opened.root) };
 }
 
+export type Scenario = {
+  id: string;
+  label: string;
+  description: string;
+  tags: string[];
+  trajectory: string;
+  tick_count: number;
+};
+
+export function listScenarios(): Promise<Scenario[]> {
+  return getJson<Scenario[]>("/v1/scenarios");
+}
+
 export type JobState = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 
 export type JobProgress = {
@@ -93,6 +106,7 @@ export type JobSummary = {
   started_at?: string;
   finished_at?: string;
   progress?: JobProgress;
+  scenario_label?: string;
 };
 
 export type JobPage = {
@@ -124,6 +138,8 @@ export type JobDetail = {
   provenance: unknown;
   error?: JobError;
   record_version: number;
+  scenario_id?: string;
+  scenario_label?: string;
 };
 
 export function jobDetail(projectId: string, jobId: string): Promise<JobDetail> {
@@ -153,39 +169,26 @@ export async function listAllJobs(projectId: string): Promise<JobSummary[]> {
   }
 }
 
-export async function admitJob(projectId: string, configuration: unknown): Promise<string> {
-  const response = await fetch(`/v1/projects/${projectId}/jobs`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ configuration }),
-  });
+export async function launchScenario(
+  projectId: string,
+  scenarioId: string,
+): Promise<string> {
+  const response = await fetch(
+    `/v1/projects/${projectId}/scenarios/${scenarioId}/jobs`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    },
+  );
   if (response.status !== 202) {
     throw await apiErrorFrom(response);
   }
   const snapshot = (await response.json()) as { id?: unknown };
   if (typeof snapshot.id !== "string" || snapshot.id.length === 0) {
-    throw new Error("admission response did not include a job id");
+    throw new Error("scenario launch response did not include a job id");
   }
   return snapshot.id;
-}
-
-export async function streamTicks(
-  projectId: string,
-  jobId: string,
-  lines: string,
-  count: number,
-): Promise<void> {
-  const response = await fetch(`/v1/projects/${projectId}/jobs/${jobId}/ticks`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-ndjson",
-      "X-Tick-Count": String(count),
-    },
-    body: lines,
-  });
-  if (!response.ok) {
-    throw await apiErrorFrom(response);
-  }
 }
 
 export async function cancelJob(projectId: string, jobId: string): Promise<JobSummary> {

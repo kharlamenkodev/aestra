@@ -54,7 +54,7 @@ export async function reopenPicker(page: Page): Promise<void> {
   await expect(page.getByRole("dialog", { name: "Open project" })).toBeVisible();
 }
 
-export async function startPreset(page: Page, name: string): Promise<void> {
+export async function startScenario(page: Page, name: string): Promise<void> {
   await page.locator(".new-simulation").click();
   const card = page.locator(".pcard", { hasText: name });
   await expect(card).toBeVisible();

@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { startServer } from "../fixtures/server";
 import { sls } from "../helpers/sls";
-import { browse, openProjectThroughPicker, startPreset, workspace } from "../helpers/ui";
+import { browse, openProjectThroughPicker, startScenario, workspace } from "../helpers/ui";
 
 const TINY_ELEMENT_CONFIGURATION = `schema_version = 1
 kind = "antenna.element.evaluate"
@@ -24,7 +24,7 @@ test("C13: closing the tab never stops a run, and a CLI-submitted job appears in
       const page = await context.newPage();
       await browse(page, server.baseUrl);
       await openProjectThroughPicker(page, owned.projectDir);
-      await startPreset(page, "Move Away");
+      await startScenario(page, "Move Away");
       await expect(
         page.locator(".sim-row", { hasText: "Move Away" }).first().locator(".bar"),
       ).toBeVisible({ timeout: 120_000 });

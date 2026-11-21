@@ -6,7 +6,7 @@ import {
   browse,
   openDashboard,
   openProjectThroughPicker,
-  startPreset,
+  startScenario,
   waitForRowState,
   workspace,
 } from "../helpers/ui";
@@ -30,7 +30,7 @@ test("E21: Copy Job ID places the UUID on the clipboard and the UUID opens the c
       });
       await browse(page, server.baseUrl);
       await openProjectThroughPicker(page, owned.projectDir);
-      await startPreset(page, "Move Away");
+      await startScenario(page, "Move Away");
       await waitForRowState(page, "Move Away", "succeeded");
       await openDashboard(page, "Move Away");
       await page.locator(".dash-copy").click();

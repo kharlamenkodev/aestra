@@ -28,17 +28,18 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
-function summary(id: string, admissionSequence: number): JobSummary {
+function summary(id: string, admissionSequence: number, label: string): JobSummary {
   return {
     id,
     state: "running",
     admission_sequence: admissionSequence,
     created_at: `2026-11-18T09:1${admissionSequence}:02`,
     progress: { completed_points: 1, total_points: 10 },
+    scenario_label: label,
   };
 }
 
-function detail(id: string, admissionSequence: number): JobDetail {
+function detail(id: string, admissionSequence: number, label: string): JobDetail {
   return {
     id,
     project_id: "project-1",
@@ -50,6 +51,7 @@ function detail(id: string, admissionSequence: number): JobDetail {
     configuration: { kind: "link.uma-los.timeline" },
     provenance: { engine_version: "sls/0.1" },
     record_version: 1,
+    scenario_label: label,
   };
 }
 
@@ -57,10 +59,6 @@ function serveProjectWithTwoJobs(): void {
   window.localStorage.setItem(
     "sls-ui.recents",
     JSON.stringify([{ root: PROJECT_ROOT, name: "radio-study" }]),
-  );
-  window.localStorage.setItem(
-    "sls-ui.presets",
-    JSON.stringify({ [JOB_ALPHA]: "Alpha", [JOB_BETA]: "Beta" }),
   );
   fetchMock.mockImplementation((url) => {
     const path = String(url);
@@ -86,11 +84,14 @@ function serveProjectWithTwoJobs(): void {
     }
     if (path === "/v1/projects/project-1/jobs") {
       return Promise.resolve(
-        json({ items: [summary(JOB_ALPHA, 4), summary(JOB_BETA, 5)], next_cursor: null }),
+        json({
+          items: [summary(JOB_ALPHA, 4, "Alpha"), summary(JOB_BETA, 5, "Beta")],
+          next_cursor: null,
+        }),
       );
     }
     if (path === `/v1/projects/project-1/jobs/${JOB_ALPHA}`) {
-      return Promise.resolve(json(detail(JOB_ALPHA, 4)));
+      return Promise.resolve(json(detail(JOB_ALPHA, 4, "Alpha")));
     }
     if (path === `/v1/projects/project-1/jobs/${JOB_BETA}`) {
       return new Promise<Response>((resolve) => {
@@ -121,7 +122,7 @@ describe("App dashboard selection", () => {
     if (release === null) {
       throw new Error("the beta job detail was not requested");
     }
-    release(json(detail(JOB_BETA, 5)));
+    release(json(detail(JOB_BETA, 5, "Beta")));
     await screen.findByRole("button", { name: /bbbb…8888/ });
 
     expect({

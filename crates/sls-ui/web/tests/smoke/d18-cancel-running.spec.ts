@@ -4,7 +4,7 @@ import {
   browse,
   openDashboard,
   openProjectThroughPicker,
-  startPreset,
+  startScenario,
   waitForRowState,
   workspace,
 } from "../helpers/ui";
@@ -16,7 +16,7 @@ test("D18: cancelling a running Move Away job reaches the cancelled terminal sta
     try {
       await browse(page, server.baseUrl);
       await openProjectThroughPicker(page, owned.projectDir);
-      await startPreset(page, "Move Away");
+      await startScenario(page, "Move Away");
       const row = page.locator(".sim-row", { hasText: "Move Away" }).first();
       await expect(row.locator(".bar")).toBeVisible({ timeout: 120_000 });
       await row.locator(".row-cancel").click();

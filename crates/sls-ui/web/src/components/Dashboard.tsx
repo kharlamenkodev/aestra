@@ -3,7 +3,6 @@ import { cancelJob, type JobDetail, jobDetail, type JobState, type JobSummary } 
 import { copyText } from "../clipboard";
 import { describeCause, shortId } from "../connection";
 import { deriveLabel, deriveName } from "../names";
-import { readPresets } from "../presets";
 import { ConfigurationSection } from "./ConfigurationSection";
 import { ErrorCard } from "./ErrorCard";
 import { MetaGrid } from "./MetaGrid";
@@ -31,6 +30,7 @@ function summaryOf(detail: JobDetail): JobSummary {
     started_at: detail.started_at,
     finished_at: detail.finished_at,
     progress: detail.progress,
+    scenario_label: detail.scenario_label,
   };
 }
 
@@ -111,8 +111,8 @@ export function Dashboard(
 
   const color = STATE_COLORS[detail.state];
   const summary = summaryOf(detail);
-  const label = deriveLabel(summary, readPresets());
-  const name = deriveName(summary, readPresets());
+  const label = deriveLabel(summary);
+  const name = deriveName(summary);
   const active = detail.state === "queued" || detail.state === "running";
 
   const copy = async () => {

@@ -4,7 +4,7 @@ import {
   browse,
   openDashboard,
   openProjectThroughPicker,
-  startPreset,
+  startScenario,
   waitForRowState,
   workspace,
 } from "../helpers/ui";
@@ -16,7 +16,7 @@ test("D17: Perpendicular Crossing runs end-to-end to succeeded", async ({ page }
     try {
       await browse(page, server.baseUrl);
       await openProjectThroughPicker(page, owned.projectDir);
-      await startPreset(page, "Perpendicular Crossing");
+      await startScenario(page, "Perpendicular Crossing");
       await waitForRowState(page, "Perpendicular Crossing", "succeeded");
       await openDashboard(page, "Perpendicular Crossing");
       await expect(page.locator(".dash-title")).toContainText("Perpendicular Crossing — ");

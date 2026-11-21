@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { startServer } from "../fixtures/server";
-import { browse, openProjectThroughPicker, startPreset, workspace } from "../helpers/ui";
+import { browse, openProjectThroughPicker, startScenario, workspace } from "../helpers/ui";
 
 test("F24: shutdown while a job runs shows the busy refusal and leaves the job running", async ({ page }) => {
   const owned = await workspace("f24");
@@ -9,7 +9,7 @@ test("F24: shutdown while a job runs shows the busy refusal and leaves the job r
     try {
       await browse(page, server.baseUrl);
       await openProjectThroughPicker(page, owned.projectDir);
-      await startPreset(page, "Move Away");
+      await startScenario(page, "Move Away");
       const row = page.locator(".sim-row", { hasText: "Move Away" }).first();
       await expect(row.locator(".bar")).toBeVisible({ timeout: 120_000 });
       await page.locator(".settings-section .btn", { hasText: "Shutdown" }).click();

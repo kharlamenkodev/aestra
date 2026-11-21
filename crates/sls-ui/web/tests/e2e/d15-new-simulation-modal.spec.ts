@@ -2,34 +2,41 @@ import { expect, test } from "@playwright/test";
 import { startServer } from "../fixtures/server";
 import { browse, openProjectThroughPicker, workspace } from "../helpers/ui";
 
-test("D15: the New Simulation modal shows exactly two preset cards with fixed metadata", async ({ page }) => {
+type ScenarioMetadata = {
+  id: string;
+  label: string;
+  description: string;
+  tags: string[];
+  trajectory: string;
+  tick_count: number;
+};
+
+function tickChip(tickCount: number): string {
+  return `${String(tickCount).replace(/\B(?=(\d{3})+(?!\d))/g, " ")} ticks`;
+}
+
+test("D15: the New Simulation modal lists exactly the scenarios served by the catalog", async ({ page }) => {
   const owned = await workspace("d15");
   try {
     const server = await startServer(owned);
     try {
+      const catalog =
+        (await (await fetch(`${server.baseUrl}/v1/scenarios`)).json()) as ScenarioMetadata[];
       await browse(page, server.baseUrl);
       await openProjectThroughPicker(page, owned.projectDir);
       await page.locator(".new-simulation").click();
       const modal = page.locator(".modal-frame");
-      await expect(modal.locator(".pcard")).toHaveCount(2);
-      const moveAway = modal.locator(".pcard", { hasText: "Move Away" });
-      await expect(moveAway.locator(".tag")).toHaveText([
-        "link.uma-los.timeline",
-        "20 000 ticks",
-        "10 s",
-      ]);
-      await expect(moveAway.locator(".preset-path")).toContainText(
-        "UE [100,0,1.5] → [200,0,1.5] · 10 m/s",
-      );
-      const crossing = modal.locator(".pcard", { hasText: "Perpendicular Crossing" });
-      await expect(crossing.locator(".tag")).toHaveText([
-        "link.uma-los.timeline",
-        "30 000 ticks",
-        "30 s",
-      ]);
-      await expect(crossing.locator(".preset-path")).toContainText(
-        "UE [100,−150,1.5] → [100,+150,1.5] · 10 m/s",
-      );
+      await expect(modal.locator(".pcard")).toHaveCount(catalog.length);
+      for (const scenario of catalog) {
+        const card = modal.locator(".pcard", { hasText: scenario.label });
+        await expect(card).toBeVisible();
+        await expect(card.locator(".tag")).toHaveText([
+          ...scenario.tags,
+          tickChip(scenario.tick_count),
+        ]);
+        await expect(card.locator(".preset-desc")).toHaveText(scenario.description);
+        await expect(card.locator(".preset-path")).toHaveText(scenario.trajectory);
+      }
     } finally {
       await server.stop();
     }

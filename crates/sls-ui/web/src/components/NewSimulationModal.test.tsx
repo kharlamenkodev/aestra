@@ -1,22 +1,27 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Scenario } from "../api";
 import { NewSimulationModal } from "./NewSimulationModal";
 
-function Harness() {
-  const [open, setOpen] = useState(true);
-  return open
-    ? <NewSimulationModal projectId="project-1" onClose={() => setOpen(false)} />
-    : null;
-}
-
-function renderModal() {
-  return render(<Harness />);
-}
-
-function moveAwayCard(): HTMLElement {
-  return screen.getByText("Move Away").closest(".pcard") as HTMLElement;
-}
+const CATALOG: Scenario[] = [
+  {
+    id: "move-away",
+    label: "Move Away",
+    description: "A UE moves away from a fixed gNodeB along the x-axis.",
+    tags: ["timeline", "uma-los", "move-away"],
+    trajectory: "linear-x",
+    tick_count: 20_000,
+  },
+  {
+    id: "perpendicular-crossing",
+    label: "Perpendicular Crossing",
+    description: "A UE crosses the gNodeB boresight perpendicularly.",
+    tags: ["timeline", "uma-los", "boresight-crossing"],
+    trajectory: "linear-y",
+    tick_count: 30_000,
+  },
+];
 
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -24,7 +29,6 @@ vi.stubGlobal("fetch", fetchMock);
 
 afterEach(() => {
   fetchMock.mockReset();
-  window.localStorage.clear();
 });
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -34,193 +38,156 @@ function jsonResponse(status: number, body: unknown): Response {
   });
 }
 
-function textResponse(body: string): Response {
-  return new Response(body, {
-    status: 200,
-    headers: { "Content-Type": "application/x-ndjson" },
-  });
-}
-
-function problemResponse(status: number, code: string, detail: string): Response {
-  return jsonResponse(status, { status, code, detail });
-}
-
-function stubHappyPath(overrides: {
-  ticksResponse?: () => Promise<Response>;
-} = {}): () => Promise<void> {
-  let releaseTicks: ((response: Response) => void) | null = null;
+function serveCatalog(): void {
   fetchMock.mockImplementation((input) => {
     const url = String(input);
-    if (url === "/move-away/configuration.json") {
-      return Promise.resolve(jsonResponse(200, { configuration: { nodes: {} } }));
+    if (url === "/v1/scenarios") {
+      return Promise.resolve(jsonResponse(200, CATALOG));
     }
-    if (url === "/v1/projects/project-1/jobs/job-1/cancel") {
-      return Promise.resolve(jsonResponse(200, { id: "job-1", state: "cancelled" }));
-    }
-    if (url === "/v1/projects/project-1/jobs") {
-      return Promise.resolve(jsonResponse(202, { id: "job-1" }));
-    }
-    if (url === "/move-away/ticks.jsonl") {
-      return Promise.resolve(textResponse("tick-1\ntick-2\ntick-3\n"));
-    }
-    if (url === "/v1/projects/project-1/jobs/job-1/ticks") {
-      return overrides.ticksResponse
-        ? overrides.ticksResponse()
-        : new Promise<Response>((resolve) => {
-          releaseTicks = resolve;
-        });
+    if (url === "/v1/projects/project-1/scenarios/move-away/jobs") {
+      return Promise.resolve(
+        jsonResponse(202, { id: "job-1", state: "queued", scenario_label: "Move Away" }),
+      );
     }
     return Promise.reject(new Error(`unexpected request: ${url}`));
   });
-  return async () => {
-    await vi.waitUntil(() => releaseTicks !== null);
-    await act(async () => {
-      releaseTicks?.(jsonResponse(202, { id: "job-1" }));
-    });
-  };
+}
+
+function Harness() {
+  const [open, setOpen] = useState(true);
+  return open
+    ? <NewSimulationModal projectId="project-1" onClose={() => setOpen(false)} />
+    : null;
+}
+
+function cardText(label: string): (string | null | undefined)[] {
+  const card = screen.getByText(label).closest(".pcard");
+  return [
+    ...(card === null
+      ? []
+      : Array.from(card.querySelectorAll(".tag"), (node) => node.textContent)),
+    card?.querySelector(".preset-desc")?.textContent,
+    card?.querySelector(".preset-path")?.textContent,
+    card?.querySelector(".start")?.textContent,
+  ];
 }
 
 describe("NewSimulationModal", () => {
-  it("renders_the_move_away_card_with_its_fixed_metadata", () => {
-    renderModal();
+  it("lists_one_card_per_served_scenario_with_its_metadata", async () => {
+    serveCatalog();
+    render(<Harness />);
 
-    const card = screen.getByText("Move Away").closest(".pcard");
-    const text = (selector: string): string | null | undefined =>
-      card?.querySelector(selector)?.textContent;
-    expect([
-      ...(card === null
-        ? []
-        : Array.from(card.querySelectorAll(".tag"), (node) => node.textContent)),
-      text(".preset-desc"),
-      text(".preset-path"),
-      text(".start"),
-      document.querySelector(".preset-foot")?.textContent,
-    ]).toEqual([
-      "link.uma-los.timeline",
-      "20 000 ticks",
-      "10 s",
-      "The UE moves 100 m directly away from the gNodeB along boresight. SNR and path loss decay monotonically with distance.",
-      "UE [100,0,1.5] → [200,0,1.5] · 10 m/s",
-      "Start simulation",
-      "Both presets run on the shared local server at localhost:8935 — closing the tab never stops a running simulation.",
-    ]);
-  });
+    await screen.findByText("Perpendicular Crossing");
 
-  it("renders_the_perpendicular_crossing_card_with_its_fixed_metadata", () => {
-    renderModal();
-
-    const card = screen.getByText("Perpendicular Crossing").closest(".pcard");
-    const text = (selector: string): string | null | undefined =>
-      card?.querySelector(selector)?.textContent;
-    expect([
-      ...(card === null
-        ? []
-        : Array.from(card.querySelectorAll(".tag"), (node) => node.textContent)),
-      text(".preset-desc"),
-      text(".preset-path"),
-      text(".start"),
-    ]).toEqual([
-      "link.uma-los.timeline",
-      "30 000 ticks",
-      "30 s",
-      "The UE crosses the beam at a fixed range, ±150 m across boresight. SNR traces a parabola peaking at closest approach.",
-      "UE [100,−150,1.5] → [100,+150,1.5] · 10 m/s",
-      "Start simulation",
-    ]);
-  });
-
-  it("submits_configuration_then_ticks_in_order", async () => {
-    const release = stubHappyPath();
-    renderModal();
-    fireEvent.click(within(moveAwayCard()).getByRole("button", { name: "Start simulation" }));
-    await release();
-
-    const urls = fetchMock.mock.calls.map((call) => String(call[0]));
-    expect(urls).toEqual([
-      "/move-away/configuration.json",
-      "/v1/projects/project-1/jobs",
-      "/move-away/ticks.jsonl",
-      "/v1/projects/project-1/jobs/job-1/ticks",
-    ]);
-  });
-
-  it("sends_the_declared_tick_count_header_matching_the_asset_lines", async () => {
-    const release = stubHappyPath();
-    renderModal();
-    fireEvent.click(within(moveAwayCard()).getByRole("button", { name: "Start simulation" }));
-    await release();
-
-    const ticksCall = fetchMock.mock.calls.find((call) =>
-      String(call[0]).endsWith("/jobs/job-1/ticks")
-    );
-    const headers = (ticksCall?.[1] as { headers: Record<string, string> }).headers;
-    expect(headers["X-Tick-Count"]).toBe("3");
-  });
-
-  it("cancels_the_admitted_job_when_the_tick_stream_fails", async () => {
-    stubHappyPath({
-      ticksResponse: () =>
-        Promise.resolve(problemResponse(422, "invalid_configuration", "tick stream exploded")),
-    });
-    renderModal();
-    fireEvent.click(within(moveAwayCard()).getByRole("button", { name: "Start simulation" }));
-
-    await screen.findByText("tick stream exploded");
-
-    const cancelCall = fetchMock.mock.calls.find((call) =>
-      String(call[0]).endsWith("/jobs/job-1/cancel")
-    );
-    const init = cancelCall?.[1] as {
-      method: string;
-      headers: Record<string, string>;
-      body: string;
-    };
-    expect([init.method, init.headers["Content-Type"], init.body]).toEqual([
-      "POST",
-      "application/json",
-      "{}",
-    ]);
-  });
-
-  it("skips_the_label_store_when_the_tick_stream_fails", async () => {
-    stubHappyPath({
-      ticksResponse: () =>
-        Promise.resolve(problemResponse(422, "invalid_configuration", "tick stream exploded")),
-    });
-    renderModal();
-    fireEvent.click(within(moveAwayCard()).getByRole("button", { name: "Start simulation" }));
-
-    await screen.findByText("tick stream exploded");
-
-    const stored = window.localStorage.getItem("sls-ui.presets");
-    expect(stored === null ? null : JSON.parse(stored)).toBeNull();
-  });
-
-  it("stores_the_preset_label_for_the_admitted_job_id", async () => {
-    window.localStorage.setItem(
-      "sls-ui.presets",
-      JSON.stringify({ "job-0": "Perpendicular Crossing" }),
-    );
-    const release = stubHappyPath();
-    renderModal();
-    fireEvent.click(within(moveAwayCard()).getByRole("button", { name: "Start simulation" }));
-    await release();
-
-    const stored = window.localStorage.getItem("sls-ui.presets");
-    expect(stored === null ? null : JSON.parse(stored)).toEqual({
-      "job-0": "Perpendicular Crossing",
-      "job-1": "Move Away",
+    expect({
+      moveAway: cardText("Move Away"),
+      crossing: cardText("Perpendicular Crossing"),
+    }).toEqual({
+      moveAway: [
+        "timeline",
+        "uma-los",
+        "move-away",
+        "20 000 ticks",
+        "A UE moves away from a fixed gNodeB along the x-axis.",
+        "linear-x",
+        "Start simulation",
+      ],
+      crossing: [
+        "timeline",
+        "uma-los",
+        "boresight-crossing",
+        "30 000 ticks",
+        "A UE crosses the gNodeB boresight perpendicularly.",
+        "linear-y",
+        "Start simulation",
+      ],
     });
   });
 
-  it("disables_start_while_a_submission_is_in_flight", async () => {
-    const release = stubHappyPath();
-    renderModal();
-    const start = within(moveAwayCard()).getByRole("button", { name: "Start simulation" });
+  it("launches_the_picked_scenario_by_id_with_an_empty_body", async () => {
+    serveCatalog();
+    render(<Harness />);
+    const card = await screen.findByText("Move Away");
+    fireEvent.click(
+      within(card.closest(".pcard") as HTMLElement).getByRole("button", {
+        name: "Start simulation",
+      }),
+    );
+
+    expect(
+      fetchMock.mock.calls.map((call) => [String(call[0]), call[1]?.method, call[1]?.body]),
+    ).toEqual([
+      ["/v1/scenarios", "GET", undefined],
+      ["/v1/projects/project-1/scenarios/move-away/jobs", "POST", "{}"],
+    ]);
+  });
+
+  it("shows_the_catalog_error_without_rendering_cards", async () => {
+    fetchMock.mockImplementation((input) =>
+      String(input) === "/v1/scenarios"
+        ? Promise.resolve(
+          jsonResponse(500, {
+            status: 500,
+            code: "internal_error",
+            detail: "catalog exploded",
+          }),
+        )
+        : Promise.reject(new Error(`unexpected request: ${String(input)}`))
+    );
+    render(<Harness />);
+
+    expect((await screen.findByText("catalog exploded")).textContent).toBe("catalog exploded");
+  });
+
+  it("keeps_the_dialog_open_and_shows_the_error_when_the_launch_fails", async () => {
+    fetchMock.mockImplementation((input) => {
+      const url = String(input);
+      if (url === "/v1/scenarios") {
+        return Promise.resolve(jsonResponse(200, CATALOG));
+      }
+      if (url === "/v1/projects/project-1/scenarios/move-away/jobs") {
+        return Promise.resolve(
+          jsonResponse(422, {
+            status: 422,
+            code: "invalid_action",
+            detail: "launch exploded",
+          }),
+        );
+      }
+      return Promise.reject(new Error(`unexpected request: ${url}`));
+    });
+    render(<Harness />);
+    const card = await screen.findByText("Move Away");
+    fireEvent.click(
+      within(card.closest(".pcard") as HTMLElement).getByRole("button", {
+        name: "Start simulation",
+      }),
+    );
+
+    expect({
+      error: (await screen.findByText("launch exploded")).textContent,
+      dialogOpen: screen.queryByText("Move Away") !== null,
+    }).toEqual({ error: "launch exploded", dialogOpen: true });
+  });
+
+  it("disables_start_while_the_launch_is_in_flight", async () => {
+    fetchMock.mockImplementation((input) => {
+      const url = String(input);
+      if (url === "/v1/scenarios") {
+        return Promise.resolve(jsonResponse(200, CATALOG));
+      }
+      if (url === "/v1/projects/project-1/scenarios/move-away/jobs") {
+        return new Promise<Response>(() => {});
+      }
+      return Promise.reject(new Error(`unexpected request: ${url}`));
+    });
+    render(<Harness />);
+    const card = await screen.findByText("Move Away");
+    const start = within(card.closest(".pcard") as HTMLElement).getByRole("button", {
+      name: "Start simulation",
+    });
     fireEvent.click(start);
 
     expect(start).toBeDisabled();
-
-    await release();
   });
 });

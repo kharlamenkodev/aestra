@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { cancelJob, type JobState, type JobSummary, listAllJobs } from "../api";
 import { describeCause } from "../connection";
 import { deriveLabel, formatShort } from "../names";
-import { readPresets } from "../presets";
 
 const STATE_COLORS: Record<JobState, string> = {
   queued: "#d4a72c",
@@ -45,7 +44,6 @@ export function SimulationList(
   const [jobs, setJobs] = useState<JobSummary[]>([]);
   const [filter, setFilter] = useState<Filter>("all");
   const [error, setError] = useState<string | null>(null);
-  const [presets, setPresets] = useState(readPresets);
   const [cancelling, setCancelling] = useState<Set<string>>(new Set());
   const [rowErrors, setRowErrors] = useState<Map<string, string>>(new Map());
 
@@ -82,7 +80,6 @@ export function SimulationList(
           return;
         }
         setJobs(all);
-        setPresets(readPresets());
         setError(null);
       } catch (cause: unknown) {
         if (!alive || ticket !== latest) {
@@ -145,7 +142,7 @@ export function SimulationList(
                     ? { background: color, boxShadow: `0 0 6px ${color}88` }
                     : { background: color }}
                 />
-                <span className="sim-name">{deriveLabel(job, presets)}</span>
+                <span className="sim-name">{deriveLabel(job)}</span>
                 {withBar ? null : <span className="sim-state">{job.state}</span>}
               </div>
               <div className="sim-meta">{`timeline · ${formatShort(job.created_at)}`}</div>

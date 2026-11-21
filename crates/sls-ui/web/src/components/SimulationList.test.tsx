@@ -10,7 +10,6 @@ vi.stubGlobal("fetch", fetchMock);
 
 afterEach(() => {
   fetchMock.mockReset();
-  window.localStorage.clear();
   vi.useRealTimers();
 });
 
@@ -20,6 +19,7 @@ function job(
   admissionSequence: number,
   completed = 0,
   total = 0,
+  scenarioLabel?: string,
 ): JobSummary {
   return {
     id,
@@ -27,6 +27,7 @@ function job(
     admission_sequence: admissionSequence,
     created_at: new Date(2026, 10, 18, 9, 14 + admissionSequence).toISOString(),
     progress: { completed_points: completed, total_points: total },
+    scenario_label: scenarioLabel,
   };
 }
 
@@ -35,10 +36,6 @@ function page(items: JobSummary[], nextCursor: string | null = null): Response {
     status: 200,
     headers: { "Content-Type": "application/json" },
   });
-}
-
-function seedPresets(presets: Record<string, string>) {
-  window.localStorage.setItem("sls-ui.presets", JSON.stringify(presets));
 }
 
 function rowNames(container: HTMLElement): string[] {
@@ -61,12 +58,11 @@ function refused(status: number, code: string, detail: string): Response {
 
 describe("SimulationList", () => {
   it("renders_jobs_in_admission_order_with_state_labels", async () => {
-    seedPresets({ "job-1": "Alpha", "job-2": "Beta", "job-3": "Gamma" });
     fetchMock.mockResolvedValueOnce(
       page([
-        job("job-1", "succeeded", 1),
-        job("job-2", "failed", 2),
-        job("job-3", "running", 3, 2, 7),
+        job("job-1", "succeeded", 1, 0, 0, "Alpha"),
+        job("job-2", "failed", 2, 0, 0, "Beta"),
+        job("job-3", "running", 3, 2, 7, "Gamma"),
       ]),
     );
     const { container } = render(<SimulationList projectId="project-1" />);
@@ -108,12 +104,11 @@ describe("SimulationList", () => {
   });
 
   it("filters_the_list_by_state_chip_and_keeps_counts_over_the_whole_list", async () => {
-    seedPresets({ "job-1": "Alpha", "job-2": "Beta", "job-3": "Gamma" });
     fetchMock.mockResolvedValueOnce(
       page([
-        job("job-1", "succeeded", 1),
-        job("job-2", "failed", 2),
-        job("job-3", "succeeded", 3),
+        job("job-1", "succeeded", 1, 0, 0, "Alpha"),
+        job("job-2", "failed", 2, 0, 0, "Beta"),
+        job("job-3", "succeeded", 3, 0, 0, "Gamma"),
       ]),
     );
     const { container } = render(<SimulationList projectId="project-1" />);
@@ -275,9 +270,8 @@ describe("SimulationList", () => {
   });
 
   it("clears_the_job_list_when_the_project_changes", async () => {
-    seedPresets({ "job-1": "Alpha" });
     fetchMock
-      .mockResolvedValueOnce(page([job("job-1", "succeeded", 1)]))
+      .mockResolvedValueOnce(page([job("job-1", "succeeded", 1, 0, 0, "Alpha")]))
       .mockImplementationOnce(() => new Promise<Response>(() => {}));
     const { container, rerender } = render(<SimulationList projectId="project-1" />);
     await screen.findByText("Alpha");
@@ -287,14 +281,20 @@ describe("SimulationList", () => {
     expect(rowNames(container)).toEqual([]);
   });
 
-  it("picks_up_a_preset_label_written_after_mount", async () => {
+  it("picks_up_a_scenario_label_from_refreshed_job_records", async () => {
     vi.useFakeTimers();
-    fetchMock.mockImplementation(() => Promise.resolve(page([job("job-1", "succeeded", 1)])));
+    let firstPoll = true;
+    fetchMock.mockImplementation(() => {
+      const items = firstPoll
+        ? [job("job-1", "succeeded", 1)]
+        : [job("job-1", "succeeded", 1, 0, 0, "Alpha")];
+      firstPoll = false;
+      return Promise.resolve(page(items));
+    });
     const { container } = render(<SimulationList projectId="project-1" />);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
-    seedPresets({ "job-1": "Alpha" });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1000);
     });
@@ -304,10 +304,11 @@ describe("SimulationList", () => {
 
   it("refreshes_once_per_second_and_replaces_the_rows", async () => {
     vi.useFakeTimers();
-    seedPresets({ "job-1": "Alpha", "job-2": "Beta" });
     let firstPoll = true;
     fetchMock.mockImplementation(() => {
-      const items = firstPoll ? [job("job-1", "succeeded", 1)] : [job("job-2", "failed", 2)];
+      const items = firstPoll
+        ? [job("job-1", "succeeded", 1, 0, 0, "Alpha")]
+        : [job("job-2", "failed", 2, 0, 0, "Beta")];
       firstPoll = false;
       return Promise.resolve(page(items));
     });
@@ -339,7 +340,6 @@ describe("SimulationList", () => {
 
   it("ignores_an_older_in_flight_response", async () => {
     vi.useFakeTimers();
-    seedPresets({ "job-1": "Alpha", "job-2": "Beta" });
     let resolveFirst: (response: Response) => void = () => {};
     fetchMock
       .mockImplementationOnce(
@@ -347,13 +347,13 @@ describe("SimulationList", () => {
           resolveFirst = resolve;
         }),
       )
-      .mockImplementation(() => Promise.resolve(page([job("job-2", "failed", 2)])));
+      .mockImplementation(() => Promise.resolve(page([job("job-2", "failed", 2, 0, 0, "Beta")])));
     const { container } = render(<SimulationList projectId="project-1" />);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1000);
     });
     await act(async () => {
-      resolveFirst(page([job("job-1", "succeeded", 1)]));
+      resolveFirst(page([job("job-1", "succeeded", 1, 0, 0, "Alpha")]));
     });
 
     expect(rowNames(container)).toEqual(["Beta"]);

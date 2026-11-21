@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, getJson, type JobSummary, listAllJobs, postJson } from "./api";
+import {
+  ApiError,
+  getJson,
+  type JobSummary,
+  launchScenario,
+  listAllJobs,
+  listScenarios,
+  postJson,
+} from "./api";
 
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -133,11 +141,74 @@ describe("api", () => {
 
     expect((await failure as Error).message).toBe("repeated job cursor");
   });
+
+  it("lists_the_scenarios_served_by_the_catalog", async () => {
+    const served = [{
+      id: "move-away",
+      label: "Move Away",
+      description: "moves away",
+      tags: ["timeline"],
+      trajectory: "linear-x",
+      tick_count: 20_000,
+    }];
+    fetchMock.mockResolvedValueOnce(jsonResponse(served));
+
+    expect(await listScenarios()).toEqual(served);
+  });
+
+  it("launches_a_scenario_by_id_with_an_empty_body_and_returns_the_job_id", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ id: "job-1", state: "queued", scenario_label: "Move Away" }, 202),
+    );
+
+    const launched = launchScenario("project-1", "move-away");
+
+    expect({
+      jobId: await launched,
+      call: fetchMock.mock.calls.map((entry) => [
+        String(entry[0]),
+        entry[1]?.method,
+        (entry[1]?.headers as Record<string, string>)["Content-Type"],
+        entry[1]?.body,
+      ]),
+    }).toEqual({
+      jobId: "job-1",
+      call: [[
+        "/v1/projects/project-1/scenarios/move-away/jobs",
+        "POST",
+        "application/json",
+        "{}",
+      ]],
+    });
+  });
+
+  it("rejects_a_scenario_launch_that_does_not_return_a_job_id", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ state: "queued" }, 202));
+
+    const failure = launchScenario("project-1", "move-away").catch((error: unknown) => error);
+
+    expect((await failure as Error).message).toBe(
+      "scenario launch response did not include a job id",
+    );
+  });
+
+  it("surfaces_a_scenario_launch_problem_response", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ status: 404, code: "scenario_not_found", detail: "Unknown scenario" }),
+        { status: 404, headers: { "Content-Type": "application/problem+json" } },
+      ),
+    );
+
+    const failure = launchScenario("project-1", "missing").catch((error: unknown) => error);
+
+    expect(await failure).toBeInstanceOf(ApiError);
+  });
 });
 
-function jsonResponse(body: unknown): Response {
+function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
-    status: 200,
+    status,
     headers: { "Content-Type": "application/json" },
   });
 }

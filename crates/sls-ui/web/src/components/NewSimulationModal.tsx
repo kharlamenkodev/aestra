@@ -1,43 +1,35 @@
-import { useState } from "react";
-import { ApiError } from "../api";
-import { MOVE_AWAY, PERPENDICULAR_CROSSING, type Preset, submitPreset } from "../presets";
+import { useEffect, useState } from "react";
+import { ApiError, launchScenario, listScenarios, type Scenario } from "../api";
 
 function describe(cause: unknown): string {
   return cause instanceof ApiError ? cause.detail : String(cause);
 }
 
-const CARDS: { preset: Preset; trajectory: string }[] = [
-  {
-    preset: MOVE_AWAY,
-    trajectory: "UE [100,0,1.5] → [200,0,1.5] · 10 m/s",
-  },
-  {
-    preset: PERPENDICULAR_CROSSING,
-    trajectory: "UE [100,−150,1.5] → [100,+150,1.5] · 10 m/s",
-  },
-];
+function grouped(value: number): string {
+  return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+}
 
-function PresetCard(
-  { preset, trajectory, submitting, onStart }: {
-    preset: Preset;
-    trajectory: string;
+function ScenarioCard(
+  { scenario, submitting, onStart }: {
+    scenario: Scenario;
     submitting: boolean;
-    onStart: (preset: Preset) => void;
+    onStart: (scenario: Scenario) => void;
   },
 ) {
   return (
     <div className="pcard">
       <div className="preset-tags">
-        {preset.tags.map((tag) => <span key={tag} className="tag">{tag}</span>)}
+        {scenario.tags.map((tag) => <span key={tag} className="tag">{tag}</span>)}
+        <span className="tag">{grouped(scenario.tick_count)} ticks</span>
       </div>
-      <div className="preset-name">{preset.label}</div>
-      <p className="preset-desc muted">{preset.description}</p>
-      <div className="preset-path muted mono">{trajectory}</div>
+      <div className="preset-name">{scenario.label}</div>
+      <p className="preset-desc muted">{scenario.description}</p>
+      <div className="preset-path muted mono">{scenario.trajectory}</div>
       <button
         type="button"
         className="start"
         disabled={submitting}
-        onClick={() => onStart(preset)}
+        onClick={() => onStart(scenario)}
       >
         Start simulation
       </button>
@@ -48,14 +40,34 @@ function PresetCard(
 export function NewSimulationModal(
   { projectId, onClose }: { projectId: string; onClose: () => void },
 ) {
+  const [scenarios, setScenarios] = useState<Scenario[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const start = async (preset: Preset) => {
+  useEffect(() => {
+    let alive = true;
+    listScenarios()
+      .then((catalog) => {
+        if (alive) {
+          setScenarios(catalog);
+        }
+      })
+      .catch((cause: unknown) => {
+        if (alive) {
+          setLoadError(describe(cause));
+        }
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const start = async (scenario: Scenario) => {
     setSubmitting(true);
     setError(null);
     try {
-      await submitPreset(projectId, preset);
+      await launchScenario(projectId, scenario.id);
       onClose();
     } catch (cause: unknown) {
       setError(describe(cause));
@@ -71,27 +83,33 @@ export function NewSimulationModal(
           <div>
             <div className="picker-title">New Simulation</div>
             <p className="picker-subtitle muted">
-              Predefined scenarios — parameters are fixed. Custom scenarios arrive in a later
-              release.
+              Scenarios served by the local server — parameters are fixed.
             </p>
           </div>
           <button type="button" className="picker-close" onClick={onClose}>✕</button>
         </div>
-        <div className="preset-grid">
-          {CARDS.map(({ preset, trajectory }) => (
-            <PresetCard
-              key={preset.id}
-              preset={preset}
-              trajectory={trajectory}
-              submitting={submitting}
-              onStart={(selected) => void start(selected)}
-            />
-          ))}
-        </div>
+        {scenarios === null
+          ? (
+            loadError === null
+              ? <p className="muted">Loading scenarios…</p>
+              : <p className="preset-error">{loadError}</p>
+          )
+          : (
+            <div className="preset-grid">
+              {scenarios.map((scenario) => (
+                <ScenarioCard
+                  key={scenario.id}
+                  scenario={scenario}
+                  submitting={submitting}
+                  onStart={(selected) => void start(selected)}
+                />
+              ))}
+            </div>
+          )}
         {error === null ? null : <p className="preset-error">{error}</p>}
         <p className="preset-foot muted">
-          Both presets run on the shared local server at{" "}
-          <span className="mono">localhost:8935</span>{" "}
+          Scenarios run on the shared local server at <span className="mono">localhost:8935</span>
+          {" "}
           — closing the tab never stops a running simulation.
         </p>
       </div>
