@@ -85,20 +85,22 @@ impl<'a> LosWorkflow<'a> {
         }
         let result: Value = serde_json::from_str(&output)?;
         let job_id = job["id"].as_str().ok_or("job ID missing")?;
-        let (_, external) =
-            self.client
-                .exchange("GET", &format!("{path}/{job_id}/result"), None)?;
         if self.scenario == "los-wait" {
-            return Ok(json!({"observed":result,"expected":external}));
+            let (_, record) = self
+                .client
+                .exchange("GET", &format!("{path}/{job_id}"), None)?;
+            return Ok(
+                json!({"observed":result,"expected":super::RecordedResult::new(&record).envelope()}),
+            );
         }
         std::fs::write(
             self.project.join("los.toml"),
             "edited after completed submission",
         )?;
         if self.scenario == "los-snapshot" {
-            let (_, retained) =
-                self.client
-                    .exchange("GET", &format!("{path}/{job_id}/result"), None)?;
+            let (_, retained) = self
+                .client
+                .exchange("GET", &format!("{path}/{job_id}"), None)?;
             return Ok(
                 json!({"observed":retained["configuration"],"expected":result["configuration"]}),
             );

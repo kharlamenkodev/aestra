@@ -46,9 +46,6 @@ impl Observation for RejectedOperation<'_> {
                         }
                         ("run-status", _) => (404, json!({"code":"job_not_found"})),
                         ("run-state", _) => (200, json!({"id":id,"state":"unknown"})),
-                        (_, path) if path.ends_with("/result") => {
-                            (409, json!({"code":"result_not_available"}))
-                        }
                         _ => (200, json!({"id":id,"state":"succeeded"})),
                     }
                 } else if scenario == "project" {

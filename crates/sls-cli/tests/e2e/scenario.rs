@@ -56,14 +56,14 @@ fn completes_and_reports_twenty_thousand_ticks() {
 
 #[test]
 fn places_the_ue_at_both_trajectory_endpoints() {
-    let observed = Workflow::new("evaluation-export")
+    let observed = Workflow::new("evaluation-csv")
         .observe()
-        .expect("run and export the committed evaluation scenario");
+        .expect("run the committed evaluation scenario and read its CSV result");
     assert_eq!(
         observed["endpoints"],
         json!({
-            "first": {"tick": 0, "t_s": 0.0, "ue_position_m": [100.0, 0.0, 1.5]},
-            "last": {"tick": 19999, "t_s": 9.9995, "ue_position_m": [200.0, 0.0, 1.5]},
+            "first": {"tick": 0.0, "t_s": 0.0, "ue_position_m": [100.0, 0.0, 1.5]},
+            "last": {"tick": 19999.0, "t_s": 9.9995, "ue_position_m": [200.0, 0.0, 1.5]},
         }),
         "the first tick must place the UE at [100,0,1.5] m and the last at [200,0,1.5] m"
     );
@@ -115,32 +115,32 @@ macro_rules! assert_independent_agreement {
 
 #[test]
 fn matches_the_independent_start_and_end_snr_and_path_loss() {
-    let observed = Workflow::new("evaluation-export")
+    let observed = Workflow::new("evaluation-csv")
         .observe()
-        .expect("run and export the committed evaluation scenario");
+        .expect("run the committed evaluation scenario and read its CSV result");
     let reference: serde_json::Value =
         serde_json::from_str(INDEPENDENT).expect("decode the independent reference");
     assert_independent_agreement!(observed, reference);
 }
 
 #[test]
-fn exports_json_and_csv_with_the_expected_columns() {
-    let observed = Workflow::new("evaluation-export")
+fn writes_the_csv_with_the_expected_columns_and_every_tick_row() {
+    let observed = Workflow::new("evaluation-csv")
         .observe()
-        .expect("run and export the committed evaluation scenario");
+        .expect("run the committed evaluation scenario and read its CSV result");
     assert_eq!(
         json!({
             "csv_rows": observed["csv"]["rows"],
-            "json_rows": observed["json"]["rows"],
+            "table_rows": observed["csv_table"]["rows"],
             "csv_header": observed["csv"]["header"],
-            "json_columns": observed["json"]["columns"],
+            "columns": observed["csv_table"]["columns"],
         }),
         json!({
             "csv_rows": 20000,
-            "json_rows": 20000,
+            "table_rows": 20000,
             "csv_header": EXPECTED_CSV_HEADER,
-            "json_columns": EXPECTED_COLUMNS,
+            "columns": EXPECTED_COLUMNS,
         }),
-        "JSON/CSV export must succeed with the expected columns and every tick row"
+        "the job-owned CSV must carry the expected columns and one row per tick"
     );
 }

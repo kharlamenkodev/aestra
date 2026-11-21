@@ -1,6 +1,5 @@
-use super::{CsvResultWriter, ResultSession, ResultWriter};
+use super::{Column, CsvResultWriter, ResultSession, ResultWriter, read};
 use crate::Failure;
-use crate::export::Column;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -327,5 +326,50 @@ fn proves_the_writer_contract_is_polymorphic() {
     assert_eq!(
         observed, expected,
         "open must be the single format-agnostic seam, provable by a non-CSV double"
+    );
+}
+
+struct ReadsBackAWrittenCsvCase;
+impl ReadsBackAWrittenCsvCase {
+    fn observation(&self) -> (serde_json::Value, serde_json::Value) {
+        let space = tempfile::tempdir().expect("owned result space");
+        let path = space.path().join("result.csv");
+        let sample = Sample::new();
+        let mut session = CsvResultWriter
+            .open(
+                &path,
+                sample.provenance(),
+                sample.configuration(),
+                sample.columns(),
+            )
+            .expect("open a CSV session");
+        for row in sample.rows() {
+            session.row(row).expect("append one row");
+        }
+        session.finish().expect("finish the result");
+        let csv = read(&path).expect("read the written CSV back");
+        (
+            json!({
+                "provenance": csv.provenance,
+                "configuration": csv.configuration,
+                "header": csv.header,
+                "rows": csv.rows,
+            }),
+            json!({
+                "provenance": {"job_id":"job-1","kind":"link.uma-los.timeline"},
+                "configuration": {"kind":"link.uma-los.timeline","tick_count":3},
+                "header": ["gain_dbi [dBi]", "branch"],
+                "rows": [["5.5", "pl1"], ["6.25", "pl2"]],
+            }),
+        )
+    }
+}
+
+#[test]
+fn read_round_trips_a_written_csv() {
+    let (observed, expected) = ReadsBackAWrittenCsvCase.observation();
+    assert_eq!(
+        observed, expected,
+        "the read path must mirror the writer exactly: metadata values, header and rows"
     );
 }

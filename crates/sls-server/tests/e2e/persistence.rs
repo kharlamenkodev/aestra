@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 use sls_server::{
     EvaluationFailure, EvaluationOutcome, EvaluationProgress, Exchange, Failure, HttpClient,
-    HttpService, JobEvaluation, NumericalEvaluation, Service, ServiceRecord,
+    HttpService, JobEvaluation, NumericalEvaluation, Service, ServiceRecord, Streaming,
 };
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -422,7 +422,7 @@ impl PersistenceObservation for InterruptedRun {
                 after["configuration"].clone(),
             ),
             "result" => (
-                json!(409),
+                json!(404),
                 json!(
                     new.client()
                         .exchange("GET", &format!("{active}/result"), None)?
@@ -594,35 +594,41 @@ impl PersistenceObservation for TerminalHistory {
         );
         TerminalRead::new(&first.client(), &running_path).record()?;
         let job_path = format!("{}/{}", path, job["id"].as_str().ok_or("job ID missing")?);
-        let (_, before) = first.client().exchange("GET", &job_path, None)?;
-        let before = if self.field == "result" {
-            first
-                .client()
-                .exchange("GET", &format!("{job_path}/result"), None)?
-                .1
-        } else {
-            before
-        };
+        // Results are no longer served over HTTP: the immutable job record is
+        // the only public result surface, and the retired result route is a 404.
+        let (before, before_status) = (
+            first.client().exchange("GET", &job_path, None)?.1,
+            if self.field == "result" {
+                first
+                    .client()
+                    .exchange("GET", &format!("{job_path}/result"), None)?
+                    .0
+            } else {
+                200
+            },
+        );
         std::fs::write(root.join("sls.toml"), "edited and no longer parseable = [")?;
         first.stop(false)?;
         let second = ProcessBoot::new(&runtime, None).launch()?;
         second
             .client()
             .exchange("POST", "/v1/projects", Some(&json!({"root":root})))?;
-        let (_, after) = second.client().exchange(
-            "GET",
-            &format!(
-                "{job_path}{}",
-                if self.field == "result" {
-                    "/result"
-                } else {
-                    ""
-                }
-            ),
-            None,
-        )?;
+        let (after, after_status) = (
+            second.client().exchange("GET", &job_path, None)?.1,
+            if self.field == "result" {
+                second
+                    .client()
+                    .exchange("GET", &format!("{job_path}/result"), None)?
+                    .0
+            } else {
+                200
+            },
+        );
         second.stop(false)?;
-        Ok(report(before, after))
+        Ok(report(
+            json!({"record": before, "retired_route": before_status}),
+            json!({"record": after, "retired_route": after_status}),
+        ))
     }
 }
 struct TerminalRead<'a> {
@@ -762,7 +768,7 @@ impl DamagedArchive {
             second.client().exchange(
                 "GET",
                 &format!(
-                    "/v1/projects/{}/jobs/{}/result",
+                    "/v1/projects/{}/jobs/{}",
                     project["id"].as_str().ok_or("project ID missing")?,
                     record["id"].as_str().ok_or("job ID missing")?
                 ),
@@ -1175,10 +1181,8 @@ impl PersistedDistance {
                 .exchange("POST", &path, Some(&json!({"configuration":input})))?;
         let job_path = format!("{}/{}", path, job["id"].as_str().ok_or("job ID missing")?);
         TerminalRead::new(&first.client(), &job_path).record()?;
-        let (status, before) =
-            first
-                .client()
-                .exchange("GET", &format!("{job_path}/result"), None)?;
+        // The complete distance result survives restart inside the immutable job record.
+        let (status, before) = first.client().exchange("GET", &job_path, None)?;
         if status != 200 {
             return Err(format!("full distance result {status}: {before}").into());
         }
@@ -1188,10 +1192,7 @@ impl PersistedDistance {
         second
             .client()
             .exchange("POST", "/v1/projects", Some(&json!({"root":root})))?;
-        let (status, after) =
-            second
-                .client()
-                .exchange("GET", &format!("{job_path}/result"), None)?;
+        let (status, after) = second.client().exchange("GET", &job_path, None)?;
         if status != 200 {
             return Err(format!("reopened distance result {status}: {after}").into());
         }
@@ -1211,6 +1212,90 @@ fn reopens_every_row_of_a_full_distance_sweep_from_a_normal_project_filesystem()
         )
     })
     .expect("restart real service processes over the normal temporary project filesystem");
+}
+
+/// One completed streamed timeline whose CSV result must survive a restart
+/// byte-for-byte: the writer's `finish` fsync is what makes it durable.
+struct RetainedCsv;
+impl RetainedCsv {
+    fn records<T>(report: impl FnOnce(Value, Value) -> T) -> Result<T, Failure> {
+        let directory = tempfile::tempdir()?;
+        let root = directory.path().join("project");
+        std::fs::create_dir(&root)?;
+        let runtime = directory.path().join("runtime");
+        let first = ProcessBoot::new(&runtime, None).launch()?;
+        let (_, project) =
+            first
+                .client()
+                .exchange("POST", "/v1/projects", Some(&json!({"root":root})))?;
+        let path = format!(
+            "/v1/projects/{}/jobs",
+            project["id"].as_str().ok_or("project ID missing")?
+        );
+        let configuration = json!({"schema_version":1,"kind":"link.uma-los.timeline","carrier_hz":3.5e9,
+            "model":{"id":"uma-los-link-budget"},
+            "nodes":{
+                "gnb":{"position_m":[0,0,25],
+                    "orientation":{"bearing_deg":0,"downtilt_deg":0,"slant_deg":0},
+                    "panel":{"rows":4,"columns":4,"horizontal_spacing_wavelengths":0.5,
+                        "vertical_spacing_wavelengths":0.5}},
+                "ue":{"panel":{"rows":1,"columns":1,"horizontal_spacing_wavelengths":0.5,
+                        "vertical_spacing_wavelengths":0.5}}}});
+        let (_, admitted) = first.client().exchange(
+            "POST",
+            &path,
+            Some(&json!({"configuration":configuration})),
+        )?;
+        let id = admitted["id"]
+            .as_str()
+            .ok_or("admitted ID missing")?
+            .to_owned();
+        let ticks = [
+            json!({"ue":{"position_m":[100.0,0.0,1.5],
+                "orientation":{"bearing_deg":180.0,"downtilt_deg":0.0,"slant_deg":0.0}}}),
+            json!({"ue":{"position_m":[100.005,0.0,1.5],
+                "orientation":{"bearing_deg":180.0,"downtilt_deg":0.0,"slant_deg":0.0}}}),
+        ];
+        let mut lines = ticks
+            .iter()
+            .map(|tick| serde_json::to_string(tick).expect("serialize streamed tick"));
+        let (status, problem) =
+            first
+                .client()
+                .stream(&format!("{path}/{id}/ticks"), 2, &mut lines)?;
+        if status != 202 {
+            return Err(format!("tick streaming failed ({status}): {problem}").into());
+        }
+        TerminalRead::new(&first.client(), &format!("{path}/{id}")).record()?;
+        let csv_path = root.join(".sls/jobs").join(format!("{id}.csv"));
+        let before = std::fs::read_to_string(&csv_path)?;
+        first.stop(false)?;
+        let second = ProcessBoot::new(&runtime, None).launch()?;
+        second
+            .client()
+            .exchange("POST", "/v1/projects", Some(&json!({"root":root})))?;
+        // The thorough job read validates the CSV against the persisted summary.
+        let (_, job) = second
+            .client()
+            .exchange("GET", &format!("{path}/{id}"), None)?;
+        let after = std::fs::read_to_string(&csv_path)?;
+        second.stop(false)?;
+        Ok(report(
+            json!({"state": "succeeded", "csv": before}),
+            json!({"state": job["state"], "csv": after}),
+        ))
+    }
+}
+
+#[test]
+fn retains_a_completed_timeline_csv_byte_identical_across_restart() {
+    RetainedCsv::records(|expected, observed| {
+        assert_eq!(
+            observed, expected,
+            "the completed job's CSV must be present and byte-identical after a server restart"
+        )
+    })
+    .expect("restart a real service over a completed timeline project");
 }
 
 #[test]

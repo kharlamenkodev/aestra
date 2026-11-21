@@ -1,12 +1,12 @@
 use super::{
     FrameContract, NodeLimits, Orientation, TimelineEvaluation, TimelineInput, TimelineWorkload,
 };
-use crate::result_store::ResultStore;
+use crate::result_writer::CsvResultWriter;
 use crate::tick_store::TickStore;
 use crate::workload::array::{BudgetInput, BudgetWorkload};
 use crate::workload::{Evaluation, ScalarObservation};
 use serde_json::{Value, json};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 struct Permit;
 impl crate::EvaluationProgress for Permit {
@@ -63,26 +63,58 @@ impl crate::EvaluationProgress for Trace {
         Ok(true)
     }
 }
-fn budget_of(row: &Value) -> Value {
-    let mut row = row.clone();
-    let object = row.as_object_mut().expect("timeline row object");
-    for key in [
-        "tick",
-        "t_s",
-        "gnb_position_m",
-        "ue_position_m",
-        "gnb_orientation",
-        "ue_orientation",
-    ] {
-        object.remove(key);
+/// One decoded CSV result file: the unit-bearing header and the row records.
+struct CsvObservation {
+    header: Vec<String>,
+    rows: Vec<Value>,
+}
+impl CsvObservation {
+    /// Decode the file, reporting a malformed table as an observation error.
+    fn read(path: &Path) -> Result<Self, String> {
+        let text = std::fs::read_to_string(path).map_err(|cause| cause.to_string())?;
+        let mut lines = text.split("\r\n").filter(|line| !line.is_empty());
+        let header_line = loop {
+            match lines.next() {
+                Some(line) if line.starts_with("# ") => {}
+                Some(line) => break line,
+                None => return Err("CSV result header missing".to_owned()),
+            }
+        };
+        let header = header_line
+            .split(',')
+            .map(|name| name.to_owned())
+            .collect::<Vec<_>>();
+        let mut rows = Vec::new();
+        for line in lines {
+            let record = line.split(',').map(str::to_owned).collect::<Vec<_>>();
+            if record.len() != header.len() {
+                return Err("CSV row width differs from its header".to_owned());
+            }
+            rows.push(Value::Object(
+                header
+                    .iter()
+                    .zip(record)
+                    .map(|(name, field)| {
+                        let key = name
+                            .split_once(" [")
+                            .map_or(name.as_str(), |(key, _)| key)
+                            .to_owned();
+                        let value = field
+                            .parse::<f64>()
+                            .map_or_else(|_| json!(field), |number| json!(number));
+                        (key, value)
+                    })
+                    .collect(),
+            ));
+        }
+        Ok(Self { header, rows })
     }
-    row
 }
 
 struct Stored {
     _space: tempfile::TempDir,
     path: PathBuf,
-    result: PathBuf,
+    csv: PathBuf,
 }
 struct Scenario {
     configuration: Value,
@@ -129,7 +161,7 @@ impl Scenario {
             None => tempfile::tempdir().expect("owned store space"),
         };
         let path = space.path().join("scenario.ticks");
-        let result = space.path().join("scenario.result");
+        let csv = space.path().join("scenario.csv");
         let mut appender = TickStore::new(&path)
             .appender()
             .expect("open fixture appender");
@@ -139,18 +171,33 @@ impl Scenario {
         Stored {
             _space: space,
             path,
-            result,
+            csv,
         }
     }
-    /// Observe the rows one tick source produces for this scenario.
+    fn configuration(&self) -> Value {
+        TimelineWorkload::new(&self.decoded())
+            .resolved()
+            .expect("resolve the fixture scenario")
+    }
+    fn provenance(&self) -> Value {
+        TimelineWorkload::new(&self.decoded()).provenance()
+    }
+    /// Observe the CSV result rows one tick source produces for this scenario.
     fn rows_via(&self, stored: &Stored, ticks: &dyn crate::workload::TickFrames) -> Vec<Value> {
-        let results = ResultStore::new(&stored.result);
-        match TimelineWorkload::new(&self.decoded()).controlled(ticks, &results, &Permit) {
-            Ok(crate::EvaluationOutcome::Complete(_summary)) => ResultStore::new(&stored.result)
-                .reader()
-                .expect("open result store")
-                .collect::<Result<Vec<_>, _>>()
-                .expect("read result rows"),
+        let writer = CsvResultWriter;
+        match TimelineWorkload::new(&self.decoded()).controlled(
+            ticks,
+            &writer,
+            &stored.csv,
+            &self.provenance(),
+            &self.configuration(),
+            &Permit,
+        ) {
+            Ok(crate::EvaluationOutcome::Complete(_summary)) => {
+                CsvObservation::read(&stored.csv)
+                    .expect("decode the CSV result")
+                    .rows
+            }
             _ => panic!("a permitted timeline must complete"),
         }
     }
@@ -167,8 +214,15 @@ impl Scenario {
     fn verdict(&self, progress: &dyn crate::EvaluationProgress) -> &'static str {
         let stored = self.stored();
         let store = TickStore::new(&stored.path);
-        let results = ResultStore::new(&stored.result);
-        match TimelineWorkload::new(&self.decoded()).controlled(&store, &results, progress) {
+        let writer = CsvResultWriter;
+        match TimelineWorkload::new(&self.decoded()).controlled(
+            &store,
+            &writer,
+            &stored.csv,
+            &self.provenance(),
+            &self.configuration(),
+            progress,
+        ) {
             Ok(crate::EvaluationOutcome::Complete(_)) => "complete",
             Ok(crate::EvaluationOutcome::Cancelled) => "cancelled",
             Err(_) => "failed",
@@ -508,14 +562,99 @@ fn rejects_an_unsupported_polarization() {
 fn evaluates_each_tick_with_the_link_budget() {
     let rows = Scenario::valid().rows();
     assert!(
-        rows.iter()
-            .all(|row| row["gnb"]["total_gain_dbi"].is_number()
-                && row["ue"]["total_gain_dbi"].is_number()
-                && row["propagation"]["path_loss_db"].is_number()
-                && row["received_signal_dbm"].is_number()
-                && row["noise_dbm"].is_number()
-                && row["snr_db"].is_number()),
+        rows.iter().all(|row| row["gnb_total_gain_dbi"].is_number()
+            && row["ue_total_gain_dbi"].is_number()
+            && row["propagation_path_loss_db"].is_number()
+            && row["received_signal_dbm"].is_number()
+            && row["noise_dbm"].is_number()
+            && row["snr_db"].is_number()),
         "every tick must carry the complete accepted link budget; observed {rows:?}"
+    );
+}
+
+struct WritesTheCsvThroughTheSeamCase;
+impl WritesTheCsvThroughTheSeamCase {
+    fn observation(&self) -> (serde_json::Value, serde_json::Value) {
+        let scenario = Scenario::valid();
+        let stored = scenario.stored();
+        let store = TickStore::new(&stored.path);
+        let writer = CsvResultWriter;
+        match TimelineWorkload::new(&scenario.decoded()).controlled(
+            &store,
+            &writer,
+            &stored.csv,
+            &scenario.provenance(),
+            &scenario.configuration(),
+            &Permit,
+        ) {
+            Ok(crate::EvaluationOutcome::Complete(_)) => {}
+            other => panic!("a permitted timeline must complete; observed {other:?}"),
+        }
+        let csv = CsvObservation::read(&stored.csv).expect("decode the CSV result");
+        let shape = |row: &Value| {
+            json!([
+                row["tick"],
+                row["t_s"],
+                row["ue_position_m_x"],
+                row["ue_position_m_z"],
+                row["snr_db"],
+            ])
+        };
+        (
+            json!({
+                "header": csv.header,
+                "rows": csv.rows.iter().map(shape).collect::<Vec<_>>(),
+            }),
+            json!({
+                "header": [
+                    "tick [1]",
+                    "t_s [s]",
+                    "gnb_position_m_x [m]",
+                    "gnb_position_m_y [m]",
+                    "gnb_position_m_z [m]",
+                    "ue_position_m_x [m]",
+                    "ue_position_m_y [m]",
+                    "ue_position_m_z [m]",
+                    "gnb_orientation_bearing_deg [deg]",
+                    "gnb_orientation_downtilt_deg [deg]",
+                    "gnb_orientation_slant_deg [deg]",
+                    "ue_orientation_bearing_deg [deg]",
+                    "ue_orientation_downtilt_deg [deg]",
+                    "ue_orientation_slant_deg [deg]",
+                    "gnb_element_gain_dbi [dBi]",
+                    "gnb_array_power_gain_linear [1]",
+                    "gnb_total_gain_dbi [dBi]",
+                    "ue_element_gain_dbi [dBi]",
+                    "ue_array_power_gain_linear [1]",
+                    "ue_total_gain_dbi [dBi]",
+                    "propagation_path_loss_db [dB]",
+                    "propagation_horizontal_distance_m [m]",
+                    "propagation_spatial_distance_m [m]",
+                    "propagation_breakpoint_m [m]",
+                    "propagation_branch",
+                    "received_signal_w [W]",
+                    "received_signal_dbm [dBm]",
+                    "noise_w [W]",
+                    "noise_dbm [dBm]",
+                    "snr_db [dB]",
+                    "signal_integration_bandwidth_hz [Hz]",
+                    "noise_equivalent_bandwidth_hz [Hz]"
+                ],
+                "rows": [
+                    [0.0, 0.0, 100.0, 1.5, 83.87447947566167],
+                    [1.0, 0.0005, 100.005, 1.5, 83.87412261074631],
+                ],
+            }),
+        )
+    }
+}
+
+#[test]
+fn writes_the_csv_through_the_seam() {
+    let (observed, expected) = WritesTheCsvThroughTheSeamCase.observation();
+    assert_eq!(
+        observed, expected,
+        "the unit-bearing header and one row per tick in order must be written to the CSV"
     );
 }
 
@@ -525,7 +664,7 @@ fn evaluates_in_memory_frames_identically_to_the_store() {
     assert_eq!(
         scenario.memory_rows(),
         scenario.rows(),
-        "in-memory frames must produce identical rows to the job-owned tick store"
+        "in-memory frames must produce identical CSV rows to the job-owned tick store"
     );
 }
 
@@ -535,9 +674,16 @@ fn classifies_a_malformed_memory_frame_as_a_frame_failure() {
     let stored = scenario.stored();
     let malformed = [json!({"ue":{"position_m":[100.0,0.0,1.5]}})];
     let frames = MemoryTicks::new(&malformed);
-    let results = ResultStore::new(&stored.result);
+    let writer = CsvResultWriter;
     let error = TimelineWorkload::new(&scenario.decoded())
-        .controlled(&frames, &results, &Permit)
+        .controlled(
+            &frames,
+            &writer,
+            &stored.csv,
+            &scenario.provenance(),
+            &scenario.configuration(),
+            &Permit,
+        )
         .expect_err("a malformed in-memory frame must fail the job");
     assert!(
         matches!(error, crate::workload::EvaluationFailure::Frames(_)),
@@ -552,7 +698,7 @@ fn reports_ticks_in_order() {
         rows.iter()
             .map(|row| row["tick"].clone())
             .collect::<Vec<_>>(),
-        vec![json!(0), json!(1)],
+        vec![json!(0.0), json!(1.0)],
         "ticks must be reported in admission order"
     );
 }
@@ -585,7 +731,7 @@ fn keeps_gnb_array_power_coherent_under_geometric_tracking() {
     let rows = Scenario::valid().rows();
     assert!(
         rows.iter()
-            .all(|row| row["gnb"]["array_power_gain_linear"] == json!(16.0)),
+            .all(|row| row["gnb_array_power_gain_linear"] == json!(16.0)),
         "geometric steering of the 4x4 panel must keep the coherent 16x array power; observed {rows:?}"
     );
 }
@@ -594,18 +740,64 @@ fn keeps_gnb_array_power_coherent_under_geometric_tracking() {
 fn updates_geometric_steering_as_the_ue_moves() {
     let rows = Scenario::moving().rows();
     assert!(
-        rows[1]["gnb"]["element_gain_dbi"].as_f64() > rows[0]["gnb"]["element_gain_dbi"].as_f64(),
+        rows[1]["gnb_element_gain_dbi"].as_f64() > rows[0]["gnb_element_gain_dbi"].as_f64(),
         "the gNodeB element gain must track the lowering elevation as the UE moves away; observed {rows:?}"
     );
+}
+
+/// The flat CSV cells carrying one tick's accepted budget, keyed like the
+/// independent scalar budget observation they must equal.
+struct CsvBudgetRow<'a> {
+    row: &'a Value,
+}
+impl<'a> CsvBudgetRow<'a> {
+    fn new(row: &'a Value) -> Self {
+        Self { row }
+    }
+    fn cells(&self) -> Value {
+        json!({
+            "gnb_total_gain_dbi": self.row["gnb_total_gain_dbi"],
+            "ue_total_gain_dbi": self.row["ue_total_gain_dbi"],
+            "path_loss_db": self.row["propagation_path_loss_db"],
+            "received_signal_dbm": self.row["received_signal_dbm"],
+            "noise_dbm": self.row["noise_dbm"],
+            "snr_db": self.row["snr_db"],
+        })
+    }
+}
+
+/// One independent scalar budget observation, bound for comparison.
+struct IndependentBudget<'a> {
+    observation: &'a Value,
+}
+impl<'a> IndependentBudget<'a> {
+    fn new(observation: &'a Value) -> Self {
+        Self { observation }
+    }
+    /// The same budget cells extracted from the independent observation.
+    fn reference(&self) -> Value {
+        json!({
+            "gnb_total_gain_dbi": self.observation["gnb"]["total_gain_dbi"],
+            "ue_total_gain_dbi": self.observation["ue"]["total_gain_dbi"],
+            "path_loss_db": self.observation["propagation"]["path_loss_db"],
+            "received_signal_dbm": self.observation["received_signal_dbm"],
+            "noise_dbm": self.observation["noise_dbm"],
+            "snr_db": self.observation["snr_db"],
+        })
+    }
 }
 
 #[test]
 fn matches_an_independent_two_tick_budget() {
     let scenario = Scenario::valid();
     let rows = scenario.rows();
-    let independent = (0..2).map(|tick| scenario.budget(tick)).collect::<Vec<_>>();
+    let independent = (0..2)
+        .map(|tick| IndependentBudget::new(&scenario.budget(tick)).reference())
+        .collect::<Vec<_>>();
     assert_eq!(
-        rows.iter().map(budget_of).collect::<Vec<_>>(),
+        rows.iter()
+            .map(|row| CsvBudgetRow::new(row).cells())
+            .collect::<Vec<_>>(),
         independent,
         "each tick must equal the accepted scalar link budget for its own geometry"
     );
@@ -680,8 +872,8 @@ fn evaluates_nodes_without_panels_with_default_dimensions() {
     let rows = Scenario::panel_less().rows();
     assert!(
         rows.iter()
-            .all(|row| row["gnb"]["array_power_gain_linear"] == json!(16.0)
-                && row["ue"]["array_power_gain_linear"] == json!(1.0)),
+            .all(|row| row["gnb_array_power_gain_linear"] == json!(16.0)
+                && row["ue_array_power_gain_linear"] == json!(1.0)),
         "panel-less nodes must default to the 4x4 gNodeB and 1x1 UE panels; observed {rows:?}"
     );
 }

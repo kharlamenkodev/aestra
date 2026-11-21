@@ -1,6 +1,4 @@
 //! Public HTTP contracts exercised against owned loopback resources.
-#[path = "support/export.rs"]
-mod export_support;
 mod support;
 use serde_json::json;
 use support::{ApiCase, Observation};
@@ -32,7 +30,7 @@ fn advertises_only_supported_capabilities() {
         ApiCase::new("features")
             .observe()
             .expect("query capabilities"),
-        json!({"job_submission":true,"cancellation":true,"durable_jobs":true,"exports":true}),
+        json!({"job_submission":true,"cancellation":true,"durable_jobs":true}),
         "the skeleton must advertise only implemented capabilities"
     );
 }
@@ -334,9 +332,9 @@ fn rejects_unknown_result_reads() {
     assert_eq!(
         ApiCase::new("deferred-result")
             .observe()
-            .expect("request a documented deferred operation"),
-        json!([404, "job_not_found"]),
-        "unknown jobs must be rejected without a fabricated observation"
+            .expect("request a retired operation"),
+        json!([404, "route_not_found"]),
+        "retired result routes must fall through to the unknown-route contract"
     );
 }
 
@@ -417,7 +415,7 @@ fn rejects_results_for_failed_jobs() {
         ApiCase::new("element-failed-result")
             .observe()
             .expect("observe isolated element HTTP contract"),
-        json!([409, "result_not_available"]),
+        json!([404, "route_not_found"]),
         "verify failed-result public element contract"
     );
 }
@@ -911,9 +909,6 @@ mod presets;
 
 #[path = "http/scenarios.rs"]
 mod scenarios;
-
-#[path = "http/export.rs"]
-mod export;
 
 #[path = "http/fs.rs"]
 mod fs;

@@ -4,14 +4,12 @@ mod archive;
 mod discovery;
 mod evaluation;
 mod executor;
-mod export;
 mod fs;
 mod jobs;
 mod port;
 mod project;
 mod record;
 mod record_schema;
-mod result_store;
 mod result_writer;
 mod run_record;
 mod scenario;
@@ -47,7 +45,7 @@ pub trait Exchange {
     ) -> Result<(u16, Value), HttpFailure>;
 }
 
-/// Requests whose response body is not JSON, such as a CSV export.
+/// Requests whose response body is not JSON, such as a bounded binary payload.
 pub trait Raw {
     /// Perform a bounded GET and return its status and exact response bytes.
     fn raw(&self, path: &str) -> Result<(u16, Vec<u8>), HttpFailure>;
@@ -119,8 +117,8 @@ impl Exchange for HttpClient {
 
 impl Raw for HttpClient {
     fn raw(&self, path: &str) -> Result<(u16, Vec<u8>), HttpFailure> {
-        // Export payloads stream every stored result row, so they legitimately
-        // exceed the interactive one-second exchange budget.
+        // Large payloads, such as a job listing page, legitimately exceed the
+        // interactive one-second exchange budget.
         let agent = Self::agent(Some(Duration::from_secs(30)), None);
         let url = format!("http://127.0.0.1:{}{path}", self.port);
         let mut response = agent.get(url).call().map_err(HttpFailure::Transport)?;

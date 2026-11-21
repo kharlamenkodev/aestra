@@ -154,6 +154,9 @@ impl SubmittedJob {
         self.completion.wait_for(id)?;
         TerminalJob::new(&self.client, &format!("{}/{id}", self.path)).terminal()
     }
+    /// The completed observation of this job, composed from the immutable job
+    /// record: results are no longer served over HTTP, so the record itself is
+    /// the only public result surface.
     fn result(&self) -> Result<Value, Failure> {
         let id = self.admission.1["id"]
             .as_str()
@@ -161,18 +164,30 @@ impl SubmittedJob {
         self.completion.wait_for(id)?;
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         loop {
-            let (status, result) =
+            let (status, job) =
                 self.client
-                    .exchange("GET", &format!("{}/{id}/result", self.path), None)?;
-            if status == 200
-                || (status == 409
-                    && result["job_state"] != "queued"
-                    && result["job_state"] != "running")
-            {
-                return Ok(result);
+                    .exchange("GET", &format!("{}/{id}", self.path), None)?;
+            if status != 200 {
+                return Err(format!("job record response {status}: {job}").into());
             }
-            if status != 409 || std::time::Instant::now() >= deadline {
-                return Err(format!("result response {status}: {result}").into());
+            match job["state"].as_str() {
+                Some("succeeded") => {
+                    return Ok(json!({
+                        "job_id": job["id"],
+                        "configuration": job["configuration"],
+                        "provenance": job["provenance"],
+                        "observation": job["result"],
+                    }));
+                }
+                Some("queued") | Some("running") => {
+                    if std::time::Instant::now() >= deadline {
+                        return Err(format!("job did not reach a terminal state: {job}").into());
+                    }
+                }
+                Some(state) => {
+                    return Err(format!("job has no successful result in state {state}").into());
+                }
+                None => return Err("job record state missing".into()),
             }
         }
     }

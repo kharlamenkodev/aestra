@@ -1,10 +1,6 @@
 use crate::archive::{ProjectStore, Projects};
 use crate::discovery::{BootCleanup, BootDirectory, RuntimeDirectory, RuntimeStorage};
 use crate::executor::{Queue, Worker, WorkerLifetime, WorkerSession};
-use crate::export::{
-    ConfigurationHash, Csv, CsvEncoding, Exporting, Fingerprinting, Manifest, Rendering, Selecting,
-    StreamedRowBytes, StreamingRows, TimelineTable,
-};
 use crate::fs::{DirectoryListing, LocalLister};
 use crate::jobs::{
     AdmissionError, JobLifecycle, JobReadError, JobRecords, JobState, Jobs, TickAdmission,
@@ -136,6 +132,7 @@ impl Service for HttpService<'_> {
             None => Arc::new(crate::NumericalEvaluation::with_scenarios(
                 self.version,
                 Arc::clone(&scenarios),
+                Arc::new(crate::result_writer::CsvResultWriter),
             )),
         };
         let worker = Worker::new(evaluation, Arc::clone(&schema)).launch()?;
@@ -161,9 +158,6 @@ impl Service for HttpService<'_> {
             match delivery? {
                 Delivery::Accepted => {}
                 Delivery::PeerClosed(error) => eprintln!("HTTP response peer closed: {error}"),
-                Delivery::BodyFault(error) => {
-                    eprintln!("HTTP response body aborted: {error}")
-                }
             }
             if shutdown {
                 break;
@@ -313,43 +307,6 @@ impl JobListing for EmptyJobs<'_> {
     }
 }
 
-enum ExportFormat {
-    Json,
-    Csv,
-}
-struct ExportQuery<'a> {
-    query: &'a str,
-}
-impl<'a> ExportQuery<'a> {
-    fn new(query: &'a str) -> Self {
-        Self { query }
-    }
-    fn format(&self) -> Result<ExportFormat, Reply> {
-        let mut format = ExportFormat::Json;
-        for item in self.query.split('&').filter(|item| !item.is_empty()) {
-            let Some((key, value)) = item.split_once('=') else {
-                continue;
-            };
-            if key != "format" {
-                continue;
-            }
-            format = match value {
-                "" | "json" => ExportFormat::Json,
-                "csv" => ExportFormat::Csv,
-                _ => {
-                    return Err(Problem::new(
-                        400,
-                        "invalid_query",
-                        "Export format must be json or csv",
-                    )
-                    .reply());
-                }
-            };
-        }
-        Ok(format)
-    }
-}
-
 struct ListingQuery<'a> {
     query: &'a str,
 }
@@ -491,172 +448,6 @@ impl Routes<'_> {
     }
 }
 
-/// One succeeded timeline result served as a streamed observation envelope.
-struct StreamedTimelineResult<'a> {
-    directory: &'a Path,
-    job: &'a Value,
-}
-impl<'a> StreamedTimelineResult<'a> {
-    fn new(directory: &'a Path, job: &'a Value) -> Self {
-        Self { directory, job }
-    }
-    fn reply(&self) -> Reply {
-        let Some(job_id) = self.job["id"].as_str() else {
-            return Reply::invalid_run_record("Successful job has no identifier".into());
-        };
-        let table = TimelineTable::new(self.directory.join(format!("{job_id}.result")));
-        let rows = match table.json_elements() {
-            Ok(rows) => rows,
-            Err(cause) => return Reply::invalid_run_record(cause),
-        };
-        let (prefix, suffix) = match ObservationEnvelope::new(job_id, self.job).framing() {
-            Ok(framing) => framing,
-            Err(cause) => return Reply::invalid_run_record(cause),
-        };
-        Reply::streamed(
-            "application/json",
-            Vec::new(),
-            StreamedBody::new(prefix, rows, b",", suffix),
-        )
-    }
-}
-
-/// The fixed JSON bytes around a streamed timeline observation envelope.
-struct ObservationEnvelope<'a> {
-    job_id: &'a str,
-    job: &'a Value,
-}
-impl<'a> ObservationEnvelope<'a> {
-    fn new(job_id: &'a str, job: &'a Value) -> Self {
-        Self { job_id, job }
-    }
-    fn framing(&self) -> Result<(Vec<u8>, Vec<u8>), Failure> {
-        let mut prefix = Vec::new();
-        prefix.extend_from_slice(br#"{"configuration":"#);
-        serde_json::to_writer(&mut prefix, &self.job["configuration"])?;
-        prefix.extend_from_slice(br#","job_id":"#);
-        serde_json::to_writer(&mut prefix, &json!(self.job_id))?;
-        prefix.extend_from_slice(br#","observation":{"rows":["#);
-        let mut suffix = Vec::new();
-        suffix.extend_from_slice(br#"]},"provenance":"#);
-        serde_json::to_writer(&mut suffix, &self.job["provenance"])?;
-        suffix.extend_from_slice(b"}");
-        Ok((prefix, suffix))
-    }
-}
-
-/// One succeeded timeline's manifest, JSON export or CSV export served from the
-/// job-owned result store, one row at a time.
-struct StreamedTimelineExport<'a> {
-    part: &'a str,
-    project_id: &'a str,
-    job_id: &'a str,
-    directory: &'a Path,
-    job: &'a Value,
-    query: &'a str,
-}
-impl<'a> StreamedTimelineExport<'a> {
-    fn new(
-        part: &'a str,
-        project_id: &'a str,
-        job_id: &'a str,
-        directory: &'a Path,
-        job: &'a Value,
-        query: &'a str,
-    ) -> Self {
-        Self {
-            part,
-            project_id,
-            job_id,
-            directory,
-            job,
-            query,
-        }
-    }
-    fn reply(&self) -> Reply {
-        let Some(count) = self.job["result"]["rows"].as_u64() else {
-            return Reply::invalid_run_record(
-                "Successful timeline has no row count summary".into(),
-            );
-        };
-        let Ok(count) = usize::try_from(count) else {
-            return Reply::invalid_run_record(
-                "timeline row count exceeds addressable memory".into(),
-            );
-        };
-        let table = TimelineTable::new(self.directory.join(format!("{}.result", self.job_id)));
-        let columns = table.columns();
-        let hash = match ConfigurationHash::new(&self.job["configuration"]).sha256() {
-            Ok(hash) => hash,
-            Err(cause) => return Reply::invalid_run_record(cause),
-        };
-        let manifest = match Manifest::new(
-            self.job_id,
-            &hash,
-            count,
-            columns.clone(),
-            &self.job["configuration"],
-            &self.job["provenance"],
-        )
-        .render()
-        {
-            Ok(manifest) => manifest,
-            Err(cause) => return Reply::invalid_run_record(cause),
-        };
-        if self.part == "manifest" {
-            return Reply::new(200, manifest, false);
-        }
-        let format = match ExportQuery::new(self.query).format() {
-            Ok(format) => format,
-            Err(reply) => return reply,
-        };
-        match format {
-            ExportFormat::Json => {
-                let rows = match table.json_records() {
-                    Ok(rows) => rows,
-                    Err(cause) => return Reply::invalid_run_record(cause),
-                };
-                let mut prefix = Vec::new();
-                prefix.extend_from_slice(br#"{"manifest":"#);
-                if let Err(cause) = serde_json::to_writer(&mut prefix, &manifest) {
-                    return Reply::invalid_run_record(cause.into());
-                }
-                prefix.extend_from_slice(br#","rows":["#);
-                Reply::streamed(
-                    "application/json",
-                    Vec::new(),
-                    StreamedBody::new(prefix, rows, b",", b"]}".to_vec()),
-                )
-            }
-            ExportFormat::Csv => {
-                let csv = Csv::new(columns);
-                let header = CsvEncoding::header(&csv);
-                let rows = match table.csv_records() {
-                    Ok(rows) => rows,
-                    Err(cause) => return Reply::invalid_run_record(cause),
-                };
-                Reply::streamed(
-                    "text/csv",
-                    vec![
-                        (
-                            "Content-Disposition",
-                            format!("attachment; filename=\"{}.csv\"", self.job_id),
-                        ),
-                        (
-                            "Link",
-                            format!(
-                                "</v1/projects/{}/jobs/{}/manifest>; rel=\"describedby\"",
-                                self.project_id, self.job_id
-                            ),
-                        ),
-                    ],
-                    StreamedBody::new(header, rows, b"", Vec::new()),
-                )
-            }
-        }
-    }
-}
-
 impl Routing for Routes<'_> {
     fn reply(&mut self, request: &mut Request) -> Reply {
         let host = request
@@ -700,7 +491,7 @@ impl Routing for Routes<'_> {
                 200,
                 json!({"server_id":self.record.server_id,
                 "server_version":env!("CARGO_PKG_VERSION"),"api_major":1,"state":"ready",
-                "features":{"job_submission":true,"cancellation":true,"durable_jobs":true,"exports":true},
+                "features":{"job_submission":true,"cancellation":true,"durable_jobs":true},
                 "supported_workloads":[{"kind":"link.uma-los.evaluate","schema_versions":[1]},{"kind":"antenna.element.evaluate","schema_versions":[1]},{"kind":"antenna.endpoints.evaluate","schema_versions":[1]},{"kind":"antenna.array.evaluate","schema_versions":[1]},{"kind":"antenna.array.sweep","schema_versions":[1]},{"kind":"propagation.uma-los.evaluate","schema_versions":[1]},{"kind":"link.uma-los.sweep","schema_versions":[1]},{"kind":"link.uma-los.timeline","schema_versions":[1]}],"model_revisions":[{"model_id":"uma-los-link-budget","revision":"uma-los-budget-v1"},{"model_id":"3gpp-element","revision":"tr38901-19.1.0-v1"},{"model_id":"3gpp-element","revision":"tr38901-19.1.0-orientation-v1"},{"model_id":"3gpp-array","revision":"tr38901-19.1.0-array-v1"},{"model_id":"3gpp-uma-los","revision":"tr38901-19.1.0-uma-los-v1"},{"model_id":"uma-los-link-budget","revision":"uma-los-distance-v1"},{"model_id":"uma-los-link-budget","revision":"uma-los-timeline-v1"}]}),
                 false,
             ),
@@ -793,10 +584,8 @@ impl Routing for Routes<'_> {
                                 && Uuid::parse_str(parts[5]).is_ok())
                             || (parts.len() == 7
                                 && Uuid::parse_str(parts[5]).is_ok()
-                                && ((method == "POST"
-                                    && ["cancel", "ticks"].contains(&parts[6]))
-                                    || (method == "GET"
-                                        && ["manifest", "result", "export"].contains(&parts[6])))));
+                                && method == "POST"
+                                && ["cancel", "ticks"].contains(&parts[6])));
                     if !canonical_project && !canonical_jobs && !scenario_launch {
                         return Problem::new(404, "route_not_found", "Unknown API route").reply();
                     }
@@ -946,151 +735,9 @@ impl Routing for Routes<'_> {
                                 }
                             };
                         }
-                        if method == "GET"
-                            && parts.len() == 7
-                            && ["manifest", "export"].contains(&parts[6])
-                        {
-                            let job = match jobs.job(project_id, parts[5]) {
-                                Ok(job) => job,
-                                Err(error) => return StoredProblem::new(error).reply(),
-                            };
-                            if job["state"] != "succeeded" {
-                                let problem = Problem::new(
-                                    409,
-                                    "result_not_available",
-                                    "Job has no successful result",
-                                );
-                                return Reply::new(
-                                    409,
-                                    problem.document_with("job_state", job["state"].clone()),
-                                    false,
-                                );
-                            }
-                            let Some(job_id) = job["id"].as_str() else {
-                                return Reply::invalid_run_record(
-                                    "Successful job has no identifier".into(),
-                                );
-                            };
-                            let Some(configuration) = job.get("configuration") else {
-                                return Reply::invalid_run_record(
-                                    "Successful job has no configuration".into(),
-                                );
-                            };
-                            let Some(result) = job.get("result") else {
-                                return Reply::invalid_run_record(
-                                    "Successful job has no result".into(),
-                                );
-                            };
-                            if job["configuration"]["kind"] == "link.uma-los.timeline" {
-                                return StreamedTimelineExport::new(
-                                    parts[6], project_id, job_id, &directory, &job, query,
-                                )
-                                .reply();
-                            }
-                            let selected =
-                                match crate::export::Flattened::new(configuration, result)
-                                    .selection()
-                                {
-                                    Ok(selected) => selected,
-                                    Err(error) => return Reply::invalid_run_record(error),
-                                };
-                            let export = crate::export::Export::new(
-                                job_id,
-                                configuration,
-                                &job["provenance"],
-                                selected.as_ref(),
-                            );
-                            if parts[6] == "manifest" {
-                                return match export.manifest() {
-                                    Ok(manifest) => Reply::new(200, manifest, false),
-                                    Err(error) => Reply::invalid_run_record(error),
-                                };
-                            }
-                            let format = match ExportQuery::new(query).format() {
-                                Ok(format) => format,
-                                Err(reply) => return reply,
-                            };
-                            return match format {
-                                ExportFormat::Json => match export.json() {
-                                    Ok(document) => Reply::new(200, document, false),
-                                    Err(error) => FailureProblem::new(
-                                        500,
-                                        "invalid_run_record",
-                                        error.as_ref(),
-                                    )
-                                    .reply(),
-                                },
-                                ExportFormat::Csv => match export.csv() {
-                                    Ok(bytes) => Reply::attachment(
-                                        bytes,
-                                        "text/csv",
-                                        vec![
-                                            (
-                                                "Content-Disposition",
-                                                format!("attachment; filename=\"{job_id}.csv\""),
-                                            ),
-                                            (
-                                                "Link",
-                                                format!(
-                                                    "</v1/projects/{project_id}/jobs/{job_id}/manifest>; rel=\"describedby\""
-                                                ),
-                                            ),
-                                        ],
-                                    ),
-                                    Err(error) => FailureProblem::new(
-                                        500,
-                                        "invalid_run_record",
-                                        error.as_ref(),
-                                    )
-                                    .reply(),
-                                },
-                            };
-                        }
-                        if method == "GET"
-                            && (parts.len() == 6 || (parts.len() == 7 && parts[6] == "result"))
-                        {
+                        if method == "GET" && parts.len() == 6 {
                             return match jobs.job(project_id, parts[5]) {
-                                Ok(job) if parts.len() == 6 => Reply::new(200, job, false),
-                                Ok(Value::Object(job))
-                                    if job.get("state").and_then(Value::as_str)
-                                        == Some("succeeded") =>
-                                {
-                                    if job["configuration"]["kind"] == "link.uma-los.timeline" {
-                                        let job = Value::Object(job);
-                                        return StreamedTimelineResult::new(&directory, &job)
-                                            .reply();
-                                    }
-                                    Reply::new(
-                                        200,
-                                        Value::Object(
-                                            job.into_iter()
-                                                .filter_map(|(name, value)| match name.as_str() {
-                                                    "id" => Some(("job_id".to_owned(), value)),
-                                                    "result" => {
-                                                        Some(("observation".to_owned(), value))
-                                                    }
-                                                    "configuration" | "provenance" => {
-                                                        Some((name, value))
-                                                    }
-                                                    _ => None,
-                                                })
-                                                .collect(),
-                                        ),
-                                        false,
-                                    )
-                                }
-                                Ok(job) => {
-                                    let problem = Problem::new(
-                                        409,
-                                        "result_not_available",
-                                        "Job has no successful result",
-                                    );
-                                    Reply::new(
-                                        409,
-                                        problem.document_with("job_state", job["state"].clone()),
-                                        false,
-                                    )
-                                }
+                                Ok(job) => Reply::new(200, job, false),
                                 Err(error) => StoredProblem::new(error).reply(),
                             };
                         }
@@ -1105,12 +752,10 @@ impl Routing for Routes<'_> {
     }
 }
 
-/// The payload carried by one reply: buffered JSON, a buffered attachment, or a
-/// body assembled incrementally from the job-owned result store.
+/// The payload carried by one reply: buffered JSON or a buffered attachment.
 enum Payload {
     Json(Value),
     Attachment(Attachment),
-    Stream(Box<StreamedReply>),
 }
 struct Reply {
     status: u16,
@@ -1121,11 +766,6 @@ struct Attachment {
     bytes: Vec<u8>,
     content_type: &'static str,
     headers: Vec<(&'static str, String)>,
-}
-struct StreamedReply {
-    content_type: &'static str,
-    headers: Vec<(&'static str, String)>,
-    body: StreamedBody,
 }
 
 impl Reply {
@@ -1151,97 +791,6 @@ impl Reply {
             }),
         }
     }
-    /// A response whose body is assembled incrementally from one row at a time.
-    fn streamed(
-        content_type: &'static str,
-        headers: Vec<(&'static str, String)>,
-        body: StreamedBody,
-    ) -> Self {
-        Self {
-            status: 200,
-            shutdown: false,
-            payload: Payload::Stream(Box::new(StreamedReply {
-                content_type,
-                headers,
-                body,
-            })),
-        }
-    }
-    /// The structured 500 for a succeeded record whose stored data cannot be served.
-    fn invalid_run_record(cause: Failure) -> Self {
-        FailureProblem::new(500, "invalid_run_record", cause.as_ref()).reply()
-    }
-}
-
-/// An HTTP body assembled lazily from prefix bytes, one row at a time and suffix
-/// bytes, so a large table is never buffered as one value.
-struct StreamedBody {
-    pending: std::io::Cursor<Vec<u8>>,
-    rows: StreamedRowBytes,
-    separator: &'static [u8],
-    suffix: std::io::Cursor<Vec<u8>>,
-    started: bool,
-    drained: bool,
-}
-
-impl StreamedBody {
-    /// Bind the body parts without reading any row.
-    fn new(
-        prefix: Vec<u8>,
-        rows: StreamedRowBytes,
-        separator: &'static [u8],
-        suffix: Vec<u8>,
-    ) -> Self {
-        Self {
-            pending: std::io::Cursor::new(prefix),
-            rows,
-            separator,
-            suffix: std::io::Cursor::new(suffix),
-            started: false,
-            drained: false,
-        }
-    }
-}
-
-impl std::io::Read for StreamedBody {
-    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-        loop {
-            let position =
-                usize::try_from(self.pending.position()).map_err(std::io::Error::other)?;
-            let remaining = self.pending.get_ref().len() - position;
-            if remaining > 0 {
-                let count = remaining.min(buffer.len());
-                buffer[..count]
-                    .copy_from_slice(&self.pending.get_ref()[position..position + count]);
-                self.pending
-                    .set_position(u64::try_from(position + count).map_err(std::io::Error::other)?);
-                return Ok(count);
-            }
-            if self.drained {
-                return Ok(0);
-            }
-            match self.rows.next() {
-                Some(Ok(row)) => {
-                    let mut pending = Vec::with_capacity(row.len() + self.separator.len());
-                    if self.started {
-                        pending.extend_from_slice(self.separator);
-                    }
-                    self.started = true;
-                    pending.extend_from_slice(&row);
-                    self.pending = std::io::Cursor::new(pending);
-                }
-                Some(Err(cause)) => {
-                    self.drained = true;
-                    return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, cause));
-                }
-                None => {
-                    self.drained = true;
-                    self.pending =
-                        std::mem::replace(&mut self.suffix, std::io::Cursor::new(Vec::new()));
-                }
-            }
-        }
-    }
 }
 
 struct Problem<'a> {
@@ -1261,12 +810,6 @@ impl<'a> Problem<'a> {
     fn document(&self) -> Value {
         json!({"type":"about:blank","title":self.code,"status":self.status,"code":self.code,"detail":self.detail})
     }
-    /// The problem document extended with one additional field.
-    fn document_with(&self, name: &str, value: Value) -> Value {
-        let mut document = self.document();
-        document[name] = value;
-        document
-    }
 }
 trait ProblemReply {
     fn reply(&self) -> Reply;
@@ -1281,9 +824,6 @@ impl ProblemReply for Problem<'_> {
 enum Delivery {
     Accepted,
     PeerClosed(std::io::Error),
-    /// A streamed body faulted mid-response; the connection is dropped and the
-    /// service keeps running.
-    BodyFault(std::io::Error),
 }
 impl Delivery {
     /// Classify one response delivery outcome.
@@ -1303,11 +843,6 @@ impl Delivery {
             {
                 Ok(Delivery::PeerClosed(error))
             }
-            // StreamedBody surfaces a failed result-store row as InvalidData carrying
-            // the cause; that fault is connection-local and must not end the service.
-            Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
-                Ok(Delivery::BodyFault(error))
-            }
             Err(error) => Err(error.into()),
         }
     }
@@ -1317,7 +852,7 @@ trait SendReply {
 }
 
 /// One normalized response body: the payload reader, its media type, extra headers
-/// and an optional known length (absent for a chunked streamed body).
+/// and an optional known length.
 type ResponseBody<'a> = (
     Box<dyn std::io::Read + Send>,
     &'a str,
@@ -1354,15 +889,8 @@ impl SendReply for Reply {
                     Some(length),
                 )
             }
-            Payload::Stream(streamed) => (
-                Box::new(streamed.body),
-                streamed.content_type,
-                streamed.headers,
-                None,
-            ),
         };
-        // Buffered payloads advertise their exact Content-Length; only unknown-length
-        // streamed bodies use chunked transfer framing.
+        // Buffered payloads advertise their exact Content-Length.
         let mut response = Response::new(
             tiny_http::StatusCode(self.status),
             Vec::new(),
@@ -1506,7 +1034,3 @@ impl ProblemReply for FailureProblem<'_> {
         Reply::new(self.status, self.document(), false)
     }
 }
-
-#[cfg(test)]
-#[path = "service_tests.rs"]
-mod tests;

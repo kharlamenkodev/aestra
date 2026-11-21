@@ -7,44 +7,68 @@ use std::time::{Duration, Instant};
 const POLL_DEADLINE: Duration = Duration::from_secs(240);
 const SCENARIO: &str = include_str!("../../../../docs/science/reference/scenario/evaluation.toml");
 
-/// One exported CSV table bound as text; parsing happens in the observation.
+/// One job-owned CSV result bound as text; parsing happens in the observation.
 struct CsvObservation<'a> {
     text: &'a str,
 }
 impl<'a> CsvObservation<'a> {
-    /// Bind the exported text without parsing it.
+    /// Bind the CSV text without parsing it.
     fn new(text: &'a str) -> Self {
         Self { text }
     }
-    /// The row count, the raw unit-bearing header and the named first/last rows.
-    fn observation(&self) -> Result<Value, Failure> {
-        let mut lines = self.text.lines();
-        let first = lines.next().ok_or("CSV header missing")?.to_owned();
-        let second = lines.next().ok_or("CSV first row missing")?.to_owned();
-        let mut last = second.clone();
-        let mut rows = 1;
-        for line in lines {
-            if !line.is_empty() {
-                last = line.to_owned();
-                rows += 1;
+    /// The header cells after the metadata section.
+    fn header(&self) -> Result<Vec<String>, Failure> {
+        let line = self
+            .text
+            .lines()
+            .find(|line| !line.starts_with("# "))
+            .ok_or("CSV header missing")?;
+        Ok(line.split(',').map(str::to_owned).collect())
+    }
+    /// One parsed row per non-metadata, non-header line, keyed by column name.
+    fn rows(&self) -> Result<Vec<serde_json::Map<String, serde_json::Value>>, Failure> {
+        let header = self.header()?;
+        let mut rows = Vec::new();
+        for line in self.text.lines().filter(|line| !line.is_empty()) {
+            if line.starts_with("# ") {
+                continue;
             }
-        }
-        let fields = |line: &str| line.split(',').map(str::to_owned).collect::<Vec<_>>();
-        let header = fields(&first);
-        let named = |row: &str| -> Value {
-            json!(
+            let fields = line.split(',').map(str::to_owned).collect::<Vec<_>>();
+            if fields == header {
+                continue;
+            }
+            if fields.len() != header.len() {
+                return Err("CSV row width differs from its header".into());
+            }
+            rows.push(
                 header
                     .iter()
-                    .zip(fields(row))
-                    .map(|(name, value)| (name.clone(), json!(value)))
-                    .collect::<serde_json::Map<_, _>>()
-            )
-        };
+                    .zip(fields)
+                    .map(|(name, value)| {
+                        let key = name
+                            .split_once(" [")
+                            .map_or(name.as_str(), |(key, _)| key)
+                            .to_owned();
+                        let value = value
+                            .parse::<f64>()
+                            .map_or_else(|_| json!(value), |number| json!(number));
+                        (key, value)
+                    })
+                    .collect(),
+            );
+        }
+        Ok(rows)
+    }
+    /// The row count, the raw unit-bearing header and the named first/last rows.
+    fn observation(&self) -> Result<Value, Failure> {
+        let rows = self.rows()?;
+        let first = rows.first().ok_or("CSV first row missing")?;
+        let last = rows.last().ok_or("CSV last row missing")?;
         Ok(json!({
-            "rows": rows,
-            "header": header.join(","),
-            "first": named(&second),
-            "last": named(&last),
+            "rows": rows.len(),
+            "header": self.header()?.join(","),
+            "first": Value::Object(first.clone()),
+            "last": Value::Object(last.clone()),
         }))
     }
 }
@@ -53,12 +77,11 @@ pub(super) struct EvaluationWorkflow<'a> {
     runtime: &'a Path,
     project: &'a Path,
     client: &'a HttpClient,
-    port: u16,
     // The peak-RSS observation reads procfs, which exists only on Linux; other
     // platforms neither run the memory test nor carry the service PID.
     #[cfg(target_os = "linux")]
     server_pid: Option<u32>,
-    exports: bool,
+    result_table: bool,
 }
 impl<'a> EvaluationWorkflow<'a> {
     #[cfg(target_os = "linux")]
@@ -66,17 +89,15 @@ impl<'a> EvaluationWorkflow<'a> {
         runtime: &'a Path,
         project: &'a Path,
         client: &'a HttpClient,
-        port: u16,
         server_pid: Option<u32>,
-        exports: bool,
+        result_table: bool,
     ) -> Self {
         Self {
             runtime,
             project,
             client,
-            port,
             server_pid,
-            exports,
+            result_table,
         }
     }
     #[cfg(not(target_os = "linux"))]
@@ -84,15 +105,13 @@ impl<'a> EvaluationWorkflow<'a> {
         runtime: &'a Path,
         project: &'a Path,
         client: &'a HttpClient,
-        port: u16,
-        exports: bool,
+        result_table: bool,
     ) -> Self {
         Self {
             runtime,
             project,
             client,
-            port,
-            exports,
+            result_table,
         }
     }
     fn admitted(&self) -> Result<(String, i32, String), Failure> {
@@ -123,9 +142,9 @@ impl<'a> EvaluationWorkflow<'a> {
         Ok((identifier, exit, project_id))
     }
     fn completed(&self, project_id: &str, identifier: &str) -> Result<Value, Failure> {
-        // The job list validates lightly (summary and store existence); a succeeded
-        // 20 000-tick single-record read streams every stored row and exceeds the
-        // interactive client's one-second response bound.
+        // The job list validates lightly (summary and result existence); a succeeded
+        // 20 000-tick single-record read validates the CSV result row by row and
+        // exceeds the interactive client's one-second response bound.
         let path = format!("/v1/projects/{project_id}/jobs");
         let deadline = Instant::now() + POLL_DEADLINE;
         loop {
@@ -148,26 +167,14 @@ impl<'a> EvaluationWorkflow<'a> {
             std::thread::yield_now();
         }
     }
-    fn export(&self, project_id: &str, identifier: &str, query: &str) -> Result<Vec<u8>, Failure> {
-        // The deep-suite export budget: a 20 000-row streamed transfer exceeds
-        // the interactive client's one-second response bound.
-        let agent = ureq::Agent::config_builder()
-            .proxy(None)
-            .max_redirects(0)
-            .timeout_global(Some(Duration::from_secs(10)))
-            .http_status_as_error(false)
-            .build()
-            .new_agent();
-        let url = format!(
-            "http://127.0.0.1:{}/v1/projects/{project_id}/jobs/{identifier}/export{query}",
-            self.port
-        );
-        let mut response = agent.get(url).call()?;
-        Ok(response
-            .body_mut()
-            .with_config()
-            .limit(64 * 1024 * 1024)
-            .read_to_vec()?)
+    /// Read the job-owned CSV result from the project storage; results are no
+    /// longer served over HTTP.
+    fn csv(&self, identifier: &str) -> Result<String, Failure> {
+        Ok(std::fs::read_to_string(
+            self.project
+                .join(".sls/jobs")
+                .join(format!("{identifier}.csv")),
+        )?)
     }
     #[cfg(target_os = "linux")]
     fn peak_rss_kib(&self) -> Value {
@@ -198,23 +205,19 @@ impl Observation for EvaluationWorkflow<'_> {
         {
             observation["peak_rss_kib"] = self.peak_rss_kib();
         }
-        if self.exports {
-            let csv = String::from_utf8(self.export(&project_id, &identifier, "?format=csv")?)?;
+        if self.result_table {
+            let csv = self.csv(&identifier)?;
             observation["csv"] = CsvObservation::new(&csv).observation()?;
-            let exported: Value =
-                serde_json::from_slice(&self.export(&project_id, &identifier, "")?)?;
-            let columns = exported["rows"][0]
-                .as_object()
+            let rows = CsvObservation::new(&csv).rows()?;
+            let columns = rows
+                .first()
                 .map(|record| {
                     let mut keys: Vec<String> = record.keys().cloned().collect();
                     keys.sort();
                     keys
                 })
-                .ok_or("JSON export first record missing")?;
-            let rows = exported["rows"]
-                .as_array()
-                .ok_or("JSON export rows missing")?;
-            let endpoint = |row: &Value| -> Value {
+                .ok_or("CSV first record missing")?;
+            let endpoint = |row: &serde_json::Map<String, Value>| -> Value {
                 json!({
                     "tick": row["tick"],
                     "t_s": row["t_s"],
@@ -225,21 +228,21 @@ impl Observation for EvaluationWorkflow<'_> {
                     ],
                 })
             };
-            let physics = |row: &Value| -> Value {
+            let physics = |row: &serde_json::Map<String, Value>| -> Value {
                 json!({
                     "path_loss_db": row["propagation_path_loss_db"],
                     "snr_db": row["snr_db"],
                 })
             };
             observation["endpoints"] = json!({
-                "first": endpoint(rows.first().ok_or("JSON export first row missing")?),
-                "last": endpoint(rows.last().ok_or("JSON export last row missing")?),
+                "first": endpoint(rows.first().ok_or("CSV first row missing")?),
+                "last": endpoint(rows.last().ok_or("CSV last row missing")?),
             });
             observation["physics"] = json!({
-                "first": physics(rows.first().ok_or("JSON export first row missing")?),
-                "last": physics(rows.last().ok_or("JSON export last row missing")?),
+                "first": physics(rows.first().ok_or("CSV first row missing")?),
+                "last": physics(rows.last().ok_or("CSV last row missing")?),
             });
-            observation["json"] = json!({
+            observation["csv_table"] = json!({
                 "rows": rows.len(),
                 "columns": columns,
             });

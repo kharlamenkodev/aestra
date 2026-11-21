@@ -1,4 +1,4 @@
-use super::{JobLifecycle, JobRecords, JobState, Jobs, ScenarioAdmission};
+use super::{JobLifecycle, JobRecords, JobRecovery, JobState, Jobs, ScenarioAdmission};
 use crate::workload::TimelineScenario;
 use crate::{EvaluationProgress, Failure, JobEvaluation, NumericalEvaluation};
 use serde_json::{Value, json};
@@ -168,6 +168,34 @@ fn submit(admission: ScenarioAdmission, records: &Jobs, project: &str) -> Value 
         .expect("admit the resolved scenario atomically")
 }
 
+/// One ordering store outside the job directory, so recovery's directory scan
+/// sees only job-owned artifacts.
+fn ordering_space() -> Result<tempfile::TempDir, Failure> {
+    match std::env::var_os("SLS_TEST_RUNTIME_ROOT") {
+        Some(root) => tempfile::tempdir_in(root).map_err(|cause| cause.into()),
+        None => tempfile::tempdir().map_err(|cause| cause.into()),
+    }
+}
+
+/// Admit through an ordering store outside the job directory, so recovery's
+/// directory scan sees only job-owned artifacts.
+fn submit_isolated(
+    admission: ScenarioAdmission,
+    records: &Jobs,
+    project: &str,
+    order: &std::path::Path,
+) -> Value {
+    std::fs::create_dir_all(order).expect("create the ordering store");
+    records
+        .submit_scenario(
+            project,
+            uuid::Uuid::new_v4(),
+            admission,
+            &crate::archive::Projects::new(order),
+        )
+        .expect("admit the resolved scenario atomically")
+}
+
 fn scenario_records() -> (tempfile::TempDir, crate::record_schema::ObservationSchemas) {
     let directory = match std::env::var_os("SLS_TEST_RUNTIME_ROOT") {
         Some(root) => tempfile::tempdir_in(root).expect("owned store space"),
@@ -238,5 +266,128 @@ fn acknowledges_repeated_terminal_cancellation() {
             .expect("repeat cancellation after terminal commit"),
         json!(200),
         "terminal cancellation must return the current record idempotently"
+    );
+}
+
+/// One admitted timeline scenario job taken through the lifecycle directly,
+/// so terminal cleanup of the job-owned CSV result is observable in isolation.
+enum TrialOutcome {
+    Cancelled,
+    Failed,
+}
+impl TrialOutcome {
+    fn outcome(&self) -> Result<crate::EvaluationOutcome, crate::EvaluationFailure> {
+        match self {
+            Self::Cancelled => Ok(crate::EvaluationOutcome::Cancelled),
+            Self::Failed => Err(crate::EvaluationFailure::Runtime(
+                "controlled failure".into(),
+            )),
+        }
+    }
+}
+
+struct TimelineTrial {
+    outcome: TrialOutcome,
+}
+
+impl TimelineTrial {
+    fn failed() -> Self {
+        Self {
+            outcome: TrialOutcome::Failed,
+        }
+    }
+    fn cancelled() -> Self {
+        Self {
+            outcome: TrialOutcome::Cancelled,
+        }
+    }
+    /// Publish the terminal record over a pre-existing partial CSV — a run
+    /// that stops unfinished always leaves partial rows behind — and report
+    /// the persisted state and whether the job-owned CSV result exists afterwards.
+    fn observation(&self) -> Result<(Value, bool), Failure> {
+        let (directory, schema) = scenario_records();
+        let ordering = ordering_space()?;
+        let records = Jobs::new(directory.path(), &schema);
+        let project = "0b017800-88d7-4bbc-9952-ea33877f80c2";
+        let id = submit_isolated(fixture_admission(), &records, project, ordering.path())["id"]
+            .as_str()
+            .expect("admitted ID")
+            .to_owned();
+        let lifecycle = JobState::new(directory.path(), &schema);
+        lifecycle.start(&id)?.ok_or("start rejected")?;
+        std::fs::write(
+            directory.path().join(format!("{id}.csv")),
+            "# provenance: {}\r\n# configuration: {}\r\ntick [1]\r\n",
+        )?;
+        lifecycle.finish(&id, self.outcome.outcome())?;
+        let terminal = lifecycle.cancel(project, &id)?.1;
+        Ok((
+            terminal["state"].clone(),
+            directory.path().join(format!("{id}.csv")).exists(),
+        ))
+    }
+}
+
+/// One timeline scenario job left running with partial CSV rows when its
+/// submitting boot dies, recovered by a fresh boot identity.
+struct InterruptedTrial;
+
+impl InterruptedTrial {
+    /// Recover the interrupted project and report the persisted state and
+    /// whether the job-owned CSV result exists afterwards.
+    fn observation() -> Result<(Value, bool), Failure> {
+        let (directory, schema) = scenario_records();
+        let ordering = ordering_space()?;
+        let records = Jobs::new(directory.path(), &schema);
+        let project = "0b017800-88d7-4bbc-9952-ea33877f80c2";
+        let id = submit_isolated(fixture_admission(), &records, project, ordering.path())["id"]
+            .as_str()
+            .expect("admitted ID")
+            .to_owned();
+        {
+            let lifecycle = JobState::new(directory.path(), &schema);
+            lifecycle.start(&id)?.ok_or("start rejected")?;
+        }
+        std::fs::write(
+            directory.path().join(format!("{id}.csv")),
+            "# provenance: {}\r\n# configuration: {}\r\ntick [1]\r\n0\r\n",
+        )?;
+        Jobs::new(directory.path(), &schema).recover(project, uuid::Uuid::new_v4())?;
+        let terminal = records.job(project, &id)?;
+        Ok((
+            terminal["state"].clone(),
+            directory.path().join(format!("{id}.csv")).exists(),
+        ))
+    }
+}
+
+#[test]
+fn a_failed_job_publishes_no_csv() {
+    assert_eq!(
+        TimelineTrial::failed()
+            .observation()
+            .expect("observe the failed terminal record"),
+        (json!("failed"), false),
+        "a failed timeline must discard its partial CSV with the terminal record"
+    );
+}
+
+#[test]
+fn a_cancelled_job_publishes_no_csv() {
+    assert_eq!(
+        TimelineTrial::cancelled()
+            .observation()
+            .expect("observe the cancelled terminal record"),
+        (json!("cancelled"), false),
+        "a cancelled timeline must discard its partial CSV with the terminal record"
+    );
+}
+
+#[test]
+fn an_unfinished_job_publishes_no_csv_after_recovery() {
+    assert_eq!(
+        InterruptedTrial::observation().expect("observe the recovered record"),
+        (json!("failed"), false),
+        "recovery must fail the interrupted timeline and discard its partial CSV"
     );
 }

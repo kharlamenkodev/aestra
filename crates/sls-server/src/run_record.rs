@@ -1,7 +1,5 @@
 use crate::Failure;
-use crate::export::StoredRow;
 use crate::record_schema::{ObservationSchemas, ObservationValidity};
-use crate::result_store::ResultStore;
 use crate::workload::{Configuration, Evaluation, Workload};
 use serde::Deserialize;
 use serde_json::Value;
@@ -157,6 +155,7 @@ impl StoredRun<'_> {
                 }
                 StoredResult::new(
                     &record.configuration,
+                    &record.provenance,
                     record
                         .result
                         .as_ref()
@@ -292,6 +291,7 @@ struct Progress {
 }
 struct StoredResult<'a> {
     configuration: &'a Value,
+    provenance: &'a Value,
     result: &'a Value,
     schema: &'a ObservationSchemas,
     directory: Option<&'a Path>,
@@ -300,6 +300,7 @@ struct StoredResult<'a> {
 impl<'a> StoredResult<'a> {
     fn new(
         configuration: &'a Value,
+        provenance: &'a Value,
         result: &'a Value,
         schema: &'a ObservationSchemas,
         directory: Option<&'a Path>,
@@ -307,15 +308,16 @@ impl<'a> StoredResult<'a> {
     ) -> Self {
         Self {
             configuration,
+            provenance,
             result,
             schema,
             directory,
             id,
         }
     }
-    /// Validate one persisted result. Thorough validation additionally streams the
-    /// timeline result store, checking readability, row count, tick order and that
-    /// every row flattens; listing validation checks the summary and store existence.
+    /// Validate one persisted result. Thorough validation additionally reads the
+    /// timeline result CSV, checking readability, row count and tick order; listing
+    /// validation checks the summary and CSV existence.
     fn validate(&self, thorough: bool) -> Result<(), Failure> {
         let kind = self.configuration["kind"]
             .as_str()
@@ -343,29 +345,38 @@ impl<'a> StoredResult<'a> {
                 return Err("persisted result row count differs from snapshot".into());
             }
             if let Some(directory) = self.directory {
-                let path = directory.join(format!("{}.result", self.id));
+                let path = directory.join(format!("{}.csv", self.id));
                 if !thorough && !path.is_file() {
-                    return Err("stored timeline result store is missing".into());
+                    return Err("stored timeline result CSV is missing".into());
                 }
                 if thorough {
-                    let store = ResultStore::new(&path);
-                    let mut count: u64 = 0;
-                    for row in store.reader()? {
-                        let row = row?;
-                        if row["tick"].as_u64() != Some(count) {
-                            return Err("stored result row tick mismatch".into());
-                        }
-                        // A JSON-valid row that is not flattenable or does not satisfy the
-                        // persisted TimelineRow contract would fail mid-export; reject it
-                        // here so the record, not the service, carries the fault.
-                        self.schema.validate("TimelineRow", &row)?;
-                        StoredRow::new(&row).values()?;
-                        count += 1;
+                    let csv = crate::result_writer::read(&path)?;
+                    if csv.provenance != *self.provenance {
+                        return Err(
+                            "stored result provenance differs from the persisted snapshot".into(),
+                        );
                     }
-                    if count != summary {
+                    if csv.configuration != *self.configuration {
+                        return Err(
+                            "stored result configuration differs from the persisted snapshot"
+                                .into(),
+                        );
+                    }
+                    if csv.header.first().map(String::as_str) != Some("tick [1]") {
+                        return Err("stored result header is not the timeline header".into());
+                    }
+                    if csv.rows.len() as u64 != summary {
                         return Err(
                             "stored result row count differs from the persisted summary".into()
                         );
+                    }
+                    // The leading `tick` column must be strictly increasing from 0.
+                    for (index, row) in csv.rows.iter().enumerate() {
+                        if row.first().and_then(|cell| cell.parse::<u64>().ok())
+                            != Some(index as u64)
+                        {
+                            return Err("stored result row tick mismatch".into());
+                        }
                     }
                 }
             }

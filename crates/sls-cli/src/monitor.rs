@@ -1,6 +1,5 @@
+use crate::Action;
 use crate::browser::{BrowserOpening, SystemBrowser};
-use crate::export::{Export, ExportFiles, Selection};
-use crate::{Action, ExportFormat};
 use serde::Deserialize;
 use sls_server::{
     Exchange, Failure, HttpClient, HttpService, LocalService, Service, ServiceLocation,
@@ -55,27 +54,6 @@ impl Execution for Application {
                     &self.project,
                     config,
                     *detach,
-                )
-                .execute()
-            }
-            Action::Export {
-                job_id,
-                format,
-                output,
-            } => {
-                let record = location.connect()?;
-                let client = HttpClient::new(record.port);
-                let selection = match format {
-                    ExportFormat::Json => Selection::Json,
-                    ExportFormat::Csv => Selection::Csv,
-                };
-                Export::new(
-                    &client,
-                    &client,
-                    &self.project,
-                    job_id,
-                    selection,
-                    output.as_deref().unwrap_or(self.project.as_path()),
                 )
                 .execute()
             }
@@ -147,7 +125,6 @@ impl Execution for Monitor<'_> {
             }
         });
         let mut result_page = 0_usize;
-        let mut notice: Option<String> = None;
         loop {
             let (status, mut jobs) =
                 self.client
@@ -186,14 +163,34 @@ impl Execution for Monitor<'_> {
             for job in jobs["items"].as_array().ok_or("job items missing")? {
                 if job["state"] == "succeeded" {
                     let job_id = job["id"].as_str().ok_or("job ID missing")?;
-                    let (status, result) = self.client.exchange(
+                    // Results are no longer served over HTTP: the immutable job
+                    // record carries a scalar observation, and a timeline's rows
+                    // are read from its job-owned CSV on the project storage.
+                    let (status, record) = self.client.exchange(
                         "GET",
-                        &format!("/v1/projects/{id}/jobs/{job_id}/result"),
+                        &format!("/v1/projects/{id}/jobs/{job_id}"),
                         None,
                     )?;
                     if status != 200 {
-                        return Err(format!("result inspection failed ({status}): {result}").into());
+                        return Err(format!("result inspection failed ({status}): {record}").into());
                     }
+                    let result = if record["configuration"]["kind"] == "link.uma-los.timeline" {
+                        let rows = crate::result_csv::TimelineCsv::new(
+                            self.project.join(".sls/jobs").join(format!("{job_id}.csv")),
+                        )
+                        .rows()?;
+                        serde_json::json!({
+                            "configuration": record["configuration"],
+                            "provenance": record["provenance"],
+                            "observation": {"rows": rows},
+                        })
+                    } else {
+                        serde_json::json!({
+                            "configuration": record["configuration"],
+                            "provenance": record["provenance"],
+                            "observation": record["result"],
+                        })
+                    };
                     let rendered = if result["configuration"]["kind"] == "antenna.array.sweep"
                         || result["configuration"]["kind"] == "link.uma-los.sweep"
                         || result["configuration"]["kind"] == "link.uma-los.timeline"
@@ -231,8 +228,7 @@ impl Execution for Monitor<'_> {
             }
             writeln!(
                 output,
-                "SLS project monitor\nProject: {root}\nProject ID: {id}\n\n{table}\n{}\nq + Enter: close monitor | r + Enter: refresh | n/p + Enter: next/previous result page | c <job UUID> + Enter: cancel | e <job UUID> + Enter: export\nServer remains running; sls server shutdown stops it.",
-                notice.as_deref().unwrap_or("")
+                "SLS project monitor\nProject: {root}\nProject ID: {id}\n\n{table}\nq + Enter: close monitor | r + Enter: refresh | n/p + Enter: next/previous result page | c <job UUID> + Enter: cancel\nServer remains running; sls server shutdown stops it.",
             )?;
             output.flush()?;
             match receiver.recv_timeout(Duration::from_secs(1)) {
@@ -252,35 +248,6 @@ impl Execution for Monitor<'_> {
                     if status != 200 && status != 202 {
                         return Err(format!("cancellation failed ({status}): {response}").into());
                     }
-                }
-                Ok(Ok(line)) if line.trim().starts_with("e ") => {
-                    let requested = line.trim()[2..].trim();
-                    notice = match uuid::Uuid::parse_str(requested) {
-                        Ok(job) => {
-                            let job = job.to_string();
-                            match Export::new(
-                                &self.client,
-                                &self.client,
-                                Path::new(&root),
-                                &job,
-                                Selection::All,
-                                Path::new(&root),
-                            )
-                            .files()
-                            {
-                                Ok(paths) => Some(format!(
-                                    "Exported: {}",
-                                    paths
-                                        .iter()
-                                        .map(|path| path.display().to_string())
-                                        .collect::<Vec<_>>()
-                                        .join(", ")
-                                )),
-                                Err(error) => Some(format!("Export failed: {error}")),
-                            }
-                        }
-                        Err(error) => Some(format!("Export failed: {error}")),
-                    };
                 }
                 Ok(Err(error)) => return Err(error.into()),
                 Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),

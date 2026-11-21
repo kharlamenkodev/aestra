@@ -4,6 +4,7 @@
 
 mod browser;
 mod monitor;
+mod result_csv;
 mod submission;
 pub use monitor::{Application, Execution, JobTable, ResultTable, Table};
 
@@ -35,17 +36,6 @@ enum Commands {
         #[arg(long)]
         detach: bool,
     },
-    /// Export one completed job as JSON or CSV.
-    Export {
-        /// Completed job UUID.
-        job_id: String,
-        /// Export representation.
-        #[arg(long, value_enum, default_value = "json")]
-        format: ExportFormat,
-        /// Directory receiving the export files; defaults to the current project directory.
-        #[arg(long)]
-        output: Option<std::path::PathBuf>,
-    },
     /// Open the SLS UI in the default browser.
     Ui,
     /// Control the shared loopback server.
@@ -53,15 +43,6 @@ enum Commands {
         #[command(subcommand)]
         action: ServerAction,
     },
-}
-
-/// A selected JSON or CSV export representation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
-pub enum ExportFormat {
-    /// The `{manifest, rows}` JSON document.
-    Json,
-    /// The RFC 4180 table with a unit-bearing header.
-    Csv,
 }
 
 #[derive(Debug, Subcommand)]
@@ -81,15 +62,6 @@ pub enum Action {
         config: std::path::PathBuf,
         /// Return the job ID without waiting for completion.
         detach: bool,
-    },
-    /// Export one completed job through the public API.
-    Export {
-        /// Completed job UUID.
-        job_id: String,
-        /// Selected export representation.
-        format: ExportFormat,
-        /// Optional output directory.
-        output: Option<std::path::PathBuf>,
     },
     /// Open the selected project's monitor.
     Monitor,
@@ -129,15 +101,6 @@ where
             None => Action::Monitor,
             Some(Commands::Ui) => Action::Ui,
             Some(Commands::Run { config, detach }) => Action::Run { config, detach },
-            Some(Commands::Export {
-                job_id,
-                format,
-                output,
-            }) => Action::Export {
-                job_id,
-                format,
-                output,
-            },
             Some(Commands::Server {
                 action: ServerAction::Serve,
             }) => Action::Serve,
@@ -150,7 +113,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{Action, CommandLine, ExportFormat, Invocation};
+    use super::{Action, CommandLine, Invocation};
     use clap::error::ErrorKind;
 
     #[test]
@@ -216,64 +179,6 @@ mod tests {
             "the startup protocol must select foreground service execution"
         );
     }
-    struct ExportInvocation {
-        arguments: Vec<&'static str>,
-    }
-    impl ExportInvocation {
-        fn new(arguments: &[&'static str]) -> Self {
-            Self {
-                arguments: arguments.to_vec(),
-            }
-        }
-        fn json() -> Self {
-            Self::new(&["sls", "export", "9c384ad3-17f8-42a3-ab88-31c15d9249c2"])
-        }
-        fn csv() -> Self {
-            Self::new(&[
-                "sls",
-                "export",
-                "9c384ad3-17f8-42a3-ab88-31c15d9249c2",
-                "--format",
-                "csv",
-                "--output",
-                "/tmp/exports",
-            ])
-        }
-        fn action(&self) -> Action {
-            CommandLine::new(self.arguments.clone())
-                .action()
-                .expect("select an export")
-        }
-    }
-
-    #[test]
-    fn selects_a_json_export_by_default() {
-        let invocation = ExportInvocation::json();
-        assert_eq!(
-            invocation.action(),
-            Action::Export {
-                job_id: "9c384ad3-17f8-42a3-ab88-31c15d9249c2".to_owned(),
-                format: ExportFormat::Json,
-                output: None,
-            },
-            "the export command must default to the JSON representation"
-        );
-    }
-
-    #[test]
-    fn selects_an_explicit_csv_export_directory() {
-        let invocation = ExportInvocation::csv();
-        assert_eq!(
-            invocation.action(),
-            Action::Export {
-                job_id: "9c384ad3-17f8-42a3-ab88-31c15d9249c2".to_owned(),
-                format: ExportFormat::Csv,
-                output: Some("/tmp/exports".into()),
-            },
-            "the export command must accept an explicit representation and directory"
-        );
-    }
-
     #[test]
     fn classifies_the_version_request_as_information() {
         assert_eq!(
@@ -296,5 +201,3 @@ mod budget;
 mod distance;
 
 mod timeline;
-
-mod export;

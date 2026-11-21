@@ -235,12 +235,13 @@ fn preserves_the_failed_physical_field_in_the_original_cause() {
 
 #[test]
 fn withholds_the_result_of_a_failed_distance_sweep() {
+    let job = Input::new(Some(("/grid/end_m", json!(5001))))
+        .case()
+        .terminal()
+        .expect("observe the failed job record");
     assert_eq!(
-        Input::new(Some(("/grid/end_m", json!(5001))))
-            .case()
-            .result()
-            .expect("inspect failed result")["code"],
-        json!("result_not_available"),
+        json!({"state": job["state"], "result": job["result"].is_null()}),
+        json!({"state": "failed", "result": true}),
         "a failed point must not publish a successful partial table"
     );
 }

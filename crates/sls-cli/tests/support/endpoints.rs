@@ -68,12 +68,14 @@ impl Observation for EndpointWorkflow<'_> {
             return Ok(result["observation"]["gnb"]["gain_dbi"].clone());
         }
         if self.scenario == "endpoints-http" {
-            let (_, external) = self.client.exchange(
+            let (_, record) = self.client.exchange(
                 "GET",
-                &format!("/v1/projects/{project_id}/jobs/{id}/result"),
+                &format!("/v1/projects/{project_id}/jobs/{id}"),
                 None,
             )?;
-            return Ok(json!({"observed":result,"expected":external}));
+            return Ok(
+                json!({"observed":result,"expected":super::RecordedResult::new(&record).envelope()}),
+            );
         }
         if self.scenario == "endpoints-snapshot" {
             std::fs::write(self.project.join("sls.toml"), "changed after submission")?;

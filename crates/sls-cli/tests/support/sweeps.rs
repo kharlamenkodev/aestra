@@ -85,10 +85,12 @@ impl SweepWorkflow<'_> {
         let result: Value = serde_json::from_str(&output)?;
         if self.scenario == "sweep-wait" {
             let job_id = job["id"].as_str().ok_or("job ID missing")?;
-            let (_, expected) =
-                self.client
-                    .exchange("GET", &format!("{path}/{job_id}/result"), None)?;
-            return Ok(json!({"observed":result,"expected":expected}));
+            let (_, record) = self
+                .client
+                .exchange("GET", &format!("{path}/{job_id}"), None)?;
+            return Ok(
+                json!({"observed":result,"expected":super::RecordedResult::new(&record).envelope()}),
+            );
         }
         if self.scenario == "sweep-smoke" {
             self.frame(b"r\n", "rows 0-2 of 3; page 1/1")?;

@@ -65,10 +65,12 @@ impl Observation for ArrayWorkflow<'_> {
         }
         let result: Value = serde_json::from_str(&output)?;
         if self.observation == "array-http" {
-            let (_, external) =
-                self.client
-                    .exchange("GET", &format!("{path}/{job_id}/result"), None)?;
-            return Ok(json!({"observed":result,"expected":external}));
+            let (_, record) = self
+                .client
+                .exchange("GET", &format!("{path}/{job_id}"), None)?;
+            return Ok(
+                json!({"observed":result,"expected":super::RecordedResult::new(&record).envelope()}),
+            );
         }
         if self.observation == "array-coefficient" {
             return Ok(result["observation"]["coefficient"]["imaginary"].clone());

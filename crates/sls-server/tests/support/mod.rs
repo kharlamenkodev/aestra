@@ -511,20 +511,21 @@ impl Observation for ElementCase<'_> {
                 job.get("result").is_none()
             ]));
         }
-        let (status, result) = self
-            .client
-            .exchange("GET", &format!("{path}/result"), None)?;
         if self.scenario == "element-failed-result" {
-            return Ok(json!([status, result["code"]]));
+            let (status, problem) = self
+                .client
+                .exchange("GET", &format!("{path}/result"), None)?;
+            return Ok(json!([status, problem["code"]]));
         }
+        let result = job["result"].clone();
         if matches!(
             self.scenario,
             "element-result" | "element-canonical" | "element-pending"
         ) {
-            return Ok(result["observation"].clone());
+            return Ok(result);
         }
         if self.scenario == "element-equivalence" {
-            return Ok(json!({"observed":result["observation"]["gain_dbi"],"expected":2.0}));
+            return Ok(json!({"observed":result["gain_dbi"],"expected":2.0}));
         }
         if self.scenario == "element-parameters" {
             return Ok(job["configuration"]["element_parameters"].clone());

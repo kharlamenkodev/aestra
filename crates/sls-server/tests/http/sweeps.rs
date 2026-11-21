@@ -235,12 +235,13 @@ fn publishes_a_structured_sweep_failure() {
 }
 #[test]
 fn withholds_partial_tables_after_a_late_point_failure() {
+    let job = Input::new(5, Some(("/origin_m", json!([0, 9990, 0]))))
+        .case()
+        .terminal()
+        .expect("observe the failed job record");
     assert_eq!(
-        Input::new(5, Some(("/origin_m", json!([0, 9990, 0]))))
-            .case()
-            .result()
-            .expect("inspect unavailable result")["code"],
-        "result_not_available",
+        json!({"state": job["state"], "result": job["result"].is_null()}),
+        json!({"state": "failed", "result": true}),
         "a failed sweep must expose no plausible partial success table"
     );
 }

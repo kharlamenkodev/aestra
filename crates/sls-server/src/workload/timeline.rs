@@ -7,13 +7,14 @@ use super::{
     Evaluation, EvaluationFailure, Model, Orientation, Pattern, PatternResponse,
 };
 use crate::Failure;
-use crate::result_store::ResultStore;
+use crate::result_writer::{Column, Reading, ResultWriter};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sls_core::{
     ArrayLink, BudgetEvaluation, BudgetRadio, BudgetReport, LinkBudget, LosBranch, PositionedArray,
 };
 use std::collections::BTreeMap;
+use std::path::Path;
 
 const SUBCARRIER_SPACING_HZ: [f64; 5] = [15000.0, 30000.0, 60000.0, 120000.0, 240000.0];
 
@@ -239,12 +240,18 @@ impl TimelineWorkload<'_> {
     fn table(
         &self,
         ticks: &dyn TickFrames,
-        results: &ResultStore,
+        writer: &dyn ResultWriter,
+        path: &Path,
+        provenance: &Value,
+        configuration: &Value,
         progress: &dyn crate::EvaluationProgress,
     ) -> Result<Option<Value>, EvaluationFailure> {
         let radio = Radio::new(self.input.radio.as_ref()).resolved();
         let slot_s = 15.0 / radio.subcarrier_spacing_hz;
-        let mut appender = results.appender().map_err(EvaluationFailure::ResultStore)?;
+        let columns = timeline_columns();
+        let mut session = writer
+            .open(path, provenance, configuration, &columns)
+            .map_err(EvaluationFailure::ResultStore)?;
         let mut count: u64 = 0;
         for line in ticks.frames().map_err(|cause| ticks.frame_failure(cause))? {
             let frame: BTreeMap<String, TickState> =
@@ -286,8 +293,11 @@ impl TimelineWorkload<'_> {
                 [&gnb, &ue],
             ))
             .map_err(EvaluationFailure::Budget)?;
-            appender
-                .append(&row)
+            let values = TimelineRow::new(&row)
+                .values()
+                .map_err(EvaluationFailure::ResultStore)?;
+            session
+                .row(&values)
                 .map_err(EvaluationFailure::ResultStore)?;
         }
         if !progress
@@ -296,7 +306,7 @@ impl TimelineWorkload<'_> {
         {
             return Ok(None);
         }
-        appender.sync().map_err(EvaluationFailure::ResultStore)?;
+        session.finish().map_err(EvaluationFailure::ResultStore)?;
         Ok(Some(json!({"rows": count})))
     }
 }
@@ -311,13 +321,16 @@ pub(crate) trait TickFrames {
 
 /// Execution of an admitted timeline scenario from a source of tick frames.
 pub(crate) trait TimelineEvaluation {
-    /// Evaluate one tick at a time from the frame source, appending each result row to the
-    /// job-owned result store and cooperating at each tick boundary.
+    /// Evaluate one tick at a time from the frame source, writing each flattened
+    /// result row to the job-owned CSV result and cooperating at each tick boundary.
     /// A missing or damaged source fails this job without terminating the worker.
     fn controlled(
         &self,
         ticks: &dyn TickFrames,
-        results: &ResultStore,
+        writer: &dyn ResultWriter,
+        path: &Path,
+        provenance: &Value,
+        configuration: &Value,
         progress: &dyn crate::EvaluationProgress,
     ) -> Result<crate::EvaluationOutcome, EvaluationFailure>;
 }
@@ -325,10 +338,13 @@ impl TimelineEvaluation for TimelineWorkload<'_> {
     fn controlled(
         &self,
         ticks: &dyn TickFrames,
-        results: &ResultStore,
+        writer: &dyn ResultWriter,
+        path: &Path,
+        provenance: &Value,
+        configuration: &Value,
         progress: &dyn crate::EvaluationProgress,
     ) -> Result<crate::EvaluationOutcome, EvaluationFailure> {
-        self.table(ticks, results, progress)
+        self.table(ticks, writer, path, provenance, configuration, progress)
             .map(|result| match result {
                 Some(result) => crate::EvaluationOutcome::Complete(result),
                 None => crate::EvaluationOutcome::Cancelled,
@@ -513,3 +529,214 @@ impl TimelineScenario {
 #[cfg(test)]
 #[path = "timeline_tests.rs"]
 mod tests;
+
+/// One computed timeline row bound for flattening against the timeline columns.
+pub(crate) struct TimelineRow<'a> {
+    row: &'a Value,
+}
+impl<'a> TimelineRow<'a> {
+    /// Bind one computed row without validating it.
+    pub(crate) fn new(row: &'a Value) -> Self {
+        Self { row }
+    }
+    /// Align this row with the flattened timeline columns.
+    pub(crate) fn values(&self) -> Result<Vec<Value>, Failure> {
+        let row = self.row;
+        let mut values = vec![
+            Reading::new(&row["tick"], "tick").number()?,
+            Reading::new(&row["t_s"], "t_s").number()?,
+        ];
+        for position in ["gnb_position_m", "ue_position_m"] {
+            let vector = Reading::new(&row[position], position).vector()?;
+            if vector.len() != 3 {
+                return Err(format!("{position} must contain three components").into());
+            }
+            for (axis, value) in ["x", "y", "z"].into_iter().zip(vector) {
+                values.push(Reading::new(value, &format!("{position}_{axis}")).number()?);
+            }
+        }
+        for orientation in ["gnb_orientation", "ue_orientation"] {
+            for field in ["bearing_deg", "downtilt_deg", "slant_deg"] {
+                let name = format!("{orientation}_{field}");
+                values.push(Reading::new(&row[orientation][field], &name).number()?);
+            }
+        }
+        values.extend(BudgetObservation::new(row).values()?);
+        Ok(values)
+    }
+}
+
+/// The ordered flattened columns of one timeline CSV result.
+fn timeline_columns() -> Vec<Column> {
+    let mut columns = vec![Column::number("tick", "1"), Column::number("t_s", "s")];
+    for position in ["gnb_position_m", "ue_position_m"] {
+        for axis in ["x", "y", "z"] {
+            columns.push(Column::number(format!("{position}_{axis}"), "m"));
+        }
+    }
+    for orientation in ["gnb_orientation", "ue_orientation"] {
+        for field in ["bearing_deg", "downtilt_deg", "slant_deg"] {
+            columns.push(Column::number(format!("{orientation}_{field}"), "deg"));
+        }
+    }
+    columns.extend(BudgetColumns::new().columns());
+    columns
+}
+
+struct PropagationColumns<'a> {
+    prefix: &'a str,
+}
+impl<'a> PropagationColumns<'a> {
+    fn new(prefix: &'a str) -> Self {
+        Self { prefix }
+    }
+    fn columns(&self) -> Vec<Column> {
+        let key = |name: &str| {
+            if self.prefix.is_empty() {
+                name.to_owned()
+            } else {
+                format!("{}_{name}", self.prefix)
+            }
+        };
+        vec![
+            Column::number(key("path_loss_db"), "dB"),
+            Column::number(key("horizontal_distance_m"), "m"),
+            Column::number(key("spatial_distance_m"), "m"),
+            Column::number(key("breakpoint_m"), "m"),
+            Column::string(key("branch")),
+        ]
+    }
+}
+
+struct PropagationObservation<'a> {
+    prefix: &'a str,
+    observation: &'a Value,
+}
+impl<'a> PropagationObservation<'a> {
+    fn new(prefix: &'a str, observation: &'a Value) -> Self {
+        Self {
+            prefix,
+            observation,
+        }
+    }
+    fn values(&self) -> Result<Vec<Value>, Failure> {
+        let key = |name: &str| {
+            if self.prefix.is_empty() {
+                name.to_owned()
+            } else {
+                format!("{}_{name}", self.prefix)
+            }
+        };
+        Ok(vec![
+            Reading::new(&self.observation["path_loss_db"], &key("path_loss_db")).number()?,
+            Reading::new(
+                &self.observation["horizontal_distance_m"],
+                &key("horizontal_distance_m"),
+            )
+            .number()?,
+            Reading::new(
+                &self.observation["spatial_distance_m"],
+                &key("spatial_distance_m"),
+            )
+            .number()?,
+            Reading::new(&self.observation["breakpoint_m"], &key("breakpoint_m")).number()?,
+            Reading::new(&self.observation["branch"], &key("branch")).string()?,
+        ])
+    }
+}
+
+struct BudgetEndpointColumns<'a> {
+    name: &'a str,
+}
+impl<'a> BudgetEndpointColumns<'a> {
+    fn new(name: &'a str) -> Self {
+        Self { name }
+    }
+    fn columns(&self) -> Vec<Column> {
+        let prefix = self.name;
+        vec![
+            Column::number(format!("{prefix}_element_gain_dbi"), "dBi"),
+            Column::number(format!("{prefix}_array_power_gain_linear"), "1"),
+            Column::number(format!("{prefix}_total_gain_dbi"), "dBi"),
+        ]
+    }
+}
+
+struct BudgetEndpoint<'a> {
+    observation: &'a Value,
+}
+impl<'a> BudgetEndpoint<'a> {
+    fn new(observation: &'a Value) -> Self {
+        Self { observation }
+    }
+    fn values(&self) -> Result<Vec<Value>, Failure> {
+        Ok(vec![
+            Reading::new(&self.observation["element_gain_dbi"], "element_gain_dbi").number()?,
+            Reading::new(
+                &self.observation["array_power_gain_linear"],
+                "array_power_gain_linear",
+            )
+            .number()?,
+            Reading::new(&self.observation["total_gain_dbi"], "total_gain_dbi").number()?,
+        ])
+    }
+}
+
+struct BudgetColumns;
+impl BudgetColumns {
+    fn new() -> Self {
+        Self
+    }
+    fn columns(&self) -> Vec<Column> {
+        let mut columns = BudgetEndpointColumns::new("gnb").columns();
+        columns.extend(BudgetEndpointColumns::new("ue").columns());
+        columns.extend(PropagationColumns::new("propagation").columns());
+        for key in [
+            "received_signal_w",
+            "received_signal_dbm",
+            "noise_w",
+            "noise_dbm",
+            "snr_db",
+            "signal_integration_bandwidth_hz",
+            "noise_equivalent_bandwidth_hz",
+        ] {
+            let unit = match key {
+                "received_signal_w" | "noise_w" => "W",
+                "received_signal_dbm" | "noise_dbm" => "dBm",
+                "snr_db" => "dB",
+                _ => "Hz",
+            };
+            columns.push(Column::number(key, unit));
+        }
+        columns
+    }
+}
+
+struct BudgetObservation<'a> {
+    observation: &'a Value,
+}
+impl<'a> BudgetObservation<'a> {
+    fn new(observation: &'a Value) -> Self {
+        Self { observation }
+    }
+    fn values(&self) -> Result<Vec<Value>, Failure> {
+        let mut values = BudgetEndpoint::new(&self.observation["gnb"]).values()?;
+        values.extend(BudgetEndpoint::new(&self.observation["ue"]).values()?);
+        values.extend(
+            PropagationObservation::new("propagation", &self.observation["propagation"])
+                .values()?,
+        );
+        for key in [
+            "received_signal_w",
+            "received_signal_dbm",
+            "noise_w",
+            "noise_dbm",
+            "snr_db",
+            "signal_integration_bandwidth_hz",
+            "noise_equivalent_bandwidth_hz",
+        ] {
+            values.push(Reading::new(&self.observation[key], key).number()?);
+        }
+        Ok(values)
+    }
+}

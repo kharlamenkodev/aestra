@@ -87,20 +87,22 @@ impl<'a> DistanceWorkflow<'a> {
         }
         let result: Value = serde_json::from_str(&output)?;
         let job_id = job["id"].as_str().ok_or("job ID missing")?;
-        let (_, external) =
-            self.client
-                .exchange("GET", &format!("{path}/{job_id}/result"), None)?;
         if self.scenario == "distance-wait" {
-            return Ok(json!({"observed":result,"expected":external}));
+            let (_, record) = self
+                .client
+                .exchange("GET", &format!("{path}/{job_id}"), None)?;
+            return Ok(
+                json!({"observed":result,"expected":super::RecordedResult::new(&record).envelope()}),
+            );
         }
         if self.scenario == "distance-snapshot" {
             std::fs::write(
                 self.project.join("distance.toml"),
                 "changed after submission",
             )?;
-            let (_, retained) =
-                self.client
-                    .exchange("GET", &format!("{path}/{job_id}/result"), None)?;
+            let (_, retained) = self
+                .client
+                .exchange("GET", &format!("{path}/{job_id}"), None)?;
             return Ok(
                 json!({"observed":retained["configuration"],"expected":result["configuration"]}),
             );

@@ -1,5 +1,5 @@
 use crate::Failure;
-use crate::result_store::ResultStore;
+use crate::result_writer::{CsvResultWriter, ResultWriter};
 use crate::scenario::{ParsedScenarios, ScenarioCatalog};
 use crate::tick_store::TickStore;
 use crate::workload::{
@@ -29,11 +29,12 @@ pub enum EvaluationOutcome {
 /// An owned evaluator used by the single server worker, independently of HTTP.
 pub trait JobEvaluation: Send + Sync {
     /// Evaluate the immutable admitted snapshot, cooperating at each point boundary.
-    /// `directory` is the project-local job storage holding the admitted job record and
-    /// the `.result` store receiving one appended row per evaluated tick; a timeline job
-    /// admitted through the streaming path additionally owns the `.ticks` store read by
-    /// the workload, while a scenario-launched job is evaluated from the shared parsed
-    /// in-memory frames selected by its recorded `scenario_id`.
+    /// `directory` is the project-local job storage holding the admitted job record and,
+    /// for a timeline job, receiving the one job-owned `.csv` result written one row per
+    /// evaluated tick; a timeline job admitted through the streaming path additionally
+    /// owns the `.ticks` store read by the workload, while a scenario-launched job is
+    /// evaluated from the shared parsed in-memory frames selected by its recorded
+    /// `scenario_id`.
     /// Complete requires every point and final progress; cancelled exposes no partial table.
     /// Runtime failures terminate the boot. Other failures terminate this job and release the queue.
     /// An unwinding evaluator must release its owned resources and remain usable for the next job;
@@ -50,6 +51,7 @@ pub trait JobEvaluation: Send + Sync {
 pub struct NumericalEvaluation<'a> {
     version: &'a str,
     scenarios: Arc<ParsedScenarios>,
+    writer: Arc<dyn ResultWriter>,
 }
 impl<'a> NumericalEvaluation<'a> {
     /// Bind the compatible engine version and the bundled scenarios, parsing
@@ -58,13 +60,23 @@ impl<'a> NumericalEvaluation<'a> {
         Ok(Self::with_scenarios(
             version,
             ScenarioCatalog::bundled().parse()?,
+            Arc::new(CsvResultWriter),
         ))
     }
 
     /// Bind an already-parsed scenario set shared with the routing layer, so
-    /// a scenario job and its launch route read the same parsed definitions.
-    pub(crate) fn with_scenarios(version: &'a str, scenarios: Arc<ParsedScenarios>) -> Self {
-        Self { version, scenarios }
+    /// a scenario job and its launch route read the same parsed definitions,
+    /// together with the result writer publishing this evaluator's job results.
+    pub(crate) fn with_scenarios(
+        version: &'a str,
+        scenarios: Arc<ParsedScenarios>,
+        writer: Arc<dyn ResultWriter>,
+    ) -> Self {
+        Self {
+            version,
+            scenarios,
+            writer,
+        }
     }
 }
 impl JobEvaluation for NumericalEvaluation<'_> {
@@ -85,17 +97,31 @@ impl JobEvaluation for NumericalEvaluation<'_> {
             .as_str()
             .ok_or_else(|| crate::EvaluationFailure::Runtime("admitted job ID missing".into()))?;
         if let Configuration::Timeline(input) = &configuration {
-            let result_path = directory.join(format!("{id}.result"));
-            let results = ResultStore::new(&result_path);
+            let csv_path = directory.join(format!("{id}.csv"));
+            let writer: &dyn ResultWriter = self.writer.as_ref();
             if let Some(scenario_id) = job["scenario_id"].as_str() {
                 let scenario = self.scenarios.definition(scenario_id).ok_or_else(|| {
                     crate::EvaluationFailure::Runtime("unknown scenario id in job record".into())
                 })?;
-                return TimelineWorkload::new(input).controlled(scenario, &results, progress);
+                return TimelineWorkload::new(input).controlled(
+                    scenario,
+                    writer,
+                    &csv_path,
+                    &job["provenance"],
+                    &job["configuration"],
+                    progress,
+                );
             }
             let store_path = directory.join(format!("{id}.ticks"));
             let store = TickStore::new(&store_path);
-            return TimelineWorkload::new(input).controlled(&store, &results, progress);
+            return TimelineWorkload::new(input).controlled(
+                &store,
+                writer,
+                &csv_path,
+                &job["provenance"],
+                &job["configuration"],
+                progress,
+            );
         }
         Workload::new(configuration).controlled(progress)
     }

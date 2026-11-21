@@ -142,25 +142,62 @@ fn completed_summary(outcome: Result<EvaluationOutcome, EvaluationFailure>) -> V
     }
 }
 
-fn stored_rows(directory: &std::path::Path) -> Value {
-    let rows: Vec<Value> = crate::result_store::ResultStore::new(
-        &directory.join("9c384ad3-17f8-42a3-ab88-31c15d9249c2.result"),
-    )
-    .reader()
-    .expect("open result store")
-    .collect::<Result<_, _>>()
-    .expect("read result rows");
-    rows.iter()
-        .map(|row| json!([row["tick"], row["ue_position_m"]]))
-        .collect()
+fn csv_rows(directory: &std::path::Path) -> Result<Value, Failure> {
+    let path = directory.join("9c384ad3-17f8-42a3-ab88-31c15d9249c2.csv");
+    let text = std::fs::read_to_string(&path)?;
+    let mut lines = text.split("\r\n").filter(|line| !line.is_empty());
+    let mut header = None;
+    let mut metadata = 0usize;
+    let mut rows = Vec::new();
+    for line in lines.by_ref() {
+        if line.starts_with("# ") {
+            metadata += 1;
+            continue;
+        }
+        header = Some(line.split(',').map(str::to_owned).collect::<Vec<_>>());
+        break;
+    }
+    let header = header.ok_or("CSV result header missing")?;
+    if metadata != 2 {
+        return Err("CSV result metadata section must carry two entries".into());
+    }
+    for line in lines {
+        let record = line.split(',').collect::<Vec<_>>();
+        if record.len() != header.len() {
+            return Err("CSV row width differs from its header".into());
+        }
+        let row: serde_json::Map<String, Value> = header
+            .iter()
+            .zip(record)
+            .map(|(name, field)| {
+                let key = name
+                    .split_once(" [")
+                    .map_or(name.as_str(), |(key, _)| key)
+                    .to_owned();
+                let value = field
+                    .parse::<f64>()
+                    .map_or_else(|_| json!(field), |number| json!(number));
+                (key, value)
+            })
+            .collect();
+        rows.push(json!([
+            row["tick"],
+            [
+                row["ue_position_m_x"],
+                row["ue_position_m_y"],
+                row["ue_position_m_z"]
+            ]
+        ]));
+    }
+    Ok(Value::Array(rows))
 }
 
-fn completed_store_rows(directory: &std::path::Path, job: &Value) -> Result<Value, Failure> {
+fn completed_csv_rows(directory: &std::path::Path, job: &Value) -> Result<Value, Failure> {
     let outcome = NumericalEvaluation::bundled(env!("CARGO_PKG_VERSION"))
         .expect("parse the bundled scenarios")
         .evaluate(job, directory, &Boundary::new(2));
     completed_summary(outcome);
-    Ok(stored_rows(directory))
+    csv_rows(directory)
 }
 
 #[test]
@@ -177,11 +214,11 @@ fn evaluates_the_stored_tick_from_the_job_owned_store() {
 }
 
 #[test]
-fn appends_the_evaluated_row_to_the_job_owned_result_store() {
+fn writes_the_evaluated_row_to_the_job_owned_csv_result() {
     let (directory, job) = timeline_with_store();
     assert_eq!(
-        completed_store_rows(directory.path(), &job).expect("evaluate and read the result store"),
-        json!([[0, [100.0, 0.0, 1.5]]]),
+        completed_csv_rows(directory.path(), &job).expect("evaluate and read the CSV result"),
+        json!([[0.0, [100.0, 0.0, 1.5]]]),
         "the stored tick must be evaluated as row zero with its own geometry"
     );
 }

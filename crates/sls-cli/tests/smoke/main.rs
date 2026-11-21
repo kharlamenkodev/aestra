@@ -88,6 +88,15 @@ fn leaves_an_uninitialized_project_untouched_when_requesting_help() {
     );
 }
 
+macro_rules! assert_oriented_gain {
+    ($workflow:expr, $expected:expr) => {{
+        let observed = $workflow.observe().expect("complete oriented job through compiled client/server");
+        let gain = observed.as_f64().expect("completed gNodeB gain must be a number");
+        let expected: f64 = $expected;
+        assert!((gain-expected).abs() <= 1e-9,
+            "expected completed gNodeB gain {expected} dBi, observed {gain} dBi; absolute tolerance 1e-9 dB");
+    }};
+}
 #[test]
 fn redraws_the_monitor_on_a_real_terminal() {
     assert_eq!(
@@ -99,38 +108,6 @@ fn redraws_the_monitor_on_a_real_terminal() {
     );
 }
 
-#[test]
-fn exports_readable_csv_with_the_real_executable() {
-    let observed = Workflow::new("element-result-export-smoke")
-        .observe()
-        .expect("complete and export a supported scalar job");
-    assert_eq!(
-        observed["csv"], "gain_dbi [dBi],zenith_deg [deg],azimuth_deg [deg]\r\n2,122.5,32.5\r\n",
-        "the real export command must write a readable unit-bearing CSV row"
-    );
-}
-
-#[test]
-fn exports_a_unit_manifest_with_the_real_executable() {
-    let observed = Workflow::new("element-result-export-smoke")
-        .observe()
-        .expect("complete and export a supported scalar job");
-    let expected = serde_json::from_str::<serde_json::Value>(r#"[{"key":"gain_dbi","unit":"dBi","kind":"number"},{"key":"zenith_deg","unit":"deg","kind":"number"},{"key":"azimuth_deg","unit":"deg","kind":"number"}]"#).expect("decode independent manifest reference");
-    assert_eq!(
-        observed["manifest"]["columns"], expected,
-        "the real export command must write a manifest naming every column and unit"
-    );
-}
-
-macro_rules! assert_oriented_gain {
-    ($workflow:expr, $expected:expr) => {{
-        let observed = $workflow.observe().expect("complete oriented job through compiled client/server");
-        let gain = observed.as_f64().expect("completed gNodeB gain must be a number");
-        let expected: f64 = $expected;
-        assert!((gain-expected).abs() <= 1e-9,
-            "expected completed gNodeB gain {expected} dBi, observed {gain} dBi; absolute tolerance 1e-9 dB");
-    }};
-}
 #[test]
 fn completes_an_oriented_endpoint_job_with_an_off_boresight_gain() {
     assert_oriented_gain!(Workflow::new("endpoints-wait"), 5.0);

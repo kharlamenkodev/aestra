@@ -2,11 +2,11 @@
 //! the 30 000-tick scenario behind the second New Simulation card, submitted
 //! through the public HTTP API exactly as the browser preset pipeline submits
 //! it (static admission, then the tick stream with its declared tick count),
-//! with the promised SNR parabola asserted from the public `/result` table.
+//! with the promised SNR parabola asserted from the job-owned CSV result.
 //!
 //! Deep suite: this fixture runs the full 30 000-tick scenario through the real
-//! service code and reads a ~20 MB result table, so it is classified deep (a
-//! full process/resource check), not a fast isolated check.
+//! service code and reads a multi-megabyte CSV result, so it is classified deep
+//! (a full process/resource check), not a fast isolated check.
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -153,13 +153,31 @@ impl PresetService {
     }
 
     fn snr_samples(&self, id: &str) -> Result<[f64; 3], Failure> {
-        let result = self.get(&format!("{}/{id}/result", self.jobs))?;
-        let rows = result["observation"]["rows"]
-            .as_array()
-            .ok_or("result rows missing")?;
+        let text = std::fs::read_to_string(
+            self._project
+                .path()
+                .join(".sls/jobs")
+                .join(format!("{id}.csv")),
+        )?;
+        let mut lines = text.split("\r\n").filter(|line| !line.is_empty());
+        let header_line = loop {
+            let line = lines.next().ok_or("CSV result header missing")?;
+            if !line.starts_with("# ") {
+                break line;
+            }
+        };
+        let header = header_line.split(',').collect::<Vec<_>>();
+        let snr_column = header
+            .iter()
+            .position(|name| *name == "snr_db [dB]")
+            .ok_or("snr_db column missing from the CSV header")?;
+        let rows = lines
+            .map(|line| line.split(',').collect::<Vec<_>>())
+            .collect::<Vec<_>>();
         let snr_db = |index: usize| {
             rows.get(index)
-                .and_then(|row| row["snr_db"].as_f64())
+                .and_then(|row| row.get(snr_column))
+                .and_then(|cell| cell.parse::<f64>().ok())
                 .ok_or("snr_db missing from the result row")
         };
         Ok([snr_db(0)?, snr_db(CROSSING_TICK)?, snr_db(LAST_TICK)?])

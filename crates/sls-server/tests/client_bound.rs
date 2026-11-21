@@ -55,20 +55,20 @@ impl SlowResponder {
             handle: Some(handle),
         }
     }
-    /// The raw export observation against this responder, responder joined.
+    /// The raw observation against this responder, responder joined.
     fn observation(&self) -> (u16, Vec<u8>) {
         let responder = self.respond();
         HttpClient::new(responder.port())
-            .raw("/v1/projects/project/jobs/job/export?format=csv")
-            .expect("raw export within its thirty-second bound")
+            .raw("/v1/projects/project/jobs/job/result")
+            .expect("raw response within its thirty-second bound")
     }
 }
 
 #[test]
-fn raw_export_survives_a_response_past_the_interactive_bound() {
+fn raw_response_survives_a_response_past_the_interactive_bound() {
     assert_eq!(
         SlowResponder::new(Duration::from_secs(2)).observation(),
         (200, b"ok".to_vec()),
-        "a slow raw export response must complete within the export bound"
+        "a slow raw response must complete within the extended bound"
     );
 }

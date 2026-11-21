@@ -162,12 +162,13 @@ fn reports_nonpositive_carrier_as_invalid() {
 }
 #[test]
 fn withholds_invalid_propagation_results() {
+    let job = Input::new(Some(("/geometry/distance_m", json!(0))))
+        .case()
+        .terminal()
+        .expect("observe the failed job record");
     assert_eq!(
-        Input::new(Some(("/geometry/distance_m", json!(0))))
-            .case()
-            .result()
-            .expect("inspect failed result")["code"],
-        "result_not_available",
+        json!({"state": job["state"], "result": job["result"].is_null()}),
+        json!({"state": "failed", "result": true}),
         "invalid geometry must never return plausible attenuation"
     );
 }

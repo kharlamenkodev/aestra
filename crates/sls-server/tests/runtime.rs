@@ -207,8 +207,8 @@ fn keeps_repeated_queue_cancel_stable() {
 fn withholds_cancelled_results() {
     assert_eq!(
         CancelCase::new(CancelMoment::Running, "result_status", false).observation(),
-        json!(409),
-        "cancelled jobs must not expose a successful result"
+        json!(404),
+        "cancelled jobs must not expose a result over the retired result route"
     );
 }
 
@@ -379,7 +379,7 @@ fn preserves_angular_completed_point_progress() {
 fn withholds_partial_angular_results() {
     assert_eq!(
         SweepCase::new(true, "result_status").observation(),
-        json!(409),
+        json!(404),
         "interrupted angular rows must never become a complete result"
     );
 }
@@ -403,7 +403,7 @@ fn preserves_distance_completed_point_progress() {
 fn withholds_partial_distance_results() {
     assert_eq!(
         SweepCase::new(false, "result_status").observation(),
-        json!(409),
+        json!(404),
         "interrupted distance rows must never become a complete result"
     );
 }

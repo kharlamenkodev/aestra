@@ -29,6 +29,27 @@ pub trait Observation {
     fn observe(&self) -> Result<serde_json::Value, Failure>;
 }
 
+/// The historical result envelope of one recorded job, composed from the
+/// immutable job record and replacing the retired `/result` route.
+pub(super) struct RecordedResult<'a> {
+    record: &'a serde_json::Value,
+}
+impl<'a> RecordedResult<'a> {
+    /// Bind the job record without validating it.
+    pub(super) fn new(record: &'a serde_json::Value) -> Self {
+        Self { record }
+    }
+    /// The `{job_id, configuration, provenance, observation}` envelope.
+    pub(super) fn envelope(&self) -> serde_json::Value {
+        serde_json::json!({
+            "job_id": self.record["id"],
+            "configuration": self.record["configuration"],
+            "provenance": self.record["provenance"],
+            "observation": self.record["result"],
+        })
+    }
+}
+
 pub struct Workflow<'a> {
     scenario: &'a str,
 }
@@ -194,9 +215,8 @@ impl Observation for Workflow<'_> {
                 &runtime,
                 &project,
                 &client,
-                record.port,
                 record.pid,
-                self.scenario == "evaluation-export",
+                self.scenario == "evaluation-csv",
             )
             .observe();
             #[cfg(not(target_os = "linux"))]
@@ -204,8 +224,7 @@ impl Observation for Workflow<'_> {
                 &runtime,
                 &project,
                 &client,
-                record.port,
-                self.scenario == "evaluation-export",
+                self.scenario == "evaluation-csv",
             )
             .observe();
         }
@@ -635,51 +654,6 @@ impl Observation for ElementWorkflow<'_> {
             .exchange("GET", &format!("/v1/projects/{id}/jobs"), None)?;
         let job = &jobs["items"][0];
         let job_id = job["id"].as_str().ok_or("job ID missing")?;
-        if self.scenario == "element-result-export-smoke" {
-            let output = self.project.join("exports");
-            let destination = output.to_str().ok_or("UTF-8 export directory")?;
-            let args = ["export", job_id, "--format", "csv", "--output", destination];
-            let export = Process::new(self.runtime, self.project, &args).launch()?;
-            let code = export.exit()?;
-            let read = |name: &str| -> Result<Vec<u8>, Failure> {
-                let path = output.join(format!("{job_id}.{name}"));
-                std::fs::read(&path).map_err(|error| {
-                    format!("read {} after export {code}: {error}", path.display()).into()
-                })
-            };
-            let csv = String::from_utf8(read("csv")?)?;
-            let manifest: serde_json::Value = serde_json::from_slice(&read("manifest.json")?)?;
-            (&self.monitor.stdin).write_all(b"r\n")?;
-            let view = self.monitor.view()?;
-            self.monitor.close()?;
-            return Ok(serde_json::json!({
-                "exit":code,
-                "view":view,
-                "csv":csv,
-                "manifest":manifest
-            }));
-        }
-        if self.scenario == "element-result-export" {
-            let command = format!("e {job_id}\n");
-            (&self.monitor.stdin).write_all(command.as_bytes())?;
-            let view = self.monitor.view()?;
-            self.monitor.close()?;
-            let read = |name: &str| -> Result<Vec<u8>, Failure> {
-                let path = self.project.join(format!("{job_id}.{name}"));
-                std::fs::read(&path)
-                    .map_err(|error| format!("read {}: {error}", path.display()).into())
-            };
-            let csv = String::from_utf8(read("csv")?)?;
-            let json: serde_json::Value = serde_json::from_slice(&read("json")?)?;
-            let manifest: serde_json::Value = serde_json::from_slice(&read("manifest.json")?)?;
-            return Ok(serde_json::json!({
-                "exit":code,
-                "view":view,
-                "csv":csv,
-                "json":json,
-                "manifest":manifest
-            }));
-        }
         if self.scenario == "element-detach" {
             let deadline = std::time::Instant::now() + Duration::from_secs(10);
             let state = loop {
@@ -705,13 +679,13 @@ impl Observation for ElementWorkflow<'_> {
             );
         }
         let result: serde_json::Value = serde_json::from_str(&output)?;
-        let (_, external) = self.client.exchange(
-            "GET",
-            &format!("/v1/projects/{id}/jobs/{job_id}/result"),
-            None,
-        )?;
         if self.scenario == "element-equivalence" {
-            return Ok(serde_json::json!(result == external));
+            let (_, record) =
+                self.client
+                    .exchange("GET", &format!("/v1/projects/{id}/jobs/{job_id}"), None)?;
+            return Ok(serde_json::json!(
+                result == RecordedResult::new(&record).envelope()
+            ));
         }
         Err("unknown element scenario".into())
     }

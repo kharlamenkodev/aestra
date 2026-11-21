@@ -121,7 +121,10 @@ impl JobRecords for Jobs<'_> {
         for entry in entries {
             let entry = entry?;
             if let Some(extension) = entry.path().extension() {
-                if ["pending", "lock", "progress", "ticks", "result"]
+                // A legacy `.result` store is tolerated so reopening a project
+                // written before the CSV result stays non-breaking; terminal
+                // cleanup discards it together with the job record.
+                if ["pending", "lock", "progress", "ticks", "csv", "result"]
                     .iter()
                     .any(|known| extension == *known)
                 {
@@ -467,14 +470,11 @@ impl JobLifecycle for JobState<'_> {
         job["finished_at"] = json!(OffsetDateTime::now_utc().format(&Rfc3339)?);
         self.publish(id, &job)?;
         if job["configuration"]["kind"] == "link.uma-los.timeline" && job["state"] != "succeeded" {
-            // The terminal record is committed first; cleaning up the partial table is
+            // The terminal record is committed first; cleaning up the partial CSV is
             // best-effort so a removal fault cannot strand the job as running.
-            let _ = crate::result_store::ResultStore::new(
-                &self
-                    .directory
-                    .join(format!("{}.result", Uuid::parse_str(id)?)),
-            )
-            .discard();
+            let _ = crate::result_writer::discard(
+                &self.directory.join(format!("{}.csv", Uuid::parse_str(id)?)),
+            );
         }
         Ok(())
     }
@@ -610,12 +610,10 @@ impl JobRecovery for Jobs<'_> {
                 interrupted["recovered_at"] = json!(now);
                 state.publish(id, &interrupted)?;
                 if interrupted["configuration"]["kind"] == "link.uma-los.timeline" {
-                    // An interrupted run may have appended partial rows; the record is
-                    // terminal without a result, so the partial table is best-effort cleanup.
-                    let _ = crate::result_store::ResultStore::new(
-                        &self.directory.join(format!("{id}.result")),
-                    )
-                    .discard();
+                    // An interrupted run may have written partial rows; the record is
+                    // terminal without a result, so the partial CSV is best-effort cleanup.
+                    let _ =
+                        crate::result_writer::discard(&self.directory.join(format!("{id}.csv")));
                 }
             }
         }

@@ -213,30 +213,80 @@ impl LaunchService {
         }
     }
 
-    /// The full streamed `/result` envelope of one succeeded scenario job.
-    fn result(&self, id: &str) -> Result<Value, Failure> {
-        let agent = ureq::Agent::config_builder()
-            .proxy(None)
-            .max_redirects(0)
-            .timeout_global(Some(Duration::from_secs(120)))
-            .http_status_as_error(false)
-            .build()
-            .new_agent();
-        let mut response = agent
-            .get(&format!(
-                "http://127.0.0.1:{}/v1/projects/{}/jobs/{id}/result",
-                self.port, self.project
-            ))
-            .call()?;
-        Ok(response
-            .body_mut()
-            .with_config()
-            .limit(64 * 1024 * 1024)
-            .read_json()?)
+    /// The job-owned CSV result of one succeeded scenario job, decoded with its
+    /// metadata section, unit-bearing header and one record per tick.
+    fn csv(&self, id: &str) -> Result<CsvResult, Failure> {
+        CsvResult::read(&self.job_root().join(format!("{id}.csv")))
     }
 
     fn job_root(&self) -> std::path::PathBuf {
         self.root.path().join(".sls/jobs")
+    }
+}
+
+/// One decoded job-owned CSV result: metadata entries, unit-bearing header,
+/// and one object per tick keyed by column name.
+struct CsvResult {
+    metadata: Vec<String>,
+    header: Vec<String>,
+    rows: Vec<Value>,
+}
+impl CsvResult {
+    fn read(path: &std::path::Path) -> Result<Self, Failure> {
+        let text = std::fs::read_to_string(path)?;
+        let mut metadata = Vec::new();
+        let mut lines = text.split("\r\n").filter(|line| !line.is_empty());
+        let header_line = loop {
+            let line = lines.next().ok_or("CSV result header missing")?;
+            if let Some(entry) = line.strip_prefix("# ") {
+                metadata.push(entry.to_owned());
+            } else {
+                break line;
+            }
+        };
+        let header = header_line
+            .split(',')
+            .map(|name| name.to_owned())
+            .collect::<Vec<_>>();
+        let mut rows = Vec::new();
+        for line in lines {
+            let record = line.split(',').collect::<Vec<_>>();
+            if record.len() != header.len() {
+                return Err("CSV row width differs from its header".into());
+            }
+            rows.push(Value::Object(
+                header
+                    .iter()
+                    .zip(record)
+                    .map(|(name, field)| {
+                        let key = name
+                            .split_once(" [")
+                            .map_or(name.as_str(), |(key, _)| key)
+                            .to_owned();
+                        let value = field
+                            .parse::<f64>()
+                            .map_or_else(|_| json!(field), |number| json!(number));
+                        (key, value)
+                    })
+                    .collect(),
+            ));
+        }
+        Ok(Self {
+            metadata,
+            header,
+            rows,
+        })
+    }
+    /// The metadata value of one key, decoded as JSON.
+    fn metadata(&self, key: &str) -> Result<Value, Failure> {
+        let entry = self
+            .metadata
+            .iter()
+            .find(|entry| entry.starts_with(&format!("{key}: ")))
+            .ok_or("CSV metadata key missing")?;
+        Ok(serde_json::from_str(
+            entry.trim_start_matches(&format!("{key}: ")),
+        )?)
     }
 }
 
@@ -248,14 +298,82 @@ fn launches_a_scenario_and_reaches_a_succeeded_result() {
         .expect("launch move-away");
     let id = admitted["id"].as_str().expect("admitted job id");
     let terminal = service.terminal(id).expect("poll to a terminal state");
-    let result = service.result(id).expect("read the succeeded result");
-    let rows = result["observation"]["rows"]
-        .as_array()
-        .expect("result rows");
+    let csv = service.csv(id).expect("read the job-owned CSV result");
     assert_eq!(
-        json!({"status": status, "state": terminal["state"], "rows": rows.len()}),
+        json!({"status": status, "state": terminal["state"], "rows": csv.rows.len()}),
         json!({"status": 202, "state": "succeeded", "rows": MOVE_AWAY_TICKS}),
         "the launched scenario must evaluate from memory to exactly the known tick count"
+    );
+}
+
+/// The full self-describing CSV result of one launched scenario: metadata
+/// round-trip, unit-bearing header, one row per tick and no legacy store.
+struct LaunchedCsv {
+    evidence: Value,
+}
+impl LaunchedCsv {
+    fn observed() -> Result<Self, Failure> {
+        let service = LaunchService::launch()?;
+        let (_, admitted) = service.launch_scenario("move-away")?;
+        let id = admitted["id"].as_str().ok_or("admitted job id missing")?;
+        let terminal = service.terminal(id)?;
+        if terminal["state"] != json!("succeeded") {
+            return Err(format!("launched scenario did not succeed: {terminal}").into());
+        }
+        let csv = service.csv(id)?;
+        Ok(Self {
+            evidence: json!({
+                "provenance": csv.metadata("provenance")?,
+                "configuration": csv.metadata("configuration")?,
+                "header": csv.header,
+                "rows": csv.rows.len(),
+                "legacy_store": service
+                    .job_root()
+                    .join(format!("{id}.result"))
+                    .try_exists()?,
+                "terminal_provenance": terminal["provenance"],
+                "terminal_configuration": terminal["configuration"],
+            }),
+        })
+    }
+}
+
+#[test]
+fn publishes_one_self_describing_csv_result() {
+    let observed = LaunchedCsv::observed().expect("launch move-away and read its CSV result");
+    let evidence = observed.evidence;
+    assert_eq!(
+        evidence,
+        json!({
+            "provenance": evidence["terminal_provenance"],
+            "configuration": evidence["terminal_configuration"],
+            "header": [
+                "tick [1]", "t_s [s]",
+                "gnb_position_m_x [m]", "gnb_position_m_y [m]", "gnb_position_m_z [m]",
+                "ue_position_m_x [m]", "ue_position_m_y [m]", "ue_position_m_z [m]",
+                "gnb_orientation_bearing_deg [deg]", "gnb_orientation_downtilt_deg [deg]",
+                "gnb_orientation_slant_deg [deg]",
+                "ue_orientation_bearing_deg [deg]", "ue_orientation_downtilt_deg [deg]",
+                "ue_orientation_slant_deg [deg]",
+                "gnb_element_gain_dbi [dBi]", "gnb_array_power_gain_linear [1]",
+                "gnb_total_gain_dbi [dBi]",
+                "ue_element_gain_dbi [dBi]", "ue_array_power_gain_linear [1]",
+                "ue_total_gain_dbi [dBi]",
+                "propagation_path_loss_db [dB]", "propagation_horizontal_distance_m [m]",
+                "propagation_spatial_distance_m [m]", "propagation_breakpoint_m [m]",
+                "propagation_branch",
+                "received_signal_w [W]", "received_signal_dbm [dBm]",
+                "noise_w [W]", "noise_dbm [dBm]", "snr_db [dB]",
+                "signal_integration_bandwidth_hz [Hz]",
+                "noise_equivalent_bandwidth_hz [Hz]"
+            ],
+            "rows": MOVE_AWAY_TICKS,
+            "legacy_store": false,
+            "terminal_provenance": evidence["terminal_provenance"],
+            "terminal_configuration": evidence["terminal_configuration"],
+        }),
+        "the CSV must round-trip the run's provenance and resolved configuration, carry \
+         every column unit, hold one row per tick, and leave no JSON-lines store"
     );
 }
 
@@ -440,10 +558,8 @@ impl LaunchedSnr {
         if terminal["state"] != json!("succeeded") {
             return Err(format!("launched scenario did not succeed: {terminal}").into());
         }
-        let result = service.result(id)?;
-        let rows = result["observation"]["rows"]
-            .as_array()
-            .ok_or("result rows missing")?;
+        let csv = service.csv(id)?;
+        let rows = &csv.rows;
         Ok(Self {
             start_db: rows[0]["snr_db"]
                 .as_f64()

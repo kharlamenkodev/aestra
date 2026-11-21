@@ -1,4 +1,5 @@
 use crate::Execution;
+use serde_json::json;
 use sls_scenario::Translation;
 use sls_server::{Exchange, Failure, HttpClient, Streaming};
 use std::path::Path;
@@ -92,13 +93,27 @@ impl Execution for Submission<'_> {
             }
             match job["state"].as_str() {
                 Some("succeeded") => {
-                    let (status, result) =
-                        self.client
-                            .exchange("GET", &format!("{path}/{id}/result"), None)?;
-                    if status != 200 {
-                        return Err(format!("result failed ({status}): {result}").into());
+                    if job.get("result").is_none() {
+                        return Err(format!("job {id} succeeded without a result").into());
                     }
-                    println!("{}", serde_json::to_string_pretty(&result)?);
+                    // Results are no longer served over HTTP: scalar observations
+                    // live in the immutable job record, and a timeline's rows live
+                    // in its job-owned CSV result on the project storage.
+                    let observation = if job["configuration"]["kind"] == "link.uma-los.timeline" {
+                        json!({"rows": crate::result_csv::TimelineCsv::new(
+                            self.project.join(".sls/jobs").join(format!("{id}.csv")),
+                        )
+                        .rows()?})
+                    } else {
+                        job["result"].clone()
+                    };
+                    let envelope = json!({
+                        "job_id": id,
+                        "configuration": job["configuration"],
+                        "provenance": job["provenance"],
+                        "observation": observation,
+                    });
+                    println!("{}", serde_json::to_string_pretty(&envelope)?);
                     return Ok(());
                 }
                 Some("cancelled") => return Err(format!("job {id} cancelled").into()),

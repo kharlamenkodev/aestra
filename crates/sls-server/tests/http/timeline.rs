@@ -1,4 +1,3 @@
-use super::export_support::{ExportCase, ExportObservation};
 use super::support::endpoints::{EndpointCase, EndpointObservation};
 use super::support::resources::{Boot, OwnedServer, Readiness};
 use super::support::space::{RuntimeSpace, TemporaryStorage};
@@ -8,11 +7,77 @@ use sls_server::{
     HttpService, JobEvaluation, NumericalEvaluation, Service, Streaming,
 };
 use std::io::{BufRead, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::Duration;
+
+/// One decoded CSV result file: metadata entries, the unit-bearing header and
+/// the row records keyed by their column names.
+struct CsvResult {
+    metadata: Vec<String>,
+    header: Vec<String>,
+    rows: Vec<Value>,
+}
+impl CsvResult {
+    fn read(path: &Path) -> Result<Self, Failure> {
+        let text = std::fs::read_to_string(path)?;
+        let mut metadata = Vec::new();
+        let mut lines = text.split("\r\n").filter(|line| !line.is_empty());
+        let header_line = loop {
+            let line = lines.next().ok_or("CSV result header missing")?;
+            if let Some(entry) = line.strip_prefix("# ") {
+                metadata.push(entry.to_owned());
+            } else {
+                break line;
+            }
+        };
+        let header = header_line
+            .split(',')
+            .map(|name| name.to_owned())
+            .collect::<Vec<_>>();
+        let mut rows = Vec::new();
+        for line in lines {
+            let record = line.split(',').collect::<Vec<_>>();
+            if record.len() != header.len() {
+                return Err("CSV row width differs from its header".into());
+            }
+            rows.push(Value::Object(
+                header
+                    .iter()
+                    .zip(record)
+                    .map(|(name, field)| {
+                        let key = name
+                            .split_once(" [")
+                            .map_or(name.as_str(), |(key, _)| key)
+                            .to_owned();
+                        let value = field
+                            .parse::<f64>()
+                            .map_or_else(|_| json!(field), |number| json!(number));
+                        (key, value)
+                    })
+                    .collect(),
+            ));
+        }
+        Ok(Self {
+            metadata,
+            header,
+            rows,
+        })
+    }
+    /// The metadata value of one key, decoded as JSON.
+    fn metadata(&self, key: &str) -> Result<Value, Failure> {
+        let entry = self
+            .metadata
+            .iter()
+            .find(|entry| entry.starts_with(&format!("{key}: ")))
+            .ok_or("CSV metadata key missing")?;
+        Ok(serde_json::from_str(
+            entry.trim_start_matches(&format!("{key}: ")),
+        )?)
+    }
+}
 
 struct Scenario {
     changes: Vec<(&'static str, Value)>,
@@ -48,8 +113,8 @@ impl Scenario {
         let job = run.admit().expect("admit the static scenario");
         job.stream(&self.frames())?;
         job.terminal()?;
-        let (_, result) = job.result()?;
-        projected(&result)
+        let csv = CsvResult::read(&run.project.csv_path(&job.id)?)?;
+        Ok(ProjectedSeries::new(&csv).series())
     }
     fn frame(position: f64) -> Value {
         json!({"ue":{"position_m":[position,0.0,1.5],
@@ -108,25 +173,42 @@ impl Scenario {
     }
 }
 
-/// The per-tick effective node state of a timeline result envelope.
-fn projected(result: &Value) -> Result<Value, Failure> {
-    let rows = result["observation"]["rows"]
-        .as_array()
-        .ok_or("timeline rows")?;
-    Ok(json!(
-        rows.iter()
-            .map(|row| {
-                json!({
-                    "tick": row["tick"],
-                    "t_s": row["t_s"],
-                    "gnb_position_m": row["gnb_position_m"],
-                    "ue_position_m": row["ue_position_m"],
-                    "gnb_orientation": row["gnb_orientation"],
-                    "ue_orientation": row["ue_orientation"],
+/// The per-tick effective node state of one timeline CSV result.
+struct ProjectedSeries<'a> {
+    csv: &'a CsvResult,
+}
+impl<'a> ProjectedSeries<'a> {
+    /// Bind the decoded CSV result without projecting it.
+    fn new(csv: &'a CsvResult) -> Self {
+        Self { csv }
+    }
+    /// The ordered per-tick series with the effective node state per tick.
+    fn series(&self) -> Value {
+        json!(
+            self.csv
+                .rows
+                .iter()
+                .map(|row| {
+                    json!({
+                        "tick": row["tick"],
+                        "t_s": row["t_s"],
+                        "gnb_position_m": [row["gnb_position_m_x"], row["gnb_position_m_y"], row["gnb_position_m_z"]],
+                        "ue_position_m": [row["ue_position_m_x"], row["ue_position_m_y"], row["ue_position_m_z"]],
+                        "gnb_orientation": {
+                            "bearing_deg": row["gnb_orientation_bearing_deg"],
+                            "downtilt_deg": row["gnb_orientation_downtilt_deg"],
+                            "slant_deg": row["gnb_orientation_slant_deg"],
+                        },
+                        "ue_orientation": {
+                            "bearing_deg": row["ue_orientation_bearing_deg"],
+                            "downtilt_deg": row["ue_orientation_downtilt_deg"],
+                            "slant_deg": row["ue_orientation_slant_deg"],
+                        },
+                    })
                 })
-            })
-            .collect::<Vec<_>>()
-    ))
+                .collect::<Vec<_>>()
+        )
+    }
 }
 
 struct NotifiedEvaluation {
@@ -229,29 +311,6 @@ impl StreamedService {
             wrong.1["code"]
         ]))
     }
-    /// Perform one raw GET, reporting chunked transfer framing and the decoded body.
-    fn streamed_get(&self, path: &str) -> Result<(u16, Option<String>, Value), Failure> {
-        let agent = ureq::Agent::config_builder()
-            .proxy(None)
-            .max_redirects(0)
-            .timeout_global(Some(Duration::from_secs(1)))
-            .http_status_as_error(false)
-            .build()
-            .new_agent();
-        let mut response = agent
-            .get(&format!("http://127.0.0.1:{}{path}", self.port))
-            .call()?;
-        let framing = response
-            .headers()
-            .get("transfer-encoding")
-            .and_then(|value| value.to_str().ok())
-            .map(str::to_owned);
-        Ok((
-            response.status().as_u16(),
-            framing,
-            response.body_mut().read_json()?,
-        ))
-    }
     /// Perform one raw POST with the supplied extra head lines and already-encoded body.
     fn raw_post(&self, path: &str, head: &str, body: &str) -> Result<(u16, Value), Failure> {
         let mut stream = std::net::TcpStream::connect(("127.0.0.1", self.port))?;
@@ -338,15 +397,11 @@ impl StreamedProject {
             .join(".sls/jobs")
             .join(format!("{id}.ticks")))
     }
-    fn result_path(&self, id: &str) -> Result<PathBuf, Failure> {
-        Ok(self
-            .root
-            .path()
-            .join(".sls/jobs")
-            .join(format!("{id}.result")))
+    fn csv_path(&self, id: &str) -> Result<PathBuf, Failure> {
+        Ok(self.root.path().join(".sls/jobs").join(format!("{id}.csv")))
     }
-    fn result_exists(&self, id: &str) -> Result<bool, Failure> {
-        Ok(self.result_path(id)?.try_exists()?)
+    fn csv_exists(&self, id: &str) -> Result<bool, Failure> {
+        Ok(self.csv_path(id)?.try_exists()?)
     }
 }
 impl Drop for StreamedProject {
@@ -421,12 +476,12 @@ impl AdmittedJob<'_> {
             }
         }
     }
-    fn result(&self) -> Result<(u16, Value), Failure> {
+    fn retired_route(&self, suffix: &str) -> Result<(u16, Value), Failure> {
         Ok(self
             .project
             .service
             .client
-            .exchange("GET", &self.path("/result"), None)?)
+            .exchange("GET", &self.path(suffix), None)?)
     }
     fn two_phase(&self, ticks: &[Value]) -> Result<Value, Failure> {
         let (streamed, _) = self.stream(ticks)?;
@@ -838,16 +893,16 @@ fn stores_ticks_in_the_job_owned_store() {
 
 fn expected_series() -> Value {
     json!([
-        {"tick":0,"t_s":0.0,"gnb_position_m":[0.0,0.0,25.0],"ue_position_m":[100.0,0.0,1.5],
+        {"tick":0.0,"t_s":0.0,"gnb_position_m":[0.0,0.0,25.0],"ue_position_m":[100.0,0.0,1.5],
          "gnb_orientation":{"bearing_deg":0.0,"downtilt_deg":0.0,"slant_deg":0.0},
          "ue_orientation":{"bearing_deg":180.0,"downtilt_deg":0.0,"slant_deg":0.0}},
-        {"tick":1,"t_s":0.0005,"gnb_position_m":[0.0,0.0,25.0],"ue_position_m":[100.005,0.0,1.5],
+        {"tick":1.0,"t_s":0.0005,"gnb_position_m":[0.0,0.0,25.0],"ue_position_m":[100.005,0.0,1.5],
          "gnb_orientation":{"bearing_deg":0.0,"downtilt_deg":0.0,"slant_deg":0.0},
          "ue_orientation":{"bearing_deg":180.0,"downtilt_deg":0.0,"slant_deg":0.0}}])
 }
 
 #[test]
-fn returns_the_full_time_series_from_result() {
+fn returns_the_full_time_series_from_the_csv_result() {
     assert_eq!(
         Scenario::new(None)
             .series()
@@ -857,24 +912,93 @@ fn returns_the_full_time_series_from_result() {
     );
 }
 
-struct StreamedResult;
-impl StreamedResult {
+struct WrittenCsvResult;
+impl WrittenCsvResult {
     fn evidence() -> Result<Value, Failure> {
         let run = Streamed::launch()?;
         let job = run.admit()?;
         job.stream(&Scenario::new(None).frames())?;
-        job.terminal()?;
-        let (status, framing, result) = run.project.service.streamed_get(&job.path("/result"))?;
-        Ok(json!([status, framing, projected(&result)?]))
+        let terminal = job.terminal()?;
+        let csv = CsvResult::read(&run.project.csv_path(&job.id)?)?;
+        let cells = |row: &Value| {
+            json!({
+                "tick": row["tick"],
+                "t_s": row["t_s"],
+                "gnb_position_m_x": row["gnb_position_m_x"],
+                "gnb_position_m_y": row["gnb_position_m_y"],
+                "gnb_position_m_z": row["gnb_position_m_z"],
+                "ue_position_m_x": row["ue_position_m_x"],
+                "ue_position_m_y": row["ue_position_m_y"],
+                "ue_position_m_z": row["ue_position_m_z"],
+                "gnb_orientation_bearing_deg": row["gnb_orientation_bearing_deg"],
+                "gnb_orientation_downtilt_deg": row["gnb_orientation_downtilt_deg"],
+                "gnb_orientation_slant_deg": row["gnb_orientation_slant_deg"],
+                "ue_orientation_bearing_deg": row["ue_orientation_bearing_deg"],
+                "ue_orientation_downtilt_deg": row["ue_orientation_downtilt_deg"],
+                "ue_orientation_slant_deg": row["ue_orientation_slant_deg"],
+                "gnb_total_gain_dbi": row["gnb_total_gain_dbi"],
+                "propagation_path_loss_db": row["propagation_path_loss_db"],
+                "snr_db": row["snr_db"],
+            })
+        };
+        Ok(json!({
+            "provenance": csv.metadata("provenance")?,
+            "configuration": csv.metadata("configuration")?,
+            "header": csv.header,
+            "first": cells(&csv.rows[0]),
+            "second": cells(&csv.rows[1]),
+            "legacy_result_store": run
+                .project
+                .root
+                .path()
+                .join(".sls/jobs")
+                .join(format!("{}.result", job.id))
+                .try_exists()?,
+            "terminal_provenance": terminal["provenance"],
+            "terminal_configuration": terminal["configuration"],
+        }))
     }
 }
 
 #[test]
-fn returns_the_streamed_time_series_from_result() {
+fn writes_the_csv_result_to_the_job_store() {
+    let evidence = WrittenCsvResult::evidence().expect("read the written CSV result");
     assert_eq!(
-        StreamedResult::evidence().expect("read the streamed timeline series"),
-        json!([200, "chunked", expected_series()]),
-        "the timeline result must stream chunked from the result store with the full ordered series"
+        evidence,
+        json!({
+            "provenance": evidence["terminal_provenance"],
+            "configuration": evidence["terminal_configuration"],
+            "header": expected_timeline_columns(),
+            "first": {
+                "tick": 0.0, "t_s": 0.0,
+                "gnb_position_m_x": 0.0, "gnb_position_m_y": 0.0, "gnb_position_m_z": 25.0,
+                "ue_position_m_x": 100.0, "ue_position_m_y": 0.0, "ue_position_m_z": 1.5,
+                "gnb_orientation_bearing_deg": 0.0, "gnb_orientation_downtilt_deg": 0.0,
+                "gnb_orientation_slant_deg": 0.0,
+                "ue_orientation_bearing_deg": 180.0, "ue_orientation_downtilt_deg": 0.0,
+                "ue_orientation_slant_deg": 0.0,
+                "gnb_total_gain_dbi": 19.54447437074251,
+                "propagation_path_loss_db": 83.13815667685238,
+                "snr_db": 83.87447947566167,
+            },
+            "second": {
+                "tick": 1.0, "t_s": 0.0005,
+                "gnb_position_m_x": 0.0, "gnb_position_m_y": 0.0, "gnb_position_m_z": 25.0,
+                "ue_position_m_x": 100.005, "ue_position_m_y": 0.0, "ue_position_m_z": 1.5,
+                "gnb_orientation_bearing_deg": 0.0, "gnb_orientation_downtilt_deg": 0.0,
+                "gnb_orientation_slant_deg": 0.0,
+                "ue_orientation_bearing_deg": 180.0, "ue_orientation_downtilt_deg": 0.0,
+                "ue_orientation_slant_deg": 0.0,
+                "gnb_total_gain_dbi": 19.544522294387733,
+                "propagation_path_loss_db": 83.13860938905819,
+                "snr_db": 83.87412261074631,
+            },
+            "legacy_result_store": false,
+            "terminal_provenance": evidence["terminal_provenance"],
+            "terminal_configuration": evidence["terminal_configuration"],
+        }),
+        "the CSV must embed the run's provenance and configuration, carry every unit, \
+         and reproduce the flattened per-tick values without any JSON-lines store"
     );
 }
 
@@ -883,14 +1007,14 @@ fn failure_evidence(frames: Vec<Value>) -> Result<Value, Failure> {
     let job = run.admit()?;
     job.stream(&frames)?;
     let terminal = job.terminal()?;
-    let (status, problem) = job.result()?;
+    let (status, problem) = job.retired_route("/result")?;
     Ok(json!([
         terminal["state"].clone(),
         terminal["error"]["code"].clone(),
         terminal["result"].is_null(),
         status,
         problem["code"].clone(),
-        !run.project.result_exists(&job.id)?,
+        !run.project.csv_exists(&job.id)?,
     ]))
 }
 
@@ -899,8 +1023,8 @@ fn expected_zero_distance_failure() -> Value {
         json!("failed"),
         json!("invalid_link_budget_input"),
         true,
-        json!(409),
-        json!("result_not_available"),
+        json!(404),
+        json!("route_not_found"),
         true,
     ])
 }
@@ -920,8 +1044,8 @@ fn expected_height_failure() -> Value {
         json!("failed"),
         json!("unsupported_link_budget_input"),
         true,
-        json!(409),
-        json!("result_not_available"),
+        json!(404),
+        json!("route_not_found"),
         true,
     ])
 }
@@ -1056,16 +1180,12 @@ impl GatedTimeline {
         run.terminal()?;
         let (status, problem) = run.result_exchange()?;
         let id = run.admitted["id"].as_str().ok_or("admitted ID missing")?;
-        let store = run
+        let csv = run
             ._project
             .path()
             .join(".sls/jobs")
-            .join(format!("{id}.result"));
-        Ok(json!([
-            status,
-            problem["code"].clone(),
-            !store.try_exists()?
-        ]))
+            .join(format!("{id}.csv"));
+        Ok(json!([status, problem["code"].clone(), !csv.try_exists()?]))
     }
     fn completed_run(&self) -> Result<BoundRun, Failure> {
         let run = self.launch()?;
@@ -1114,25 +1234,31 @@ impl BoundRun {
             .exchange("GET", &format!("{}/{id}", self.path), None)?
             .1)
     }
+    /// One GET on the job record, whose thorough validation surfaces a damaged
+    /// timeline CSV as a structured invalid_run_record problem.
+    fn job_record(&self) -> Result<(u16, Value), Failure> {
+        let id = self.admitted["id"].as_str().ok_or("admitted ID missing")?;
+        Ok(self
+            .client
+            .exchange("GET", &format!("{}/{id}", self.path), None)?)
+    }
     fn short_summary_result(&self) -> Result<(u16, Value), Failure> {
         let id = self.admitted["id"].as_str().ok_or("admitted ID missing")?;
         let record_path = self._project.path().join(".sls/jobs").join(id);
         let mut record: Value = serde_json::from_slice(&std::fs::read(&record_path)?)?;
         record["result"]["rows"] = json!(1);
         std::fs::write(&record_path, serde_json::to_vec(&record)?)?;
-        Ok(self
-            .client
-            .exchange("GET", &format!("{}/{id}/result", self.path), None)?)
+        self.job_record()
     }
-    fn missing_store_result(&self) -> Result<(u16, Value), Failure> {
+    fn missing_csv_result(&self) -> Result<(u16, Value), Failure> {
         let id = self.admitted["id"].as_str().ok_or("admitted ID missing")?;
         std::fs::remove_file(
             self._project
                 .path()
                 .join(".sls/jobs")
-                .join(format!("{id}.result")),
+                .join(format!("{id}.csv")),
         )?;
-        self.result_exchange()
+        self.job_record()
     }
     fn cancel(&self) -> Result<u16, Failure> {
         let id = self.admitted["id"].as_str().ok_or("admitted ID missing")?;
@@ -1190,87 +1316,87 @@ fn reports_progress_per_tick() {
     );
 }
 
-/// One completed timeline whose job-owned result store has been damaged.
-struct DamagedStore<'a> {
+/// One completed timeline whose job-owned CSV result has been damaged.
+struct DamagedCsv<'a> {
     run: &'a BoundRun,
-    damage: fn(&std::path::Path),
+    damage: Damage,
 }
-impl<'a> DamagedStore<'a> {
+impl<'a> DamagedCsv<'a> {
     fn truncated(run: &'a BoundRun) -> Self {
         Self {
             run,
-            damage: truncate_store,
+            damage: Damage::Truncated,
         }
     }
     fn reordered_ticks(run: &'a BoundRun) -> Self {
         Self {
             run,
-            damage: reorder_store_ticks,
-        }
-    }
-    fn unflattenable_row(run: &'a BoundRun) -> Self {
-        Self {
-            run,
-            damage: break_store_row_position,
-        }
-    }
-    fn schema_invalid_row(run: &'a BoundRun) -> Self {
-        Self {
-            run,
-            damage: remove_store_row_convention,
+            damage: Damage::ReorderedTicks,
         }
     }
     fn rejection(&self) -> Result<(u16, Value), Failure> {
         let id = self.run.admitted["id"]
             .as_str()
             .ok_or("admitted ID missing")?;
-        let store = self
+        let path = self
             .run
             ._project
             .path()
             .join(".sls/jobs")
-            .join(format!("{id}.result"));
-        (self.damage)(&store);
-        Ok(self
-            .run
-            .client
-            .exchange("GET", &format!("{}/{id}/result", self.run.path), None)?)
+            .join(format!("{id}.csv"));
+        let csv = CsvResultFile::new(&path);
+        self.damage.apply(&csv);
+        self.run.job_record()
     }
 }
 
-fn truncate_store(store: &std::path::Path) {
-    let content = std::fs::read_to_string(store).expect("read result store");
-    let first = content.lines().next().expect("first store row");
-    std::fs::write(store, format!("{first}\n")).expect("shorten result store");
+/// One damage applied to a CSV result file before record validation reads it.
+enum Damage {
+    Truncated,
+    ReorderedTicks,
+}
+impl Damage {
+    fn apply(&self, file: &CsvResultFile<'_>) {
+        match self {
+            Self::Truncated => file.truncate(),
+            Self::ReorderedTicks => file.reorder_ticks(),
+        }
+    }
 }
 
-fn reorder_store_ticks(store: &std::path::Path) {
-    let content = std::fs::read_to_string(store).expect("read result store");
-    let mut lines = content.lines().map(str::to_owned).collect::<Vec<_>>();
-    lines[1] = lines[1].replacen("\"tick\":1", "\"tick\":0", 1);
-    std::fs::write(store, format!("{}\n", lines.join("\n"))).expect("rewrite store");
+/// One job-owned CSV result file bound for damage or inspection.
+struct CsvResultFile<'a> {
+    path: &'a Path,
 }
-
-/// Rewrite the first store row with the supplied mutation.
-fn damage_first_row(store: &std::path::Path, damage: impl FnOnce(&mut Value)) {
-    let content = std::fs::read_to_string(store).expect("read result store");
-    let mut lines = content.lines().map(str::to_owned).collect::<Vec<_>>();
-    let mut row: Value = serde_json::from_str(&lines[0]).expect("parse first store row");
-    damage(&mut row);
-    lines[0] = serde_json::to_string(&row).expect("serialize damaged row");
-    std::fs::write(store, format!("{}\n", lines.join("\n"))).expect("rewrite store");
-}
-
-fn break_store_row_position(store: &std::path::Path) {
-    damage_first_row(store, |row| row["gnb_position_m"] = json!([0.0, 0.0]));
-}
-
-fn remove_store_row_convention(store: &std::path::Path) {
-    damage_first_row(store, |row| {
-        row.as_object_mut()
-            .expect("row object")
-            .remove("bandwidth_convention");
-    });
+impl<'a> CsvResultFile<'a> {
+    fn new(path: &'a Path) -> Self {
+        Self { path }
+    }
+    fn lines(&self) -> Vec<String> {
+        std::fs::read_to_string(self.path)
+            .expect("read CSV result")
+            .split("\r\n")
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned)
+            .collect()
+    }
+    fn write(&self, lines: &[String]) {
+        std::fs::write(self.path, format!("{}\r\n", lines.join("\r\n")))
+            .expect("rewrite CSV result");
+    }
+    /// Keep the metadata section, the header and the first row only.
+    fn truncate(&self) {
+        self.write(&self.lines()[..4]);
+    }
+    /// Rewrite the last row's tick cell so the tick order disagrees with it.
+    fn reorder_ticks(&self) {
+        let mut lines = self.lines();
+        let last = lines.len() - 1;
+        let mut fields = lines[last].split(',').collect::<Vec<_>>();
+        fields[0] = "0";
+        lines[last] = fields.join(",");
+        self.write(&lines);
+    }
 }
 
 #[test]
@@ -1278,13 +1404,13 @@ fn rejects_a_persisted_timeline_with_a_missing_row() {
     let run = GatedTimeline::new(Scenario::static_wire())
         .completed_run()
         .expect("complete a timeline");
-    let (status, problem) = DamagedStore::truncated(&run)
+    let (status, problem) = DamagedCsv::truncated(&run)
         .rejection()
-        .expect("reject the damaged store");
+        .expect("reject the damaged CSV");
     assert_eq!(
         (status, problem["code"].clone()),
         (500, json!("invalid_run_record")),
-        "a persisted timeline whose store has fewer rows than the summary must be rejected"
+        "a persisted timeline whose CSV has fewer rows than the summary must be rejected"
     );
 }
 
@@ -1293,13 +1419,13 @@ fn rejects_a_persisted_timeline_with_an_out_of_order_tick() {
     let run = GatedTimeline::new(Scenario::static_wire())
         .completed_run()
         .expect("complete a timeline");
-    let (status, problem) = DamagedStore::reordered_ticks(&run)
+    let (status, problem) = DamagedCsv::reordered_ticks(&run)
         .rejection()
-        .expect("reject the damaged store");
+        .expect("reject the damaged CSV");
     assert_eq!(
         (status, problem["code"].clone()),
         (500, json!("invalid_run_record")),
-        "a persisted timeline whose store ticks do not match their indices must be rejected"
+        "a persisted timeline whose CSV ticks do not match their indices must be rejected"
     );
 }
 
@@ -1326,42 +1452,12 @@ fn rejects_a_succeeded_record_whose_summary_differs_from_its_snapshot() {
     );
 }
 
-#[test]
-fn rejects_a_succeeded_record_with_an_unflattenable_store_row() {
-    let run = GatedTimeline::new(Scenario::static_wire())
-        .completed_run()
-        .expect("complete a timeline");
-    let (status, problem) = DamagedStore::unflattenable_row(&run)
-        .rejection()
-        .expect("reject the unflattenable row");
-    assert_eq!(
-        (status, problem["code"].clone()),
-        (500, json!("invalid_run_record")),
-        "a stored row that cannot be flattened must be rejected by record validation, not mid-export"
-    );
-}
-
-#[test]
-fn rejects_a_succeeded_record_with_a_schema_invalid_store_row() {
-    let run = GatedTimeline::new(Scenario::static_wire())
-        .completed_run()
-        .expect("complete a timeline");
-    let (status, problem) = DamagedStore::schema_invalid_row(&run)
-        .rejection()
-        .expect("reject the schema-invalid row");
-    assert_eq!(
-        (status, problem["code"].clone()),
-        (500, json!("invalid_run_record")),
-        "a stored row that violates the persisted TimelineRow contract must be rejected"
-    );
-}
-
-/// One timeline whose result-store path is occupied by a directory, so terminal
-/// publication and the store discard both observe a storage fault.
+/// One timeline whose CSV result path is occupied by a directory, so writing
+/// the result and the terminal cleanup both observe a storage fault.
 fn occupied_result_evidence() -> Result<Value, Failure> {
     let run = Streamed::launch()?;
     let job = run.admit()?;
-    std::fs::create_dir(run.project.result_path(&job.id)?)?;
+    std::fs::create_dir(run.project.csv_path(&job.id)?)?;
     let terminal = {
         job.stream(&Scenario::new(None).frames())?;
         job.terminal()?
@@ -1376,20 +1472,20 @@ fn occupied_result_evidence() -> Result<Value, Failure> {
 }
 
 #[test]
-fn publishes_the_failed_record_and_keeps_the_worker_when_the_store_cannot_be_discarded() {
+fn publishes_the_failed_record_and_keeps_the_worker_when_the_csv_cannot_be_discarded() {
     assert_eq!(
-        occupied_result_evidence().expect("finish a timeline whose store cannot be discarded"),
+        occupied_result_evidence().expect("finish a timeline whose CSV cannot be discarded"),
         json!(["failed", "worker_evaluation_failed", "succeeded"]),
         "a discard fault after terminal publication must not strand the job or the worker"
     );
 }
 
-fn missing_store_listing_evidence() -> Result<Value, Failure> {
+fn missing_csv_listing_evidence() -> Result<Value, Failure> {
     let run = Streamed::launch()?;
     let job = run.admit()?;
     job.stream(&Scenario::new(None).frames())?;
     job.terminal()?;
-    std::fs::remove_file(run.project.result_path(&job.id)?)?;
+    std::fs::remove_file(run.project.csv_path(&job.id)?)?;
     let (status, problem) = run
         .project
         .service
@@ -1399,17 +1495,17 @@ fn missing_store_listing_evidence() -> Result<Value, Failure> {
 }
 
 #[test]
-fn rejects_a_listing_when_a_timeline_result_store_is_missing() {
+fn rejects_a_listing_when_a_timeline_result_csv_is_missing() {
     assert_eq!(
-        missing_store_listing_evidence().expect("reject the listing"),
+        missing_csv_listing_evidence().expect("reject the listing"),
         json!([500, "job_storage_error"]),
-        "a job listing must reject a succeeded timeline whose result store is missing"
+        "a job listing must reject a succeeded timeline whose result CSV is missing"
     );
 }
 
-/// One timeline left running with a partial result store when its service dies,
+/// One timeline left running with a partial CSV result when its service dies,
 /// then recovered by a fresh boot of the same project.
-fn interrupted_store_evidence() -> Result<Value, Failure> {
+fn interrupted_csv_evidence() -> Result<Value, Failure> {
     let runtime = RuntimeSpace::new("sls interrupt runtime ").directory()?;
     let project = RuntimeSpace::new("sls interrupt project ").directory()?;
     let path = runtime.path().to_owned();
@@ -1489,96 +1585,120 @@ fn interrupted_store_evidence() -> Result<Value, Failure> {
         return Err(format!("project reopen failed ({reopened})").into());
     }
     let (_, recovered) = client_b.exchange("GET", &format!("{path}/{id}"), None)?;
-    let store_exists = project
+    let csv_exists = project
         .path()
         .join(".sls/jobs")
-        .join(format!("{id}.result"))
+        .join(format!("{id}.csv"))
         .try_exists()?;
     Ok(json!([
         recovered["state"].clone(),
         recovered["error"]["code"].clone(),
-        !store_exists,
+        !csv_exists,
     ]))
 }
 
 #[test]
-fn discards_the_partial_result_store_when_recovery_interrupts_a_timeline() {
+fn discards_the_partial_csv_when_recovery_interrupts_a_timeline() {
     assert_eq!(
-        interrupted_store_evidence().expect("recover the interrupted timeline"),
+        interrupted_csv_evidence().expect("recover the interrupted timeline"),
         json!(["failed", "server_interrupted", true]),
-        "an interrupted timeline must be failed by recovery and its partial result store discarded"
+        "an interrupted timeline must be failed by recovery and its partial CSV discarded"
     );
 }
 
 #[test]
-fn fails_a_succeeded_record_with_a_missing_result_store() {
+fn fails_a_succeeded_record_with_a_missing_result_csv() {
     let run = GatedTimeline::new(Scenario::static_wire())
         .completed_run()
         .expect("complete a timeline");
     let (status, problem) = run
-        .missing_store_result()
-        .expect("reject the record without its result store");
+        .missing_csv_result()
+        .expect("reject the record without its result CSV");
     assert_eq!(
         (status, problem["code"].clone()),
         (500, json!("invalid_run_record")),
-        "a succeeded timeline record whose result store is missing must be an error"
+        "a succeeded timeline record whose result CSV is missing must be an error"
     );
 }
 
-struct TimelineManifest;
-impl TimelineManifest {
-    fn evidence(&self) -> Result<Value, Failure> {
-        let job =
-            ExportCase::new(Scenario::static_wire()).streamed_job(&Scenario::new(None).frames())?;
-        let (status, manifest) = job.manifest_response()?;
+/// The retired result routes of one succeeded timeline job.
+struct RetiredRoutes;
+impl RetiredRoutes {
+    fn evidence() -> Result<Value, Failure> {
+        let run = Streamed::launch()?;
+        let job = run.admit()?;
+        job.stream(&Scenario::new(None).frames())?;
+        job.terminal()?;
+        let result = job.retired_route("/result")?;
+        let export = job.retired_route("/export?format=csv")?;
+        let manifest = job.retired_route("/manifest")?;
         Ok(json!([
-            status,
-            manifest["row_count"],
-            manifest["schema_version"]
+            [result.0, result.1["code"].clone()],
+            [export.0, export.1["code"].clone()],
+            [manifest.0, manifest.1["code"].clone()],
         ]))
     }
 }
 
 #[test]
-fn serves_the_timeline_manifest_from_the_result_summary() {
+fn result_export_and_manifest_routes_return_404() {
     assert_eq!(
-        TimelineManifest
-            .evidence()
-            .expect("read the timeline manifest"),
-        json!([200, 2, 1]),
-        "the timeline manifest must carry the summary row count and the schema version"
+        RetiredRoutes::evidence().expect("probe the retired routes"),
+        json!([
+            [404, "route_not_found"],
+            [404, "route_not_found"],
+            [404, "route_not_found"]
+        ]),
+        "retired result, export and manifest routes must fall through to the 404 contract"
     );
 }
 
-struct TimelineExportFormat;
-impl TimelineExportFormat {
-    fn evidence(&self) -> Result<Value, Failure> {
-        let job =
-            ExportCase::new(Scenario::static_wire()).streamed_job(&Scenario::new(None).frames())?;
-        let rejected = job.export("?format=xml")?;
-        Ok(json!([rejected.status, rejected.value()?["code"]]))
+/// Job list, detail and cancellation of one completed timeline job.
+struct JobSurfaces;
+impl JobSurfaces {
+    fn evidence() -> Result<Value, Failure> {
+        let run = Streamed::launch()?;
+        let job = run.admit()?;
+        job.stream(&Scenario::new(None).frames())?;
+        job.terminal()?;
+        let (list_status, listed) =
+            run.project
+                .service
+                .client
+                .exchange("GET", &run.project.path, None)?;
+        let detail = job.job()?;
+        let (cancel_status, cancelled) =
+            run.project
+                .service
+                .client
+                .exchange("POST", &job.path("/cancel"), Some(&json!({})))?;
+        Ok(json!([
+            list_status,
+            listed["items"][0]["result"].clone(),
+            detail["state"].clone(),
+            cancel_status,
+            cancelled["state"].clone(),
+        ]))
     }
 }
 
 #[test]
-fn rejects_an_unknown_timeline_export_format_before_streaming() {
+fn job_list_detail_and_cancel_still_work() {
     assert_eq!(
-        TimelineExportFormat
-            .evidence()
-            .expect("reject the unknown export format"),
-        json!([400, "invalid_query"]),
-        "an unsupported timeline export format must fail with invalid_query"
+        JobSurfaces::evidence().expect("exercise the surviving job surfaces"),
+        json!([200, {"rows": 2}, "succeeded", 200, "succeeded"]),
+        "job list, detail and cancel must keep working without the result routes"
     );
 }
 
 #[test]
-fn returns_409_for_a_cancelled_timeline() {
+fn a_cancelled_job_publishes_no_csv() {
     assert_eq!(
         GatedTimeline::new(Scenario::static_wire())
             .cancelled_evidence()
             .expect("cancel a timeline at a tick boundary"),
-        json!([409, "result_not_available", true]),
-        "a timeline cancelled at a tick boundary must not expose a partial result or store"
+        json!([404, "route_not_found", true]),
+        "a timeline cancelled at a tick boundary must expose no result route and no partial CSV"
     );
 }
 
@@ -1619,131 +1739,6 @@ fn expected_timeline_columns() -> Value {
     ])
 }
 
-struct ExportedTimeline;
-impl ExportedTimeline {
-    fn observation(&self) -> Result<Value, Failure> {
-        let job =
-            ExportCase::new(Scenario::static_wire()).streamed_job(&Scenario::new(None).frames())?;
-        let csv = job.export("?format=csv")?;
-        let json = job.export("")?.value()?;
-        let rows = csv.csv_rows()?;
-        let cells = |row: usize| -> Result<Value, Failure> {
-            let row = rows.get(row).ok_or("CSV row missing")?;
-            Ok(json!({
-                "tick": row["tick"],
-                "t_s": row["t_s"],
-                "gnb_position_m_x": row["gnb_position_m_x"],
-                "gnb_position_m_y": row["gnb_position_m_y"],
-                "gnb_position_m_z": row["gnb_position_m_z"],
-                "ue_position_m_x": row["ue_position_m_x"],
-                "ue_position_m_y": row["ue_position_m_y"],
-                "ue_position_m_z": row["ue_position_m_z"],
-                "gnb_orientation_bearing_deg": row["gnb_orientation_bearing_deg"],
-                "gnb_orientation_downtilt_deg": row["gnb_orientation_downtilt_deg"],
-                "gnb_orientation_slant_deg": row["gnb_orientation_slant_deg"],
-                "ue_orientation_bearing_deg": row["ue_orientation_bearing_deg"],
-                "ue_orientation_downtilt_deg": row["ue_orientation_downtilt_deg"],
-                "ue_orientation_slant_deg": row["ue_orientation_slant_deg"],
-                "gnb_total_gain_dbi": row["gnb_total_gain_dbi"],
-                "propagation_path_loss_db": row["propagation_path_loss_db"],
-                "snr_db": row["snr_db"],
-            }))
-        };
-        Ok(json!({
-            "header": csv.csv_header()?,
-            "agree": super::export_support::normalized_numbers(&json["rows"]) == super::export_support::normalized_numbers(&rows),
-            "first": cells(0)?,
-            "second": cells(1)?,
-        }))
-    }
-}
-
-fn expected_export() -> Value {
-    json!({
-        "header": expected_timeline_columns(),
-        "agree": true,
-        "first": {
-            "tick": 0.0,
-            "t_s": 0.0,
-            "gnb_position_m_x": 0.0,
-            "gnb_position_m_y": 0.0,
-            "gnb_position_m_z": 25.0,
-            "ue_position_m_x": 100.0,
-            "ue_position_m_y": 0.0,
-            "ue_position_m_z": 1.5,
-            "gnb_orientation_bearing_deg": 0.0,
-            "gnb_orientation_downtilt_deg": 0.0,
-            "gnb_orientation_slant_deg": 0.0,
-            "ue_orientation_bearing_deg": 180.0,
-            "ue_orientation_downtilt_deg": 0.0,
-            "ue_orientation_slant_deg": 0.0,
-            "gnb_total_gain_dbi": 19.54447437074251,
-            "propagation_path_loss_db": 83.13815667685238,
-            "snr_db": 83.87447947566167,
-        },
-        "second": {
-            "tick": 1.0,
-            "t_s": 0.0005,
-            "gnb_position_m_x": 0.0,
-            "gnb_position_m_y": 0.0,
-            "gnb_position_m_z": 25.0,
-            "ue_position_m_x": 100.005,
-            "ue_position_m_y": 0.0,
-            "ue_position_m_z": 1.5,
-            "gnb_orientation_bearing_deg": 0.0,
-            "gnb_orientation_downtilt_deg": 0.0,
-            "gnb_orientation_slant_deg": 0.0,
-            "ue_orientation_bearing_deg": 180.0,
-            "ue_orientation_downtilt_deg": 0.0,
-            "ue_orientation_slant_deg": 0.0,
-            "gnb_total_gain_dbi": 19.544522294387733,
-            "propagation_path_loss_db": 83.13860938905819,
-            "snr_db": 83.87412261074631,
-        },
-    })
-}
-
-#[test]
-fn exports_the_timeline_as_json_and_csv() {
-    assert_eq!(
-        ExportedTimeline
-            .observation()
-            .expect("export the timeline both ways"),
-        expected_export(),
-        "JSON and CSV must expose the same two-row timeline with the contracted columns and values"
-    );
-}
-
-struct LargeExportedTimeline;
-impl LargeExportedTimeline {
-    fn evidence(&self) -> Result<Value, Failure> {
-        let (ticks, bytes) = Scenario::large(2000);
-        let job = ExportCase::new(Scenario::static_wire()).streamed_job(&ticks)?;
-        let exported = job.export("")?;
-        let rows = exported.value()?["rows"]
-            .as_array()
-            .ok_or("export rows")?
-            .len();
-        Ok(json!([
-            bytes > 65536,
-            exported.status,
-            exported.transfer_encoding,
-            rows
-        ]))
-    }
-}
-
-#[test]
-fn exports_a_large_timeline_through_the_chunked_path() {
-    assert_eq!(
-        LargeExportedTimeline
-            .evidence()
-            .expect("export a large streamed timeline"),
-        json!([true, 200, "chunked", 2000]),
-        "a large timeline must export row by row through the chunked streaming path"
-    );
-}
-
 /// One completed timeline as observed through the project job listing.
 struct ListedTimeline;
 impl ListedTimeline {
@@ -1767,32 +1762,5 @@ fn lists_a_succeeded_timeline_with_its_row_count_summary() {
         ListedTimeline::evidence().expect("list the succeeded timeline"),
         json!([200, {"rows": 2}]),
         "the job listing must carry the persisted row count summary without streaming the store"
-    );
-}
-
-/// One large completed timeline exported both ways, normalized for comparison.
-struct RowAgreement {
-    json: Value,
-    csv: Value,
-}
-impl RowAgreement {
-    fn observed() -> Result<Self, Failure> {
-        let (ticks, _) = Scenario::large(300);
-        let job = ExportCase::new(Scenario::static_wire()).streamed_job(&ticks)?;
-        let csv = job.export("?format=csv").and_then(|csv| csv.csv_rows())?;
-        let json = job.export("")?.value()?;
-        Ok(Self {
-            json: super::export_support::normalized_numbers(&json["rows"]),
-            csv: super::export_support::normalized_numbers(&csv),
-        })
-    }
-}
-
-#[test]
-fn keeps_json_and_csv_export_row_for_row_equal() {
-    let agreement = RowAgreement::observed().expect("export both representations of one run");
-    assert_eq!(
-        agreement.json, agreement.csv,
-        "every streamed row must agree between the JSON and CSV exports"
     );
 }

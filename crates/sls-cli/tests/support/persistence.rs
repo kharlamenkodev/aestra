@@ -55,7 +55,7 @@ impl RestartObservation for ReopenedMonitor<'_> {
         let (_, project) =
             next_client.exchange("POST", "/v1/projects", Some(&json!({"root":root})))?;
         let path = format!(
-            "/v1/projects/{}/jobs/{}/result",
+            "/v1/projects/{}/jobs/{}",
             project["id"].as_str().ok_or("project ID missing")?,
             original["job_id"].as_str().ok_or("job ID missing")?
         );

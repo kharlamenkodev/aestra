@@ -717,7 +717,9 @@ impl Observation for Ordering {
             ]));
         }
         if self.pointer == "pending_result" {
-            return Ok(server.exchange(0, &first, "GET", "/result")?.1["job_state"].clone());
+            // Results are no longer served over HTTP; a pending run's truthful
+            // state is exposed by the job record itself.
+            return Ok(server.exchange(0, &first, "GET", "")?.1["state"].clone());
         }
         if self.pointer == "busy" {
             return Ok(json!(
