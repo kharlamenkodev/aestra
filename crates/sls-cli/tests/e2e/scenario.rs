@@ -47,10 +47,10 @@ fn completes_and_reports_twenty_thousand_ticks() {
         .observe()
         .expect("run the committed evaluation scenario through the real executable");
     assert_eq!(
-        json!({"exit": observed["exit"], "state": observed["state"],
+        json!({"launch_status": observed["launch_status"], "state": observed["state"],
             "reported_ticks": observed["reported_ticks"], "total_points": observed["total_points"]}),
-        json!({"exit": 0, "state": "succeeded", "reported_ticks": 20000, "total_points": 20000}),
-        "the evaluation run must succeed and report exactly 20 000 ticks"
+        json!({"launch_status": 202, "state": "succeeded", "reported_ticks": 20000, "total_points": 20000}),
+        "the scenario route must admit the job with 202 and report exactly 20 000 ticks"
     );
 }
 

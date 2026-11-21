@@ -212,7 +212,6 @@ impl Observation for Workflow<'_> {
             // only on Linux; other platforms run the same workflow without it.
             #[cfg(target_os = "linux")]
             return EvaluationWorkflow::new(
-                &runtime,
                 &project,
                 &client,
                 record.pid,
@@ -220,13 +219,8 @@ impl Observation for Workflow<'_> {
             )
             .observe();
             #[cfg(not(target_os = "linux"))]
-            return EvaluationWorkflow::new(
-                &runtime,
-                &project,
-                &client,
-                self.scenario == "evaluation-csv",
-            )
-            .observe();
+            return EvaluationWorkflow::new(&project, &client, self.scenario == "evaluation-csv")
+                .observe();
         }
         if self.scenario.starts_with("element-") {
             return ElementWorkflow::new(&runtime, &project, &client, &first, self.scenario)

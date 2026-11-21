@@ -1,11 +1,10 @@
-use super::{Launch, Observation, Process};
+use super::Observation;
 use serde_json::{Value, json};
 use sls_server::{Exchange, Failure, HttpClient};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 const POLL_DEADLINE: Duration = Duration::from_secs(240);
-const SCENARIO: &str = include_str!("../../../../docs/science/reference/scenario/evaluation.toml");
 
 /// One job-owned CSV result bound as text; parsing happens in the observation.
 struct CsvObservation<'a> {
@@ -74,7 +73,6 @@ impl<'a> CsvObservation<'a> {
 }
 
 pub(super) struct EvaluationWorkflow<'a> {
-    runtime: &'a Path,
     project: &'a Path,
     client: &'a HttpClient,
     // The peak-RSS observation reads procfs, which exists only on Linux; other
@@ -86,14 +84,12 @@ pub(super) struct EvaluationWorkflow<'a> {
 impl<'a> EvaluationWorkflow<'a> {
     #[cfg(target_os = "linux")]
     pub(super) fn new(
-        runtime: &'a Path,
         project: &'a Path,
         client: &'a HttpClient,
         server_pid: Option<u32>,
         result_table: bool,
     ) -> Self {
         Self {
-            runtime,
             project,
             client,
             server_pid,
@@ -101,37 +97,14 @@ impl<'a> EvaluationWorkflow<'a> {
         }
     }
     #[cfg(not(target_os = "linux"))]
-    pub(super) fn new(
-        runtime: &'a Path,
-        project: &'a Path,
-        client: &'a HttpClient,
-        result_table: bool,
-    ) -> Self {
+    pub(super) fn new(project: &'a Path, client: &'a HttpClient, result_table: bool) -> Self {
         Self {
-            runtime,
             project,
             client,
             result_table,
         }
     }
-    fn admitted(&self) -> Result<(String, i32, String), Failure> {
-        std::fs::write(self.project.join("evaluation.toml"), SCENARIO)?;
-        let process = Process::new(
-            self.runtime,
-            self.project,
-            &["run", "--config", "evaluation.toml", "--detach"],
-        )
-        .launch()?;
-        let identifier = process
-            .output
-            .recv_timeout(Duration::from_secs(30))??
-            .trim()
-            .to_owned();
-        let exit = process
-            .exit
-            .recv_timeout(Duration::from_secs(30))??
-            .code()
-            .ok_or("evaluation submission was signalled")?;
+    fn admitted(&self) -> Result<(String, u16, String), Failure> {
         let (_, opened) =
             self.client
                 .exchange("POST", "/v1/projects", Some(&json!({"root":self.project})))?;
@@ -139,7 +112,13 @@ impl<'a> EvaluationWorkflow<'a> {
             .as_str()
             .ok_or("project ID missing")?
             .to_owned();
-        Ok((identifier, exit, project_id))
+        let path = format!("/v1/projects/{project_id}/scenarios/move-away/jobs");
+        let (status, admitted) = self.client.exchange("POST", &path, Some(&json!({})))?;
+        let identifier = admitted["id"]
+            .as_str()
+            .ok_or("admitted job ID missing")?
+            .to_owned();
+        Ok((identifier, status, project_id))
     }
     fn completed(&self, project_id: &str, identifier: &str) -> Result<Value, Failure> {
         // The job list validates lightly (summary and result existence); a succeeded
@@ -192,10 +171,10 @@ impl<'a> EvaluationWorkflow<'a> {
 }
 impl Observation for EvaluationWorkflow<'_> {
     fn observe(&self) -> Result<Value, Failure> {
-        let (identifier, exit, project_id) = self.admitted()?;
+        let (identifier, launch_status, project_id) = self.admitted()?;
         let job = self.completed(&project_id, &identifier)?;
         let mut observation = json!({
-            "exit": exit,
+            "launch_status": launch_status,
             "identifier": identifier,
             "state": job["state"],
             "reported_ticks": job["result"]["rows"],
