@@ -207,7 +207,7 @@ impl StreamedService {
         })
     }
     fn evaluated(&self, id: &str) -> Result<bool, Failure> {
-        Ok(self.notify.recv_timeout(Duration::from_secs(30)).ok() == Some(id.to_owned()))
+        Ok(self.notify.recv_timeout(Duration::from_millis(20)).ok() == Some(id.to_owned()))
     }
     fn foreign_ticks_evidence(self: &Rc<Self>) -> Result<Value, Failure> {
         let foreign = self.open().expect("open the foreign project");
