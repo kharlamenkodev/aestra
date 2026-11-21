@@ -2,7 +2,6 @@ use super::{
     FrameContract, NodeLimits, Orientation, TimelineEvaluation, TimelineInput, TimelineWorkload,
 };
 use crate::result_writer::CsvResultWriter;
-use crate::tick_store::TickStore;
 use crate::workload::array::{BudgetInput, BudgetWorkload};
 use crate::workload::{Evaluation, ScalarObservation};
 use serde_json::{Value, json};
@@ -113,7 +112,6 @@ impl CsvObservation {
 
 struct Stored {
     _space: tempfile::TempDir,
-    path: PathBuf,
     csv: PathBuf,
 }
 struct Scenario {
@@ -160,19 +158,8 @@ impl Scenario {
             Some(root) => tempfile::tempdir_in(root).expect("owned store space"),
             None => tempfile::tempdir().expect("owned store space"),
         };
-        let path = space.path().join("scenario.ticks");
         let csv = space.path().join("scenario.csv");
-        let mut appender = TickStore::new(&path)
-            .appender()
-            .expect("open fixture appender");
-        for frame in self.ticks.as_array().expect("fixture frames") {
-            appender.append(frame).expect("append fixture tick");
-        }
-        Stored {
-            _space: space,
-            path,
-            csv,
-        }
+        Stored { _space: space, csv }
     }
     fn configuration(&self) -> Value {
         TimelineWorkload::new(&self.decoded())
@@ -203,20 +190,15 @@ impl Scenario {
     }
     fn rows(&self) -> Vec<Value> {
         let stored = self.stored();
-        let store = TickStore::new(&stored.path);
-        self.rows_via(&stored, &store)
-    }
-    fn memory_rows(&self) -> Vec<Value> {
-        let stored = self.stored();
         let frames = MemoryTicks::new(self.ticks.as_array().expect("fixture frames"));
         self.rows_via(&stored, &frames)
     }
     fn verdict(&self, progress: &dyn crate::EvaluationProgress) -> &'static str {
         let stored = self.stored();
-        let store = TickStore::new(&stored.path);
+        let frames = MemoryTicks::new(self.ticks.as_array().expect("fixture frames"));
         let writer = CsvResultWriter;
         match TimelineWorkload::new(&self.decoded()).controlled(
-            &store,
+            &frames,
             &writer,
             &stored.csv,
             &self.provenance(),
@@ -303,9 +285,9 @@ fn rejects_inline_ticks_at_admission() {
     assert_eq!(
         scenario
             .resolved()
-            .map_err(|message| message.contains("streamed")),
+            .map_err(|message| message.contains("server-owned")),
         Err(true),
-        "inline tick sequences must be rejected so scenarios are streamed into job storage"
+        "inline tick sequences must be rejected so scenarios stay server-owned"
     );
 }
 
@@ -337,7 +319,7 @@ fn reresolves_the_completed_snapshot_after_tick_count_is_recorded() {
 }
 
 #[test]
-fn validates_a_streamed_frame_for_the_dynamic_nodes() {
+fn validates_a_frame_for_the_dynamic_nodes() {
     let frame = Scenario::verbatim_ticks()[0].clone();
     let accepted = Scenario::contract().frame(frame).expect("valid frame");
     assert_eq!(
@@ -356,7 +338,7 @@ fn rejects_a_frame_missing_a_dynamic_node() {
             .frame(frame)
             .map_err(|cause| cause.to_string()),
         Err("each tick must contain exactly the dynamic nodes".to_owned()),
-        "a frame missing a dynamic node must be rejected during streaming"
+        "a frame missing a dynamic node must be rejected by the frame contract"
     );
 }
 
@@ -370,7 +352,7 @@ fn rejects_a_frame_with_an_extra_node() {
             .frame(frame)
             .map_err(|cause| cause.to_string()),
         Err("each tick must contain exactly the dynamic nodes".to_owned()),
-        "a frame carrying a node that is not dynamic must be rejected during streaming"
+        "a frame carrying a node that is not dynamic must be rejected by the frame contract"
     );
 }
 
@@ -383,7 +365,7 @@ fn rejects_an_out_of_range_frame_position() {
             .frame(frame)
             .map_err(|cause| cause.to_string()),
         Err("position_m must be finite within [-10000,10000]".to_owned()),
-        "an out-of-range frame position must be rejected during streaming"
+        "an out-of-range frame position must be rejected by the frame contract"
     );
 }
 
@@ -396,7 +378,7 @@ fn rejects_an_out_of_range_frame_orientation() {
             .frame(frame)
             .map_err(|cause| cause.to_string()),
         Err("orientation must be finite within [-180,180]".to_owned()),
-        "an out-of-range frame orientation must be rejected during streaming"
+        "an out-of-range frame orientation must be rejected by the frame contract"
     );
 }
 
@@ -577,10 +559,10 @@ impl WritesTheCsvThroughTheSeamCase {
     fn observation(&self) -> (serde_json::Value, serde_json::Value) {
         let scenario = Scenario::valid();
         let stored = scenario.stored();
-        let store = TickStore::new(&stored.path);
+        let frames = MemoryTicks::new(scenario.ticks.as_array().expect("fixture frames"));
         let writer = CsvResultWriter;
         match TimelineWorkload::new(&scenario.decoded()).controlled(
-            &store,
+            &frames,
             &writer,
             &stored.csv,
             &scenario.provenance(),
@@ -659,16 +641,6 @@ fn writes_the_csv_through_the_seam() {
 }
 
 #[test]
-fn evaluates_in_memory_frames_identically_to_the_store() {
-    let scenario = Scenario::valid();
-    assert_eq!(
-        scenario.memory_rows(),
-        scenario.rows(),
-        "in-memory frames must produce identical CSV rows to the job-owned tick store"
-    );
-}
-
-#[test]
 fn classifies_a_malformed_memory_frame_as_a_frame_failure() {
     let scenario = Scenario::valid();
     let stored = scenario.stored();
@@ -686,8 +658,8 @@ fn classifies_a_malformed_memory_frame_as_a_frame_failure() {
         )
         .expect_err("a malformed in-memory frame must fail the job");
     assert!(
-        matches!(error, crate::workload::EvaluationFailure::Frames(_)),
-        "a memory-source parse fault must be a frame failure, never a tick store failure; observed {error:?}"
+        error.to_string().starts_with("tick frame failure: "),
+        "the frame failure must keep its classified message and cause; observed {error}"
     );
 }
 
@@ -785,6 +757,21 @@ impl<'a> IndependentBudget<'a> {
             "snr_db": self.observation["snr_db"],
         })
     }
+}
+
+#[test]
+fn reports_the_reference_gnb_total_gain_and_path_loss_per_tick() {
+    let rows = Scenario::valid().rows();
+    assert_eq!(
+        rows.iter()
+            .map(|row| { json!([row["gnb_total_gain_dbi"], row["propagation_path_loss_db"],]) })
+            .collect::<Vec<_>>(),
+        vec![
+            json!([19.54447437074251, 83.13815667685238]),
+            json!([19.544522294387733, 83.13860938905819]),
+        ],
+        "each tick must carry the pinned gNodeB total gain and UMa LOS path loss of the reference geometry"
+    );
 }
 
 #[test]

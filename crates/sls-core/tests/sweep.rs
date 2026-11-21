@@ -468,6 +468,47 @@ fn follows_the_analytic_half_wave_array_cut() {
         [2.0, 1.0, 0.08727580189782183, 0.0]
     );
 }
+
+/// The short-panel cut across negative azimuths, carried over from the
+/// retired server admission HTTP suite: a 1x2 gNodeB panel steered to local
+/// boresight sweeps the receiver direction from -30 to +30 degrees through
+/// boresight, so the coherent power peaks at exactly two elements in the
+/// middle sample. Reference: analytic uniform-linear-array factor
+/// |1 + e^(i pi sin(azimuth))|^2 / 4 at half-wave spacing; tolerance 1e-9 linear.
+#[test]
+fn follows_the_analytic_short_panel_cut_across_negative_azimuths() {
+    let endpoint = |bearing: f64, rows: u32, columns: u32| {
+        SweepEndpoint::new(
+            Antenna::new(
+                Orientation::new(bearing, 0.0, 0.0),
+                Parameters::new(65.0, 65.0, 8.0, 30.0, 30.0),
+            ),
+            Panel::new(rows, columns, 0.5, 0.5),
+            Steering::LocalBoresight,
+        )
+    };
+    let points = AngularSweep::new(
+        AngularGrid::new(
+            AngularAxis::new(90.0, 90.0, 1, AxisEnd::Included),
+            AngularAxis::new(-30.0, 30.0, 3, AxisEnd::Included),
+        ),
+        599584916.0,
+        [0.0; 3],
+        100.0,
+        endpoint(0.0, 1, 2),
+        endpoint(180.0, 1, 1),
+    )
+    .points()
+    .expect("analytic negative-azimuth cut");
+    let powers: Vec<f64> = points
+        .iter()
+        .map(|point| {
+            let [re, im] = point.array_factors().expect("sweep factors")[0];
+            re * re + im * im
+        })
+        .collect();
+    assert_powers!(powers, [1.0, 2.0, 1.0]);
+}
 #[test]
 fn reports_the_original_failure_at_a_later_point() {
     assert!(

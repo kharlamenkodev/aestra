@@ -29,7 +29,7 @@ pub(crate) struct TimelineInput {
     nodes: BTreeMap<String, NodeConfig>,
     #[serde(default)]
     ticks: Option<Vec<BTreeMap<String, TickState>>>,
-    /// Recorded by the server when streamed ticks complete; never client-supplied.
+    /// Recorded by the server at scenario admission; never client-supplied.
     #[serde(default)]
     tick_count: Option<u64>,
 }
@@ -145,12 +145,12 @@ impl Evaluation for TimelineWorkload<'_> {
         }
         if input.ticks.as_ref().is_some_and(|ticks| !ticks.is_empty()) {
             return Err(AdmissionError::Unsupported(
-                "timeline ticks must be streamed through POST /v1/projects/{id}/jobs/{job}/ticks",
+                "timeline ticks come from the server-owned scenario catalog",
             ));
         }
         if input.tick_count.is_some() {
             return Err(AdmissionError::Unsupported(
-                "tick_count is recorded when streamed ticks complete",
+                "tick_count is recorded by the server at scenario admission",
             ));
         }
         let limits = NodeLimits::accepted();
@@ -315,7 +315,7 @@ pub(crate) trait TickFrames {
     /// Open an iterator over the ordered tick frames of this source.
     fn frames(&self) -> Result<Box<dyn Iterator<Item = Result<Value, Failure>> + '_>, Failure>;
     /// Classify one frame-level failure from this source, so a memory-source
-    /// parse fault is never mislabeled as a tick store failure.
+    /// parse fault is never mislabeled as a store failure.
     fn frame_failure(&self, cause: Failure) -> EvaluationFailure;
 }
 
@@ -433,7 +433,7 @@ impl BudgetReport for TimelineReport<'_> {
     }
 }
 
-/// The streamed-frame admission contract derived from an admitted scenario's nodes.
+/// The frame admission contract derived from a parsed scenario's nodes.
 pub(crate) struct FrameContract {
     dynamic: Vec<String>,
 }
@@ -453,7 +453,7 @@ impl FrameContract {
                 .unwrap_or_default(),
         }
     }
-    /// Validate one streamed tick frame and return its canonical storage form.
+    /// Validate one scenario tick frame and return its canonical storage form.
     pub(crate) fn frame(&self, line: Value) -> Result<Value, crate::Failure> {
         let frame: BTreeMap<String, TickState> = serde_json::from_value(line)?;
         if frame.len() != self.dynamic.len()

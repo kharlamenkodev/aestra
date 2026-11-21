@@ -72,3 +72,23 @@ fn raw_response_survives_a_response_past_the_interactive_bound() {
         "a slow raw response must complete within the extended bound"
     );
 }
+
+#[test]
+fn names_the_unsupported_method_failure() {
+    let unsupported = sls_server::HttpFailure::UnsupportedMethod;
+    assert_eq!(
+        unsupported.to_string(),
+        "client supports GET and POST only",
+        "the unsupported-method failure must keep its contract message"
+    );
+}
+
+#[test]
+fn names_the_missing_body_failure() {
+    let missing = sls_server::HttpFailure::MissingBody;
+    assert_eq!(
+        missing.to_string(),
+        "POST requires a JSON body",
+        "the missing-body failure must keep its contract message"
+    );
+}

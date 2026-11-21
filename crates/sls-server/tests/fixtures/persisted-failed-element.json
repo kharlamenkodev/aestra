@@ -1,0 +1,56 @@
+{
+  "record_version": 1,
+  "id": "7a1d0000-0000-4000-8000-000000000001",
+  "project_id": "de7a0c1d-910c-4c9c-9015-f333d01d9e45",
+  "submitted_server_id": "a7c77c35-41cd-46ab-9c76-ac2e72707941",
+  "admission_sequence": 17,
+  "state": "failed",
+  "cancellation_requested": false,
+  "progress": {
+    "completed_points": 0,
+    "total_points": 1
+  },
+  "created_at": "2026-11-15T01:00:00Z",
+  "started_at": "2026-11-15T01:00:01Z",
+  "finished_at": "2026-11-15T01:00:02Z",
+  "configuration": {
+    "schema_version": 1,
+    "kind": "antenna.element.evaluate",
+    "model": {
+      "id": "3gpp-element",
+      "revision": "tr38901-19.1.0-v1"
+    },
+    "direction": {
+      "zenith_deg": -1.0,
+      "azimuth_deg": 0.0
+    },
+    "element_parameters": {
+      "horizontal_3db_beamwidth_deg": 65.0,
+      "vertical_3db_beamwidth_deg": 65.0,
+      "peak_gain_dbi": 8.0,
+      "maximum_attenuation_db": 30.0,
+      "vertical_sidelobe_attenuation_db": 30.0
+    }
+  },
+  "provenance": {
+    "engine_version": "0.0.1",
+    "model_id": "3gpp-element",
+    "model_revision": "tr38901-19.1.0-v1",
+    "references": [
+      {
+        "document": "3GPP TR 38.901",
+        "version": "19.1.0",
+        "release": 19,
+        "clauses": [
+          "7.1",
+          "7.3.0 Table 7.3-1"
+        ],
+        "role": "baseline"
+      }
+    ]
+  },
+  "error": {
+    "code": "invalid_element_input",
+    "message": "zenith_deg must be finite within [0,180]"
+  }
+}

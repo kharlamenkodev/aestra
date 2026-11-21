@@ -1219,14 +1219,12 @@ fn recovers_unfinished_work_after_a_failed_publication_is_repaired() {
         .expect("repair owned directory permissions and reopen in another process");
 }
 
-struct PersistedDistance {
-    configuration: &'static str,
-}
+/// One ingredient-record job persisted before the scenario-only admission:
+/// seeded from the frozen fixture, it must survive a restart byte-for-byte
+/// inside the immutable job record.
+struct PersistedDistance;
 impl PersistedDistance {
-    fn new(configuration: &'static str) -> Self {
-        Self { configuration }
-    }
-    fn records<T>(&self, report: impl FnOnce(Value, Value) -> T) -> Result<T, Failure> {
+    fn records<T>(report: impl FnOnce(Value, Value) -> T) -> Result<T, Failure> {
         let directory = tempfile::tempdir()?;
         let root = directory.path().join("project");
         std::fs::create_dir(&root)?;
@@ -1236,17 +1234,19 @@ impl PersistedDistance {
             first
                 .client()
                 .exchange("POST", "/v1/projects", Some(&json!({"root":root})))?;
-        let path = format!(
-            "/v1/projects/{}/jobs",
-            project["id"].as_str().ok_or("project ID missing")?
+        let mut record: Value =
+            serde_json::from_str(include_str!("../fixtures/persisted-distance.json"))?;
+        record["project_id"] = project["id"].clone();
+        std::fs::create_dir_all(root.join(".sls/jobs"))?;
+        let path = root
+            .join(".sls/jobs")
+            .join(record["id"].as_str().ok_or("fixture ID missing")?);
+        std::fs::write(&path, serde_json::to_vec(&record)?)?;
+        let job_path = format!(
+            "/v1/projects/{}/jobs/{}",
+            project["id"].as_str().ok_or("project ID missing")?,
+            record["id"].as_str().ok_or("job ID missing")?
         );
-        let input: Value = serde_json::from_str(self.configuration)?;
-        let (_, job) =
-            first
-                .client()
-                .exchange("POST", &path, Some(&json!({"configuration":input})))?;
-        let job_path = format!("{}/{}", path, job["id"].as_str().ok_or("job ID missing")?);
-        TerminalRead::new(&first.client(), &job_path).record()?;
         // The complete distance result survives restart inside the immutable job record.
         let (status, before) = first.client().exchange("GET", &job_path, None)?;
         if status != 200 {
@@ -1268,16 +1268,99 @@ impl PersistedDistance {
 }
 #[test]
 fn reopens_every_row_of_a_full_distance_sweep_from_a_normal_project_filesystem() {
-    PersistedDistance::new(include_str!(
-        "../../../../docs/science/reference/distance/configuration.json"
-    ))
-    .records(|expected, observed| {
+    PersistedDistance::records(|expected, observed| {
         assert_eq!(
             observed, expected,
             "all 194 rows, inputs, IDs and provenance must survive restart without recomputation"
         )
     })
     .expect("restart real service processes over the normal temporary project filesystem");
+}
+
+/// One queued legacy timeline job, recorded before scenario identities existed,
+/// holding no scenario ID; a job-owned `.ticks` artifact from the retired
+/// streaming path lies beside it. Reopening the project must fail the
+/// interrupted job under the established recovery rule and tolerate the
+/// orphaned tick artifact when listing.
+struct InterruptedLegacyTimeline;
+impl InterruptedLegacyTimeline {
+    fn records<T>(report: impl FnOnce(Value, Value) -> Result<T, Failure>) -> Result<T, Failure> {
+        let directory = tempfile::tempdir()?;
+        let root = directory.path().join("project");
+        std::fs::create_dir(&root)?;
+        let runtime = directory.path().join("runtime");
+        let first = ProcessBoot::new(&runtime, None).launch()?;
+        let (_, project) =
+            first
+                .client()
+                .exchange("POST", "/v1/projects", Some(&json!({"root":root})))?;
+        let mut record: Value =
+            serde_json::from_str(include_str!("../fixtures/persisted-timeline.json"))?;
+        record["project_id"] = project["id"].clone();
+        let jobs = root.join(".sls/jobs");
+        std::fs::create_dir_all(&jobs)?;
+        let id = record["id"]
+            .as_str()
+            .ok_or("fixture ID missing")?
+            .to_owned();
+        std::fs::write(jobs.join(&id), serde_json::to_vec(&record)?)?;
+        // The orphaned tick artifact of the retired streaming path: a real
+        // store, no longer opened by anyone, must remain list-tolerable.
+        std::fs::write(
+            jobs.join(format!("{id}.ticks")),
+            "{\"ue\":{\"position_m\":[100.0,0.0,1.5],\"orientation\":{\"bearing_deg\":0.0,\"downtilt_deg\":0.0,\"slant_deg\":0.0}}}\n",
+        )?;
+        first.stop(true)?;
+        let second = ProcessBoot::new(&runtime, None).launch()?;
+        let (status, _) =
+            second
+                .client()
+                .exchange("POST", "/v1/projects", Some(&json!({"root":root})))?;
+        if status != 200 && status != 201 {
+            return Err(format!("project reopening {status}").into());
+        }
+        let base = format!(
+            "/v1/projects/{}",
+            project["id"].as_str().ok_or("project ID missing")?
+        );
+        let (status, page) = second
+            .client()
+            .exchange("GET", &format!("{base}/jobs"), None)?;
+        if status != 200 {
+            return Err(format!("job listing {status}: {page}").into());
+        }
+        let (status, job) = second
+            .client()
+            .exchange("GET", &format!("{base}/jobs/{id}"), None)?;
+        if status != 200 {
+            return Err(format!("recovered job read {status}").into());
+        }
+        second.stop(false)?;
+        report(page, job)
+    }
+}
+
+#[test]
+fn fails_an_interrupted_legacy_timeline_and_tolerates_its_tick_artifact() {
+    InterruptedLegacyTimeline::records(|page, job| {
+        assert_eq!(
+            json!({
+                "state": job["state"],
+                "code": job["error"]["code"],
+                "listed": page["items"].as_array().map(Vec::len),
+            }),
+            json!({
+                "state": "failed",
+                "code": "server_interrupted",
+                "listed": 1,
+            }),
+            "the interrupted queued timeline must be recovered as failed under the \
+             established interruption outcome, and the orphaned tick artifact must \
+             not break the job listing"
+        );
+        Ok(())
+    })
+    .expect("restart real service processes over the legacy timeline record");
 }
 
 /// One launched catalog scenario whose CSV result must survive a restart

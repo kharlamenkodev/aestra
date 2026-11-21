@@ -2,7 +2,6 @@ use crate::archive::AdmissionOrder;
 use crate::record_schema::ObservationSchemas;
 use crate::run_record::StoredRun;
 use crate::scenario::ScenarioAdmission;
-use crate::workload::{Configuration, Evaluation, Workload};
 use crate::{Failure, LocalRecord, Publish, RunValidity};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -10,23 +9,11 @@ use std::path::Path;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use uuid::Uuid;
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Submission {
-    configuration: Configuration,
-}
 pub(crate) trait JobRecords {
-    fn submit(
-        &self,
-        project: &str,
-        boot: Uuid,
-        body: Value,
-        order: &dyn AdmissionOrder,
-    ) -> Result<Value, AdmissionError>;
     /// Admit one catalog-resolved scenario atomically: the configuration and
     /// provenance come from the parsed scenario, the tick count is known, and
-    /// the job is recorded queued with no "awaiting ticks" state. The inputs
-    /// are server-resolved, so the only failure mode is storage.
+    /// the job is recorded queued. The inputs are server-resolved, so the only
+    /// failure mode is storage.
     fn submit_scenario(
         &self,
         project: &str,
@@ -47,45 +34,6 @@ impl<'a> Jobs<'a> {
     }
 }
 impl JobRecords for Jobs<'_> {
-    fn submit(
-        &self,
-        project: &str,
-        boot: Uuid,
-        body: Value,
-        order: &dyn AdmissionOrder,
-    ) -> Result<Value, AdmissionError> {
-        let input: Submission =
-            serde_json::from_value(body).map_err(AdmissionError::Configuration)?;
-        let workload = Workload::new(input.configuration);
-        let resolved = workload.resolved()?;
-        let sequence = order.sequence().map_err(AdmissionError::Storage)?;
-        let now = OffsetDateTime::now_utc()
-            .format(&Rfc3339)
-            .map_err(|error| AdmissionError::Storage(error.into()))?;
-        let id = Uuid::new_v4();
-        let total = if resolved["kind"] == "link.uma-los.timeline" {
-            0
-        } else {
-            resolved["grid"]["resolved_directions_deg"]
-                .as_array()
-                .or_else(|| resolved["grid"]["resolved_distances_m"].as_array())
-                .map_or(1, Vec::len)
-        };
-        let job = json!({"id":id,"project_id":project,"submitted_server_id":boot,
-            "record_version":1,"state":"queued","cancellation_requested":false,"admission_sequence":sequence,"progress":{"completed_points":0,"total_points":total},
-            "created_at":now,"configuration":resolved,
-            "provenance":workload.provenance()});
-        std::fs::create_dir_all(self.directory)
-            .map_err(|error| AdmissionError::Storage(error.into()))?;
-        LocalRecord::new(
-            &self.directory.join(id.to_string()),
-            &serde_json::to_vec(&job).map_err(|error| AdmissionError::Storage(error.into()))?,
-        )
-        .publish()
-        .map_err(AdmissionError::Storage)?;
-        Ok(job)
-    }
-
     fn submit_scenario(
         &self,
         project: &str,
@@ -242,26 +190,7 @@ impl JobActivity for ActiveJobs<'_> {
         Ok(false)
     }
 }
-/// Recording of a completed streamed tick sequence for a queued timeline scenario.
-pub(crate) trait TickAdmission {
-    /// Publish the completed pending store and record the admitted tick count under the
-    /// job lock; the caller enqueues the job afterwards. Rejects jobs that stopped
-    /// awaiting ticks, so a racing cancellation or second stream is a 409, not a 500.
-    fn admit_ticks(
-        &self,
-        project: &str,
-        id: &str,
-        count: u64,
-        pending: &Path,
-    ) -> Result<Value, TickCompletionError>;
-}
-/// The failure modes of completing a streamed tick sequence.
-pub(crate) enum TickCompletionError {
-    /// The job is unknown, not a timeline scenario or no longer awaiting ticks.
-    NotAwaiting,
-    /// The pending store or the job record could not be published.
-    Storage(Failure),
-}
+/// Recording of job activity for the busy check.
 pub(crate) struct JobState<'a> {
     directory: &'a Path,
     schema: &'a ObservationSchemas,
@@ -292,35 +221,6 @@ impl<'a> JobState<'a> {
             &serde_json::to_vec(job)?,
         )
         .publish()
-    }
-}
-impl TickAdmission for JobState<'_> {
-    fn admit_ticks(
-        &self,
-        project: &str,
-        id: &str,
-        count: u64,
-        pending: &Path,
-    ) -> Result<Value, TickCompletionError> {
-        use crate::tick_store::TickStore;
-        let _lock = self.lock(id).map_err(TickCompletionError::Storage)?;
-        let mut job = self.read(id).map_err(TickCompletionError::Storage)?;
-        if job["project_id"] != project
-            || job["configuration"]["kind"] != "link.uma-los.timeline"
-            || job["state"] != "queued"
-            || job["configuration"].get("tick_count").is_some()
-        {
-            return Err(TickCompletionError::NotAwaiting);
-        }
-        let uuid = Uuid::parse_str(id).map_err(|_| TickCompletionError::NotAwaiting)?;
-        TickStore::new(&self.directory.join(format!("{uuid}.ticks")))
-            .publish(pending)
-            .map_err(TickCompletionError::Storage)?;
-        job["configuration"]["tick_count"] = json!(count);
-        job["progress"]["total_points"] = json!(count);
-        self.publish(id, &job)
-            .map_err(TickCompletionError::Storage)?;
-        Ok(job)
     }
 }
 impl JobLifecycle for JobState<'_> {
@@ -403,29 +303,19 @@ impl JobLifecycle for JobState<'_> {
                 }
                 Err(error) => {
                     job["state"] = json!("failed");
+                    // Only timeline scenario jobs reach this worker commit; their
+                    // evaluation fails through the accepted link budget or the
+                    // generic runtime, frame and result-store faults.
                     let code = if matches!(&error, crate::EvaluationFailure::Panicked) {
                         "worker_panicked"
                     } else if matches!(
                         &error,
                         crate::EvaluationFailure::Runtime(_)
-                            | crate::EvaluationFailure::TickStore(_)
                             | crate::EvaluationFailure::Frames(_)
                             | crate::EvaluationFailure::ResultStore(_)
                     ) {
                         "worker_evaluation_failed"
-                    } else if let crate::workload::EvaluationFailure::Distance(error) = &error {
-                        match error {
-                            sls_core::DistanceError::Grid(_) => "invalid_distance_grid",
-                            sls_core::DistanceError::Point { index, cause } => {
-                                job["error"] =
-                                    json!({"index":index,"cause":{"message":cause.to_string()}});
-                                "invalid_distance_point"
-                            }
-                        }
-                    } else if matches!(
-                        job["configuration"]["kind"].as_str(),
-                        Some("link.uma-los.evaluate" | "link.uma-los.timeline")
-                    ) {
+                    } else {
                         match &error {
                             crate::workload::EvaluationFailure::Budget(
                                 sls_core::BudgetError::Propagation(
@@ -443,19 +333,6 @@ impl JobLifecycle for JobState<'_> {
                             ) => "unrepresentable_link_budget",
                             _ => "invalid_link_budget_input",
                         }
-                    } else if job["configuration"]["kind"] == "propagation.uma-los.evaluate" {
-                        match &error {
-                            crate::workload::EvaluationFailure::Propagation(
-                                sls_core::LosError::Unsupported(..),
-                            ) => "unsupported_propagation_input",
-                            _ => "invalid_propagation_input",
-                        }
-                    } else if job["configuration"]["kind"] == "antenna.array.sweep" {
-                        "invalid_sweep_input"
-                    } else if job["configuration"]["kind"] == "antenna.array.evaluate" {
-                        "invalid_array_input"
-                    } else {
-                        "invalid_element_input"
                     };
                     job["error"]["code"] = json!(code);
                     job["error"]["message"] = json!(error.to_string());

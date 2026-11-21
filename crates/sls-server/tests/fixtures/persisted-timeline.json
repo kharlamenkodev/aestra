@@ -1,0 +1,110 @@
+{
+  "admission_sequence": 18,
+  "cancellation_requested": false,
+  "configuration": {
+    "carrier_hz": 3500000000.0,
+    "kind": "link.uma-los.timeline",
+    "model": {
+      "id": "uma-los-link-budget",
+      "revision": "uma-los-timeline-v1"
+    },
+    "nodes": {
+      "gnb": {
+        "element_parameters": {
+          "horizontal_3db_beamwidth_deg": 65.0,
+          "maximum_attenuation_db": 30.0,
+          "peak_gain_dbi": 8.0,
+          "vertical_3db_beamwidth_deg": 65.0,
+          "vertical_sidelobe_attenuation_db": 30.0
+        },
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        },
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ]
+      },
+      "ue": {
+        "element_parameters": {
+          "horizontal_3db_beamwidth_deg": 65.0,
+          "maximum_attenuation_db": 30.0,
+          "peak_gain_dbi": 8.0,
+          "vertical_3db_beamwidth_deg": 65.0,
+          "vertical_sidelobe_attenuation_db": 30.0
+        }
+      }
+    },
+    "polarization": "matched-single",
+    "radio": {
+      "channel_bandwidth_hz": 20000000.0,
+      "source_temperature_k": 290.0,
+      "subcarrier_spacing_hz": 30000.0,
+      "total_conducted_power_dbm": 46.0,
+      "ue_noise_figure_db": 7.0
+    },
+    "schema_version": 1
+  },
+  "created_at": "2026-11-21T18:03:30.31069166Z",
+  "id": "4a5e88b1-2c47-4fd9-a6d3-9e71fb25c803",
+  "progress": {
+    "completed_points": 0,
+    "total_points": 0
+  },
+  "project_id": "de7a0c1d-910c-4c9c-9015-f333d01d9e45",
+  "provenance": {
+    "antenna": {
+      "array_convention": "centered-yz-row-major-unit-norm-v1",
+      "coordinate_convention": "right-handed-intrinsic-zyx-v1",
+      "engine_version": "0.1.0",
+      "model_id": "3gpp-array",
+      "model_revision": "tr38901-19.1.0-array-v1",
+      "phase_convention": "positive-time-negative-distance-v1",
+      "references": [
+        {
+          "clauses": [
+            "7.1.1\u20137.1.3",
+            "7.3.0 Figure 7.3-1 Table 7.3-1",
+            "7.3.1 equation (7.3-1)",
+            "7.5 equation (7.5-29)"
+          ],
+          "document": "3GPP TR 38.901",
+          "release": 19,
+          "role": "baseline",
+          "version": "19.1.0"
+        }
+      ],
+      "speed_of_light_m_per_s": 299792458
+    },
+    "bandwidth_convention": "matched-rectangular-channel-v1",
+    "boltzmann_j_per_k": 1.380649e-23,
+    "engine_version": "0.0.1",
+    "model_id": "uma-los-link-budget",
+    "model_revision": "uma-los-timeline-v1",
+    "noise_convention": "source-plus-fixed-receiver-temperature-v1",
+    "noise_figure_reference_temperature_k": 290,
+    "power_convention": "total-conducted-unit-norm-v1",
+    "propagation": {
+      "effective_environment_height_m": 1,
+      "model_revision": "tr38901-19.1.0-uma-los-v1",
+      "reference": "3GPP TR 38.901 V19.1.0 Table 7.4.1-1 notes 1,2,6,7",
+      "shadow_fading": "disabled",
+      "speed_of_light_m_per_s": 300000000,
+      "support_contract": "uma-los-deterministic-low-ut-v1"
+    },
+    "references": [
+      "BIPM SI defining constants (2019 SI)",
+      "Analog Devices System Noise-Figure Analysis for Modern Radio Receivers 2013-06-14",
+      "3GPP TS 38.104 V19.4.0 5.3.1/5.3.2 (bandwidth distinction only)",
+      "3GPP TS 38.211 V19.3.0 4.2/4.4.4.1 (SCS metadata; no allocation)"
+    ],
+    "subcarrier_spacing_role": "validated-metadata-only",
+    "time_convention": "slot-aligned-ticks-v1"
+  },
+  "record_version": 1,
+  "state": "queued",
+  "submitted_server_id": "a7c77c35-41cd-46ab-9c76-ac2e72707941"
+}

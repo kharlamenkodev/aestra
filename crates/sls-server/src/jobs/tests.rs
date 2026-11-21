@@ -1,6 +1,7 @@
 use super::{JobLifecycle, JobRecords, JobRecovery, JobState, Jobs, ScenarioAdmission};
+use crate::Failure;
+use crate::result_writer::{Column, ResultWriter};
 use crate::workload::TimelineScenario;
-use crate::{EvaluationProgress, Failure, JobEvaluation, NumericalEvaluation};
 use serde_json::{Value, json};
 
 #[derive(Clone, Copy)]
@@ -28,21 +29,48 @@ impl StateTrial {
             "../../../../docs/api/persisted-observations-v1.json"
         ))?;
         let records = Jobs::new(directory.path(), &schema);
-        let job = records.submit("0b017800-88d7-4bbc-9952-ea33877f80c2", uuid::Uuid::new_v4(), json!({"configuration":{"kind":"antenna.element.evaluate","schema_version":1,"model":{"id":"3gpp-element"},"direction":{"zenith_deg":if matches!(self.moment, Moment::Failed) { -1.0 } else { 90.0 },"azimuth_deg":32.5}}}), &crate::archive::Projects::new(directory.path())).map_err(|cause| cause.to_string())?;
+        let job = submit(
+            fixture_admission(),
+            &records,
+            "0b017800-88d7-4bbc-9952-ea33877f80c2",
+        );
         let id = job["id"].as_str().ok_or("admitted ID missing")?;
         let lifecycle = JobState::new(directory.path(), &schema);
         if !matches!(self.moment, Moment::Queued) {
-            let running = lifecycle.start(id)?.ok_or("start rejected")?;
+            lifecycle.start(id)?.ok_or("start rejected")?;
             if matches!(self.moment, Moment::Running) {
                 lifecycle.cancel("0b017800-88d7-4bbc-9952-ea33877f80c2", id)?;
             }
-            let outcome = NumericalEvaluation::bundled(env!("CARGO_PKG_VERSION"))
-                .expect("parse the bundled scenarios")
-                .evaluate(&running, directory.path(), &Progress::new(&lifecycle, id));
+            if matches!(self.moment, Moment::BeforeCommit | Moment::Succeeded) {
+                // One completed point stands in for the evaluated work; the
+                // lifecycle contract under test is the arbitration, not the science.
+                lifecycle.checkpoint(
+                    id,
+                    if matches!(self.moment, Moment::Succeeded) {
+                        2
+                    } else {
+                        1
+                    },
+                )?;
+            }
             if matches!(self.moment, Moment::BeforeCommit) {
                 lifecycle.cancel("0b017800-88d7-4bbc-9952-ea33877f80c2", id)?;
             }
-            lifecycle.finish(id, outcome)?;
+            lifecycle.finish(id, self.moment.outcome())?;
+            if matches!(self.moment, Moment::Succeeded) {
+                // A succeeded timeline record is validated against its job-owned
+                // CSV result; stand in the two evaluated rows it claims.
+                let path = directory.path().join(format!("{id}.csv"));
+                let mut session = crate::result_writer::CsvResultWriter.open(
+                    &path,
+                    &job["provenance"],
+                    &job["configuration"],
+                    &[Column::number("tick", "1")],
+                )?;
+                session.row(&[json!(0)])?;
+                session.row(&[json!(1)])?;
+                session.finish()?;
+            }
         }
         let (status, terminal) = lifecycle.cancel("0b017800-88d7-4bbc-9952-ea33877f80c2", id)?;
         if self.field == "status" {
@@ -51,18 +79,18 @@ impl StateTrial {
         Ok(terminal.pointer(self.field).cloned().unwrap_or(Value::Null))
     }
 }
-struct Progress<'a> {
-    job: &'a JobState<'a>,
-    id: &'a str,
-}
-impl<'a> Progress<'a> {
-    fn new(job: &'a JobState<'a>, id: &'a str) -> Self {
-        Self { job, id }
-    }
-}
-impl EvaluationProgress for Progress<'_> {
-    fn checkpoint(&self, completed: u64) -> Result<bool, Failure> {
-        self.job.checkpoint(self.id, completed)
+impl Moment {
+    /// The terminal evaluation outcome this moment commits.
+    fn outcome(&self) -> Result<crate::EvaluationOutcome, crate::EvaluationFailure> {
+        match self {
+            Self::Failed => Err(crate::EvaluationFailure::Runtime(
+                "controlled failure".into(),
+            )),
+            Self::Running | Self::BeforeCommit => Ok(crate::EvaluationOutcome::Cancelled),
+            Self::Queued | Self::Succeeded => {
+                Ok(crate::EvaluationOutcome::Complete(json!({"rows": 2})))
+            }
+        }
     }
 }
 #[test]
@@ -389,5 +417,71 @@ fn an_unfinished_job_publishes_no_csv_after_recovery() {
         InterruptedTrial::observation().expect("observe the recovered record"),
         (json!("failed"), false),
         "recovery must fail the interrupted timeline and discard its partial CSV"
+    );
+}
+
+#[test]
+fn lists_a_seeded_historical_failed_ingredient_record() {
+    let (directory, schema) = scenario_records();
+    let records = Jobs::new(directory.path(), &schema);
+    let project = "0b017800-88d7-4bbc-9952-ea33877f80c2";
+    let mut record: Value = serde_json::from_str(include_str!(
+        "../../tests/fixtures/persisted-failed-element.json"
+    ))
+    .expect("seed fixture");
+    record["project_id"] = json!(project);
+    std::fs::write(
+        directory
+            .path()
+            .join("7a1d0000-0000-4000-8000-000000000001"),
+        serde_json::to_vec(&record).expect("serialize the seeded record"),
+    )
+    .expect("seed the historical record");
+    let jobs = records.all(project).expect("list the seeded record");
+    assert_eq!(
+        jobs[0]["state"],
+        json!("failed"),
+        "the seeded failed ingredient record must list under its project"
+    );
+}
+
+#[test]
+fn classifies_a_link_budget_failure_on_terminal_commit() {
+    let (directory, schema) = scenario_records();
+    let ordering = ordering_space().expect("owned ordering space");
+    let records = Jobs::new(directory.path(), &schema);
+    let project = "0b017800-88d7-4bbc-9952-ea33877f80c2";
+    let id = submit_isolated(fixture_admission(), &records, project, ordering.path())["id"]
+        .as_str()
+        .expect("admitted ID")
+        .to_owned();
+    let lifecycle = JobState::new(directory.path(), &schema);
+    lifecycle
+        .start(&id)
+        .expect("start the job")
+        .expect("queued");
+    lifecycle
+        .finish(
+            &id,
+            Err(crate::EvaluationFailure::Budget(
+                sls_core::BudgetError::ZeroResponse("ue"),
+            )),
+        )
+        .expect("commit the failed terminal record");
+    let terminal = records.job(project, &id).expect("read the terminal record");
+    assert_eq!(
+        json!({
+            "state": terminal["state"],
+            "code": terminal["error"]["code"],
+            "message_recorded": terminal["error"]["message"]
+                .as_str()
+                .is_some_and(|message| !message.is_empty()),
+        }),
+        json!({
+            "state": "failed",
+            "code": "zero_array_response",
+            "message_recorded": true,
+        }),
+        "a zero-response budget failure must publish its classified failed record"
     );
 }

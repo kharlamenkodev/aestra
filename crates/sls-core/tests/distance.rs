@@ -736,3 +736,149 @@ fn matches_independent_opposite_ue_azimuth() {
         "signed distance-track geometry must agree with the independent replayable inputs"
     );
 }
+
+/// The committed tool reference quantities over the full 194-row sweep.
+/// These comparisons moved here from the retired server admission E2E when
+/// the scenario route became the only public job admission; the reference
+/// document, observed paths and tolerances are unchanged.
+struct ToolComparison {
+    quantity: &'static str,
+    observed: &'static str,
+    relative: bool,
+}
+impl ToolComparison {
+    fn new(quantity: &'static str, observed: &'static str, relative: bool) -> Self {
+        Self {
+            quantity,
+            observed,
+            relative,
+        }
+    }
+    fn agreement(&self, tolerance: f64) -> Result<(), String> {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../docs/science/reference/distance/independent.json"
+        ))
+        .map_err(|e| e.to_string())?;
+        let rows = Trial::new(
+            DistanceGrid::new(35.0, 1000.0, 194),
+            DistanceTrack::new([0.0, 0.0, 25.0], 1.5, 0.0),
+            [4, 1],
+            Steering::Geometric,
+        )
+        .rows(&Reference::new("/snr_db", false))
+        .map_err(|e| e.to_string())?;
+        if rows.len() != 194 {
+            return Err(format!("expected 194 rows, observed {}", rows.len()));
+        }
+        let mut maximum = 0.0_f64;
+        for (index, row) in rows.iter().enumerate() {
+            let reference = fixture["rows"][index]["tool"]
+                .pointer(self.quantity)
+                .ok_or("reference tool quantity")?;
+            let expected = if let Some(decimal) = reference.as_str() {
+                decimal.parse::<f64>().map_err(|e| e.to_string())?
+            } else {
+                reference.as_f64().ok_or("numeric tool reference")?
+            };
+            let actual = row
+                .pointer(self.observed)
+                .and_then(Value::as_f64)
+                .ok_or("observed quantity")?;
+            let error =
+                (actual - expected).abs() / if self.relative { expected.abs() } else { 1.0 };
+            maximum = maximum.max(error);
+            if error > tolerance {
+                return Err(format!(
+                    "row {index} tool {}: expected {expected}, observed {actual}, error {error}, budget {tolerance}",
+                    self.quantity
+                ));
+            }
+        }
+        eprintln!("tool {} maximum {maximum:.16e}", self.quantity);
+        Ok(())
+    }
+}
+
+macro_rules! assert_tool_agreement {
+    ($name:ident, $quantity:expr, $observed:expr, $relative:expr, $tolerance:expr) => {
+        #[test]
+        fn $name() {
+            assert_eq!(
+                ToolComparison::new($quantity, $observed, $relative).agreement($tolerance),
+                Ok(()),
+                "the committed tool reference must meet the pinned scientific budget"
+            );
+        }
+    };
+}
+
+assert_tool_agreement!(
+    matches_tool_rounded_adapted_loss_db_across_the_full_sweep,
+    "/rounded_adapted_loss_db",
+    "/path_loss_db",
+    false,
+    1e-8
+);
+assert_tool_agreement!(
+    matches_tool_received_signal_dbm_across_the_full_sweep,
+    "/received_signal_dbm",
+    "/received_signal_dbm",
+    false,
+    1e-8
+);
+assert_tool_agreement!(
+    matches_tool_noise_dbm_across_the_full_sweep,
+    "/noise_dbm",
+    "/noise_dbm",
+    false,
+    1e-8
+);
+assert_tool_agreement!(
+    matches_tool_snr_db_across_the_full_sweep,
+    "/snr_db",
+    "/snr_db",
+    false,
+    1e-8
+);
+assert_tool_agreement!(
+    matches_tool_received_signal_w_across_the_full_sweep,
+    "/received_signal_w",
+    "/received_signal_w",
+    true,
+    1e-12
+);
+assert_tool_agreement!(
+    matches_tool_noise_w_across_the_full_sweep,
+    "/noise_w",
+    "/noise_w",
+    true,
+    1e-12
+);
+assert_tool_agreement!(
+    matches_tool_gnb_element_zenith_across_the_full_sweep,
+    "/antenna/elements/0/0",
+    "/local/0/0",
+    false,
+    1e-10
+);
+assert_tool_agreement!(
+    matches_tool_ue_element_zenith_across_the_full_sweep,
+    "/antenna/elements/1/0",
+    "/local/1/0",
+    false,
+    1e-10
+);
+assert_tool_agreement!(
+    matches_tool_gnb_element_gain_across_the_full_sweep,
+    "/antenna/elements/0/2",
+    "/gnb/element_gain_dbi",
+    false,
+    1e-8
+);
+assert_tool_agreement!(
+    matches_tool_ue_element_gain_across_the_full_sweep,
+    "/antenna/elements/1/2",
+    "/ue/element_gain_dbi",
+    false,
+    1e-8
+);

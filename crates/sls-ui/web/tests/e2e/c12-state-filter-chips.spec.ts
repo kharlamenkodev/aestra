@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { startServer } from "../fixtures/server";
-import { openProject, submitFailedJob, waitForTerminalJobs } from "../helpers/sls";
+import { openProject, seedFailedJobs, waitForTerminalJobs } from "../helpers/sls";
 import {
   browse,
   openProjectThroughPicker,
@@ -19,7 +19,7 @@ test("C12: state filter chips narrow the simulation list correctly", async ({ pa
       await startScenario(page, "Move Away");
       await waitForRowState(page, "Move Away", "succeeded");
       const projectId = await openProject(server.baseUrl, owned.projectDir);
-      await submitFailedJob(server.baseUrl, projectId);
+      await seedFailedJobs(owned.projectDir, projectId, 1);
       await waitForTerminalJobs(server.baseUrl, projectId, 2);
 
       const chips = page.locator(".chip");

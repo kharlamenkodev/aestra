@@ -1,7 +1,6 @@
 use crate::Failure;
 use crate::result_writer::{CsvResultWriter, ResultWriter};
 use crate::scenario::{ParsedScenarios, ScenarioCatalog};
-use crate::tick_store::TickStore;
 use crate::workload::{
     Configuration, CooperativeEvaluation, TimelineEvaluation, TimelineWorkload, Workload,
 };
@@ -31,10 +30,9 @@ pub trait JobEvaluation: Send + Sync {
     /// Evaluate the immutable admitted snapshot, cooperating at each point boundary.
     /// `directory` is the project-local job storage holding the admitted job record and,
     /// for a timeline job, receiving the one job-owned `.csv` result written one row per
-    /// evaluated tick; a timeline job admitted through the streaming path additionally
-    /// owns the `.ticks` store read by the workload, while a scenario-launched job is
-    /// evaluated from the shared parsed in-memory frames selected by its recorded
-    /// `scenario_id`.
+    /// evaluated tick. A timeline job is evaluated from the shared parsed in-memory
+    /// frames selected by its recorded `scenario_id`; a record without a resolvable
+    /// scenario identity is a damaged record and fails without opening any file.
     /// Complete requires every point and final progress; cancelled exposes no partial table.
     /// Runtime failures terminate the boot. Other failures terminate this job and release the queue.
     /// An unwinding evaluator must release its owned resources and remain usable for the next job;
@@ -99,23 +97,16 @@ impl JobEvaluation for NumericalEvaluation<'_> {
         if let Configuration::Timeline(input) = &configuration {
             let csv_path = directory.join(format!("{id}.csv"));
             let writer: &dyn ResultWriter = self.writer.as_ref();
-            if let Some(scenario_id) = job["scenario_id"].as_str() {
-                let scenario = self.scenarios.definition(scenario_id).ok_or_else(|| {
-                    crate::EvaluationFailure::Runtime("unknown scenario id in job record".into())
-                })?;
-                return TimelineWorkload::new(input).controlled(
-                    scenario,
-                    writer,
-                    &csv_path,
-                    &job["provenance"],
-                    &job["configuration"],
-                    progress,
-                );
-            }
-            let store_path = directory.join(format!("{id}.ticks"));
-            let store = TickStore::new(&store_path);
+            let scenario_id = job["scenario_id"].as_str().ok_or_else(|| {
+                crate::EvaluationFailure::Runtime(
+                    "timeline job record has no scenario identity".into(),
+                )
+            })?;
+            let scenario = self.scenarios.definition(scenario_id).ok_or_else(|| {
+                crate::EvaluationFailure::Runtime("unknown scenario id in job record".into())
+            })?;
             return TimelineWorkload::new(input).controlled(
-                &store,
+                scenario,
                 writer,
                 &csv_path,
                 &job["provenance"],

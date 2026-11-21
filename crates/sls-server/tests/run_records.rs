@@ -42,6 +42,33 @@ fn accepts_an_independent_complete_historical_result_without_recomputing_it() {
     );
 }
 #[test]
+fn accepts_a_historical_failed_ingredient_record_without_its_result() {
+    let mut record: Value =
+        serde_json::from_str(include_str!("fixtures/persisted-element.json")).expect("fixture");
+    record["state"] = json!("failed");
+    record["progress"]["completed_points"] = json!(0);
+    record
+        .as_object_mut()
+        .expect("fixture object")
+        .remove("result");
+    record["error"] = json!({"code":"invalid_element_input","message":"zenith_deg must be finite within [0,180]"});
+    record["configuration"]["direction"] = json!({"zenith_deg":-1.0,"azimuth_deg":0.0});
+    let validated = RunRecord::new(&serde_json::to_vec(&record).expect("serialize"))
+        .validated()
+        .expect("validate a historical failed ingredient record");
+    assert_eq!(
+        json!({
+            "code": validated["error"]["code"],
+            "result_absent": validated.get("result").is_none(),
+        }),
+        json!({
+            "code": "invalid_element_input",
+            "result_absent": true,
+        }),
+        "the historical failure cause must survive without a result"
+    );
+}
+#[test]
 fn retains_the_parser_cause_for_truncated_records() {
     assert_eq!(
         RunRecord::new(b"{\"record_version\":1,")

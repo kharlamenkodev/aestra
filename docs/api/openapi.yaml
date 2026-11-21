@@ -2,7 +2,18 @@ openapi: 3.1.0
 info:
   title: SLS implemented local server API
   version: 0.1.0
-  description: "Implemented eight accepted antenna/LOS workloads, global FIFO and cancellation, project-local schema-1 run persistence, and read-only JSON/CSV export of completed runs. Reopening a project after restart fails unfinished prior-boot jobs with server_interrupted without resuming computation. Complete terminal snapshots/results remain immutable. A succeeded job exports one canonical flattened table plus a manifest; failed, cancelled or unfinished jobs return 409 result_not_available. Mutations require application/json and Content-Length <=65536, except the timeline tick stream, which is read incrementally with no request-size cap and no tick-count limit. Timeline results are written incrementally per tick into job-owned storage and /result plus JSON/CSV export stream them back row by row (chunked), so large time series stay memory-bounded; the persisted record holds only a row-count summary. Responses include X-Request-Id and Cache-Control: no-store."
+  description: "Implemented the server-owned timeline scenario as the only public job admission: launching
+    a bundled scenario by id through POST /v1/projects/{project_id}/scenarios/{scenario_id}/jobs, with
+    global FIFO and cancellation, project-local schema-1 run persistence, and read-only JSON/CSV export
+    of completed runs. The retired configuration submission (POST /v1/projects/{project_id}/jobs) and
+    tick upload (POST /v1/projects/{project_id}/jobs/{job_id}/ticks) answer 404 route_not_found. Reopening
+    a project after restart fails unfinished prior-boot jobs with server_interrupted without resuming
+    computation. Complete terminal snapshots/results remain immutable. A succeeded job exports one canonical
+    flattened table plus a manifest; failed, cancelled or unfinished jobs return 409 result_not_available.
+    Mutations require application/json and Content-Length <=65536. Timeline results are written incrementally
+    per tick into the job-owned CSV store and /result plus JSON/CSV export stream them back row by row
+    (chunked), so large time series stay memory-bounded; the persisted record holds only a row-count summary.
+    Responses include X-Request-Id and Cache-Control: no-store."
 servers:
   - url: http://127.0.0.1:{port}
     description: Port discovered from the local server registration, not a fixed application port.
@@ -65,9 +76,11 @@ paths:
                 const: no-store
         default:
           $ref: "#/components/responses/Problem"
-      description: "job_submission is true; cancellation is true; durable_jobs is true; exports is true. Supported workloads: antenna.element.evaluate, antenna.endpoints.evaluate, antenna.array.evaluate and antenna.array.sweep with their pinned revisions. Also supports propagation.uma-los.evaluate with model 3gpp-uma-los and revision tr38901-19.1.0-uma-los-v1. Also supports link.uma-los.evaluate, model uma-los-link-budget, revision uma-los-budget-v1. Also supports link.uma-los.sweep, model uma-los-link-budget, revision uma-los-distance-v1. Also
-        supports link.uma-los.timeline, model uma-los-link-budget, revision uma-los-timeline-v1; each admitted tick is
-        evaluated with the accepted link budget, with cooperative per-tick progress and cancellation."
+      description: "job_submission is true; cancellation is true; durable_jobs is true; exports is true.
+        The only supported workload is link.uma-los.timeline, model uma-los-link-budget, revision uma-los-timeline-v1,
+        launched by scenario id: each committed tick is evaluated with the accepted link budget, with
+        cooperative per-tick progress and cancellation. The ingredient models remain implemented internally
+        and stay listed under model_revisions as scientific provenance."
   /v1/openapi.json:
     get:
       operationId: getOpenApi
@@ -100,10 +113,8 @@ paths:
         - Server
       responses:
         "200":
-          description: >-
-            Metadata for each bundled scenario: id, label, description, tags,
-            trajectory, and tick_count. No configuration or tick content is ever
-            returned.
+          description: "Metadata for each bundled scenario: id, label, description, tags, trajectory,
+            and tick_count. No configuration or tick content is ever returned."
           content:
             application/json:
               schema:
@@ -135,7 +146,8 @@ paths:
             type: string
       responses:
         "200":
-          description: The directory's canonical path, its parent, and its sorted entries (directories first, then names).
+          description: The directory's canonical path, its parent, and its sorted entries (directories
+            first, then names).
           content:
             application/json:
               schema:
@@ -149,14 +161,17 @@ paths:
               schema:
                 const: no-store
         "422":
-          description: "invalid_path: the path is relative, contains .., traverses a symlink, or is not a directory."
+          description: "invalid_path: the path is relative, contains .., traverses a symlink, or is not
+            a directory."
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
         default:
           $ref: "#/components/responses/Problem"
-      description: Read-only, non-recursive listing for browsing this machine's folders. The canonical path must equal the requested lexical path, so a symlink anywhere in the chain is refused; a symlinked entry inside a listed directory reports is_dir false and stays non-selectable.
+      description: Read-only, non-recursive listing for browsing this machine's folders. The canonical
+        path must equal the requested lexical path, so a symlink anywhere in the chain is refused; a symlinked
+        entry inside a listed directory reports is_dir false and stays non-selectable.
   /v1/projects:
     post:
       operationId: openProject
@@ -269,37 +284,10 @@ paths:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/State"
-      description: "Project-local historical jobs. Within a boot, ascending admission sequence. Boots are grouped by earliest retained creation timestamp, then boot UUID; IDs break any remaining ties. Limit 1..1000 (default 100), repeated state filters, cursor equal to previous next_cursor. Historical jobs never reenter the worker queue."
-    post:
-      operationId: submitJob
-      summary: Admit one of the eight supported workloads asynchronously
-      parameters:
-        - $ref: "#/components/parameters/ProjectId"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/SubmitJobRequest"
-      responses:
-        "202":
-          description: Queued job with global admission_sequence and immutable resolved snapshot; execution is asynchronous.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Job"
-        "422":
-          $ref: "#/components/responses/Problem"
-        "500":
-          $ref: "#/components/responses/Problem"
-        default:
-          $ref: "#/components/responses/Problem"
-      description: Unknown schema, kind, model, revision, fields and malformed configuration return 422 invalid_configuration.
-        Publication failure returns 500 job_storage_error. Scientific finite/range validation runs in the admitted
-        job and can produce a failed job. Client disconnection does not cancel admitted work. Timeline scenarios
-        admit the static configuration only (no inline ticks; a non-empty inline ticks sequence returns 422
-        invalid_configuration) and are recorded queued without entering the worker queue; the client then streams
-        ticks through POST /v1/projects/{project_id}/jobs/{job_id}/ticks, after which the job is enqueued.
+      description: Project-local historical jobs. Within a boot, ascending admission sequence. Boots are
+        grouped by earliest retained creation timestamp, then boot UUID; IDs break any remaining ties.
+        Limit 1..1000 (default 100), repeated state filters, cursor equal to previous next_cursor. Historical
+        jobs never reenter the worker queue.
   /v1/projects/{project_id}/scenarios/{scenario_id}/jobs:
     post:
       operationId: launchScenarioJob
@@ -316,7 +304,7 @@ paths:
             enum:
               - move-away
               - perpendicular-crossing
-          description: "Id of one bundled scenario from GET /v1/scenarios."
+          description: Id of one bundled scenario from GET /v1/scenarios.
       requestBody:
         required: true
         content:
@@ -326,9 +314,8 @@ paths:
       responses:
         "202":
           description: The scenario configuration and provenance were resolved from the parsed catalog
-            definition, the known tick count was recorded under configuration.tick_count and
-            progress.total_points, and the job was enqueued immediately; no per-job .ticks store is
-            materialized.
+            definition, the known tick count was recorded under configuration.tick_count and progress.total_points,
+            and the job was enqueued immediately; no per-job .ticks store is materialized.
           content:
             application/json:
               schema:
@@ -336,77 +323,17 @@ paths:
         "400":
           description: "invalid_action: the request body must be an empty JSON object."
         "404":
-          description: scenario_not_found for an unknown scenario id; project_not_found for an
-            unknown or unopened project.
+          description: scenario_not_found for an unknown scenario id; project_not_found for an unknown
+            or unopened project.
         "500":
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
-      description: "Atomic scenario launch. The server owns the scenario TOML: it parses the
-        definition once at startup, admits the resolved configuration with scenario_id and
-        scenario_label recorded on the job, sets the known tick count, and enqueues without an
-        awaiting-ticks state. Evaluation reads the shared parsed in-memory tick frames; the
-        succeeded result is served by the existing /result path."
-  /v1/projects/{project_id}/jobs/{job_id}/ticks:
-    post:
-      operationId: streamJobTicks
-      summary: Stream timeline tick frames into job-owned storage
-      tags:
-        - Jobs
-      parameters:
-        - $ref: "#/components/parameters/ProjectId"
-        - $ref: "#/components/parameters/JobId"
-        - name: X-Tick-Count
-          in: header
-          required: true
-          schema:
-            type: integer
-            minimum: 1
-          description: Exact number of tick frames the stream will carry; a stream whose line count differs from this declaration is rejected, so a client that aborts mid-stream cannot shorten a scenario silently.
-      requestBody:
-        required: true
-        content:
-          application/x-ndjson:
-            schema:
-              type: string
-              description: JSON Lines body; each line is one tick frame holding exactly the scenario's dynamic nodes. The body is buffered one line at a time, so bounded memory holds regardless of the tick count; a single tick line itself must fit in memory and no explicit line-length cap is enforced.
-      responses:
-        "202":
-          description: Every tick frame was validated and appended to the job-owned .ticks store; the job is now queued for the worker with its total tick count.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Job"
-          headers:
-            X-Request-Id:
-              schema:
-                type: string
-                format: uuid
-            Cache-Control:
-              schema:
-                const: no-store
-        "400":
-          $ref: "#/components/responses/Problem"
-        "404":
-          $ref: "#/components/responses/Problem"
-        "409":
-          $ref: "#/components/responses/Problem"
-        "422":
-          $ref: "#/components/responses/Problem"
-        "500":
-          $ref: "#/components/responses/Problem"
-        default:
-          $ref: "#/components/responses/Problem"
-      description: The body is read incrementally as a stream with no Content-Length cap, no total-time
-        deadline and no tick-count limit; each line is validated against the admitted scenario's dynamic
-        nodes and appended to a pending store. When the declared line count is reached, the completed store
-        is published to .sls/jobs/{job_id}.ticks in the project store and the job is enqueued. A missing or
-        invalid X-Tick-Count header returns 400 invalid_tick_count. An empty stream, a stream truncated at a
-        line boundary, a malformed line, an invalid frame, or a line count differing from the declared count
-        returns 422 invalid_configuration, discards the partial store and never enqueues the job. A failure
-        to create, write or synchronize the job-owned store returns 500 job_storage_error. Only a queued
-        timeline job awaiting ticks accepts a stream; other jobs return 409 ticks_refused. Unknown or
-        wrong-project job IDs return 404 job_not_found.
+      description: "Atomic scenario launch — the only public job admission. The server owns the scenario
+        TOML: it parses the definition once at startup, admits the resolved configuration with scenario_id
+        and scenario_label recorded on the job, sets the known tick count, and enqueues immediately. Evaluation
+        reads the shared parsed in-memory tick frames; the succeeded result is served by the existing
+        /result path."
   /v1/projects/{project_id}/jobs/{job_id}/cancel:
     post:
       operationId: cancelJob
@@ -484,7 +411,9 @@ paths:
           $ref: "#/components/responses/Problem"
         "415":
           $ref: "#/components/responses/Problem"
-      description: "Accept {}. Return 409 server_busy while any opened project has queued/running work. Otherwise return 202, close admission, join the worker and release boot registrations/project leases. Project-local records and results remain stored; no automatic computation resumption."
+      description: Accept {}. Return 409 server_busy while any opened project has queued/running work.
+        Otherwise return 202, close admission, join the worker and release boot registrations/project
+        leases. Project-local records and results remain stored; no automatic computation resumption.
       requestBody:
         required: true
         content:
@@ -494,7 +423,7 @@ paths:
   /v1/projects/{project_id}/jobs/{job_id}:
     get:
       operationId: getJob
-      summary: "Read a versioned persisted job"
+      summary: Read a versioned persisted job
       parameters:
         - $ref: "#/components/parameters/ProjectId"
         - $ref: "#/components/parameters/JobId"
@@ -510,8 +439,8 @@ paths:
         default:
           $ref: "#/components/responses/Problem"
         "500":
-          description: "invalid_run_record: malformed, incompatible or incomplete persisted data; original cause
-            retained"
+          description: "invalid_run_record: malformed, incompatible or incomplete persisted data; original
+            cause retained"
           content:
             application/problem+json:
               schema:
@@ -537,17 +466,17 @@ paths:
         "409":
           $ref: "#/components/responses/Problem"
         "500":
-          description: "invalid_run_record: malformed, incompatible or incomplete persisted data; original cause
-            retained"
+          description: "invalid_run_record: malformed, incompatible or incomplete persisted data; original
+            cause retained"
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-      description: Return the entire successful observation with configuration and provenance. Sweep rows are complete
-        and ordered, without row pagination; job-list pagination does not limit result rows. A succeeded timeline
-        returns the same envelope shape, but its observation rows are emitted incrementally from the job-owned
-        result store with chunked transfer framing, so arbitrarily large time series stay memory-bounded. Failed or
-        unfinished jobs return 409 result_not_available.
+      description: Return the entire successful observation with configuration and provenance. Sweep rows
+        are complete and ordered, without row pagination; job-list pagination does not limit result rows.
+        A succeeded timeline returns the same envelope shape, but its observation rows are emitted incrementally
+        from the job-owned result store with chunked transfer framing, so arbitrarily large time series
+        stay memory-bounded. Failed or unfinished jobs return 409 result_not_available.
   /v1/projects/{project_id}/jobs/{job_id}/manifest:
     get:
       operationId: getManifest
@@ -575,21 +504,23 @@ paths:
         "404":
           $ref: "#/components/responses/Problem"
         "409":
-          description: "result_not_available: the job is queued, running, failed or cancelled; job_state is included."
+          description: "result_not_available: the job is queued, running, failed or cancelled; job_state
+            is included."
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
         "500":
-          description: "invalid_run_record: malformed or incomplete stored export data (including a result that cannot be flattened); original cause and its cause chain are retained in causes"
+          description: "invalid_run_record: malformed or incomplete stored export data (including a result
+            that cannot be flattened); original cause and its cause chain are retained in causes"
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
         default:
           $ref: "#/components/responses/Problem"
-      description: Return the ordered column list, row count, immutable resolved configuration, provenance and sorted-key
-        configuration SHA-256 for a succeeded job. No file name is chosen by the server.
+      description: Return the ordered column list, row count, immutable resolved configuration, provenance
+        and sorted-key configuration SHA-256 for a succeeded job. No file name is chosen by the server.
   /v1/projects/{project_id}/jobs/{job_id}/export:
     get:
       operationId: exportJob
@@ -611,7 +542,8 @@ paths:
             default: json
       responses:
         "200":
-          description: One canonical flattened row set, as a manifest-bearing JSON document or an RFC 4180 CSV table.
+          description: One canonical flattened row set, as a manifest-bearing JSON document or an RFC
+            4180 CSV table.
           content:
             application/json:
               schema:
@@ -622,11 +554,12 @@ paths:
                 format: binary
           headers:
             Content-Disposition:
-              description: "attachment; filename=\"<job_id>.csv\" for CSV; absent for JSON."
+              description: attachment; filename="<job_id>.csv" for CSV; absent for JSON.
               schema:
                 type: string
             Link:
-              description: "CSV manifest relation: </v1/projects/{project_id}/jobs/{job_id}/manifest>; rel=\"describedby\"."
+              description: 'CSV manifest relation: </v1/projects/{project_id}/jobs/{job_id}/manifest>;
+                rel="describedby".'
               schema:
                 type: string
             X-Request-Id:
@@ -641,24 +574,26 @@ paths:
         "404":
           $ref: "#/components/responses/Problem"
         "409":
-          description: "result_not_available: the job is queued, running, failed or cancelled; job_state is included."
+          description: "result_not_available: the job is queued, running, failed or cancelled; job_state
+            is included."
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
         "500":
-          description: "invalid_run_record: malformed or incomplete stored export data (including a result that cannot be flattened); original cause and its cause chain are retained in causes"
+          description: "invalid_run_record: malformed or incomplete stored export data (including a result
+            that cannot be flattened); original cause and its cause chain are retained in causes"
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
         default:
           $ref: "#/components/responses/Problem"
-      description: JSON returns {manifest, rows}; CSV returns the same rows with a unit-bearing `key [unit]` header and
-        CRLF records. Only succeeded jobs export; no partial sweep or fabricated row is returned. An unsupported nonempty
-        format returns 400 invalid_query. Timeline exports read the job-owned result store one row at a time and use
-        chunked transfer framing, so large time series export with bounded memory; JSON and CSV carry the identical
-        ordered rows.
+      description: JSON returns {manifest, rows}; CSV returns the same rows with a unit-bearing `key [unit]`
+        header and CRLF records. Only succeeded jobs export; no partial sweep or fabricated row is returned.
+        An unsupported nonempty format returns 400 invalid_query. Timeline exports read the job-owned
+        result store one row at a time and use chunked transfer framing, so large time series export with
+        bounded memory; JSON and CSV carry the identical ordered rows.
 components:
   schemas:
     BudgetProvenance:
@@ -878,9 +813,10 @@ components:
         - bandwidth_convention
         - noise_convention
       additionalProperties: false
-      description: Aggregate received signal after ideal combining and input-referred noise over the same rectangular
-        bandwidth. W are watts; dBm reference is 1 mW; SNR in dB has noise only, no interference. Noise=k*B*(Tsource+290*(10^(NF/10)-1)),
-        k=1.380649e-23 J/K. Not RSRP or SINR. Exact zero response and nonrepresentable powers fail; no floors.
+      description: Aggregate received signal after ideal combining and input-referred noise over the same
+        rectangular bandwidth. W are watts; dBm reference is 1 mW; SNR in dB has noise only, no interference.
+        Noise=k*B*(Tsource+290*(10^(NF/10)-1)), k=1.380649e-23 J/K. Not RSRP or SINR. Exact zero response
+        and nonrepresentable powers fail; no floors.
     BudgetEndpointObservation:
       type: object
       properties:
@@ -896,8 +832,8 @@ components:
         - array_power_gain_linear
         - total_gain_dbi
       additionalProperties: false
-      description: Endpoint local element power gain dBi, squared unit-norm array factor dimensionless, sum in dBi.
-        No additional N factor.
+      description: Endpoint local element power gain dBi, squared unit-norm array factor dimensionless,
+        sum in dBi. No additional N factor.
     BudgetResolvedConfiguration:
       type: object
       properties:
@@ -936,49 +872,12 @@ components:
         - radio
         - polarization
       additionalProperties: false
-      description: "One static outdoor UMa LOS aggregate link budget. Geometry given once by panel centers above
-        common flat z=0 ground. Intersection of accepted array/far-field and UMa bounds: BS z=25 m, UE z in [1.5,13)
-        m, horizontal separation [10,5000] m, carrier strictly (0.5e9,100e9) Hz. Defaults 4x4 geometric gNodeB,
-        1x1 local-boresight UE, 46 dBm, 20 MHz common bandwidth, 30 kHz metadata SCS, source 290 K, UE NF 7 dB.
-        Invalid finite physical inputs fail execution, unsupported schema/model/polarization fails admission. See
-        link-budget-contract.md."
-    BudgetConfiguration:
-      type: object
-      properties:
-        schema_version:
-          const: 1
-        kind:
-          const: link.uma-los.evaluate
-        model:
-          $ref: "#/components/schemas/BudgetModelSelection"
-        carrier_hz:
-          type: number
-        gnb:
-          $ref: "#/components/schemas/ArrayEndpoint"
-        ue:
-          $ref: "#/components/schemas/ArrayEndpoint"
-        polarization:
-          anyOf:
-            - const: matched-single
-            - type: "null"
-        radio:
-          anyOf:
-            - $ref: "#/components/schemas/BudgetRadio"
-            - type: "null"
-      required:
-        - schema_version
-        - kind
-        - model
-        - carrier_hz
-        - gnb
-        - ue
-      additionalProperties: false
-      description: "One static outdoor UMa LOS aggregate link budget. Geometry given once by panel centers above
-        common flat z=0 ground. Intersection of accepted array/far-field and UMa bounds: BS z=25 m, UE z in [1.5,13)
-        m, horizontal separation [10,5000] m, carrier strictly (0.5e9,100e9) Hz. Defaults 4x4 geometric gNodeB,
-        1x1 local-boresight UE, 46 dBm, 20 MHz common bandwidth, 30 kHz metadata SCS, source 290 K, UE NF 7 dB.
-        Invalid finite physical inputs fail execution, unsupported schema/model/polarization fails admission. See
-        link-budget-contract.md."
+      description: "One static outdoor UMa LOS aggregate link budget. Geometry given once by panel centers
+        above common flat z=0 ground. Intersection of accepted array/far-field and UMa bounds: BS z=25
+        m, UE z in [1.5,13) m, horizontal separation [10,5000] m, carrier strictly (0.5e9,100e9) Hz. Defaults
+        4x4 geometric gNodeB, 1x1 local-boresight UE, 46 dBm, 20 MHz common bandwidth, 30 kHz metadata
+        SCS, source 290 K, UE NF 7 dB. Invalid finite physical inputs fail execution, unsupported schema/model/polarization
+        fails admission. See link-budget-contract.md."
     ResolvedBudgetRadio:
       type: object
       properties:
@@ -987,68 +886,25 @@ components:
           description: Total conducted array power [-100,100] dBm; default 46.
         channel_bandwidth_hz:
           type: number
-          description: Common rectangular signal integration and equivalent noise bandwidth [1e6,400e6] Hz; default
-            20e6. No RB allocation.
+          description: Common rectangular signal integration and equivalent noise bandwidth [1e6,400e6]
+            Hz; default 20e6. No RB allocation.
         subcarrier_spacing_hz:
           type: number
           description: "Validated metadata only: 15000,30000,60000,120000,240000 Hz; default 30000."
         source_temperature_k:
           type: number
-          description: Source available noise temperature [1,2000] K; default 290. Receiver-added noise held fixed.
+          description: Source available noise temperature [1,2000] K; default 290. Receiver-added noise
+            held fixed.
         ue_noise_figure_db:
           type: number
-          description: UE NF [0,40] dB referenced to 290 K; default 7. Independent equal element noises and unit-norm
-            combining.
+          description: UE NF [0,40] dB referenced to 290 K; default 7. Independent equal element noises
+            and unit-norm combining.
       required:
         - total_conducted_power_dbm
         - channel_bandwidth_hz
         - subcarrier_spacing_hz
         - source_temperature_k
         - ue_noise_figure_db
-      additionalProperties: false
-    BudgetRadio:
-      type: object
-      properties:
-        total_conducted_power_dbm:
-          anyOf:
-            - type: number
-            - type: "null"
-          description: Total conducted array power [-100,100] dBm; default 46.
-        channel_bandwidth_hz:
-          anyOf:
-            - type: number
-            - type: "null"
-          description: Common rectangular signal integration and equivalent noise bandwidth [1e6,400e6] Hz; default
-            20e6. No RB allocation.
-        subcarrier_spacing_hz:
-          anyOf:
-            - type: number
-            - type: "null"
-          description: "Validated metadata only: 15000,30000,60000,120000,240000 Hz; default 30000."
-        source_temperature_k:
-          anyOf:
-            - type: number
-            - type: "null"
-          description: Source available noise temperature [1,2000] K; default 290. Receiver-added noise held fixed.
-        ue_noise_figure_db:
-          anyOf:
-            - type: number
-            - type: "null"
-          description: UE NF [0,40] dB referenced to 290 K; default 7. Independent equal element noises and unit-norm
-            combining.
-      required: []
-      additionalProperties: false
-    BudgetModelSelection:
-      type: object
-      properties:
-        id:
-          const: uma-los-link-budget
-        revision:
-          anyOf:
-            - const: uma-los-budget-v1
-            - type: "null"
-      required:
-        - id
       additionalProperties: false
     ScenarioMetadata:
       type: object
@@ -1250,14 +1106,9 @@ components:
             properties:
               kind:
                 enum:
-                  - antenna.element.evaluate
-                  - antenna.endpoints.evaluate
-                  - antenna.array.evaluate
-                  - antenna.array.sweep
-                  - propagation.uma-los.evaluate
-                  - link.uma-los.evaluate
-                  - link.uma-los.sweep
                   - link.uma-los.timeline
+                description: "The only admitted workload: a server-owned timeline scenario, launched by
+                  id."
               schema_versions:
                 type: array
                 items:
@@ -1265,6 +1116,8 @@ components:
             required:
               - kind
               - schema_versions
+          description: "The only public job admission: launching a bundled timeline scenario by its catalog
+            id through POST /v1/projects/{project_id}/scenarios/{scenario_id}/jobs."
         model_revisions:
           type: array
           items:
@@ -1369,18 +1222,6 @@ components:
       type: object
       additionalProperties: false
       maxProperties: 0
-    ModelSelection:
-      type: object
-      properties:
-        id:
-          const: 3gpp-element
-        revision:
-          anyOf:
-            - const: tr38901-19.1.0-v1
-            - type: "null"
-      required:
-        - id
-      additionalProperties: false
     Direction:
       type: object
       properties:
@@ -1392,8 +1233,8 @@ components:
         - zenith_deg
         - azimuth_deg
       additionalProperties: false
-      description: Finite local degrees; zenith [0,180], azimuth [-180,180]. Values outside the scientific envelope
-        are admitted but fail execution with invalid_element_input.
+      description: Finite local degrees; zenith [0,180], azimuth [-180,180]. Values outside the scientific
+        envelope are admitted but fail execution with invalid_element_input.
     ElementParameters:
       type: object
       properties:
@@ -1414,17 +1255,9 @@ components:
         - maximum_attenuation_db
         - vertical_sidelobe_attenuation_db
       additionalProperties: false
-      description: "All five values required if provided. Finite engineering envelope: horizontal beamwidth [1,360]
-        deg, vertical [1,180] deg, peak [-100,100] dBi, attenuation caps [0,100] dB. Defaults: 65,65,8,30,30. Invalid
-        finite numbers fail job execution."
-    SubmitJobRequest:
-      type: object
-      properties:
-        configuration:
-          $ref: "#/components/schemas/Configuration"
-      required:
-        - configuration
-      additionalProperties: false
+      description: "All five values required if provided. Finite engineering envelope: horizontal beamwidth
+        [1,360] deg, vertical [1,180] deg, peak [-100,100] dBi, attenuation caps [0,100] dB. Defaults:
+        65,65,8,30,30. Invalid finite numbers fail job execution."
     Progress:
       type: object
       properties:
@@ -1434,10 +1267,7 @@ components:
         total_points:
           type: integer
           minimum: 0
-          description: Known at admission for a job launched through POST
-            /v1/projects/{project_id}/scenarios/{scenario_id}/jobs; zero for a queued timeline
-            scenario admitted through the legacy streaming path whose ticks have not been streamed
-            yet.
+          description: 'Known at admission: the launched scenario''s committed tick count.'
       required:
         - completed_points
         - total_points
@@ -1539,13 +1369,12 @@ components:
           format: date-time
         scenario_id:
           type: string
-          description: "Present only on jobs launched through POST
-            /v1/projects/{project_id}/scenarios/{scenario_id}/jobs: the catalog id of the launched
-            scenario."
+          description: "Present only on jobs launched through POST /v1/projects/{project_id}/scenarios/{scenario_id}/jobs:
+            the catalog id of the launched scenario."
         scenario_label:
           type: string
-          description: "Present only on scenario-launched jobs: the human-readable catalog label of
-            the launched scenario."
+          description: "Present only on scenario-launched jobs: the human-readable catalog label of the
+            launched scenario."
       required:
         - id
         - project_id
@@ -1559,11 +1388,12 @@ components:
         - provenance
         - record_version
       additionalProperties: true
-      description: Schema-1 project-local immutable inputs/provenance and terminal results. Only newly admitted
-        jobs enter one global FIFO worker. Progress counts successful points. Cancellation wins an uncommitted
-        worker completion within its boot. Opening a project in a new boot marks prior queued/running jobs failed/server_interrupted,
-        preserving progress and cancellation_requested, recording recovered_at and finished_at without a result
-        or resumption. Existing terminal records never change. Unknown/incompatible/corrupt records fail visibly.
+      description: Schema-1 project-local immutable inputs/provenance and terminal results. Only newly
+        admitted jobs enter one global FIFO worker. Progress counts successful points. Cancellation wins
+        an uncommitted worker completion within its boot. Opening a project in a new boot marks prior
+        queued/running jobs failed/server_interrupted, preserving progress and cancellation_requested,
+        recording recovered_at and finished_at without a result or resumption. Existing terminal records
+        never change. Unknown/incompatible/corrupt records fail visibly.
       allOf:
         - if:
             properties:
@@ -1647,7 +1477,7 @@ components:
           format: uuid
         configuration_hash:
           type: string
-          pattern: "^[0-9a-f]{64}$"
+          pattern: ^[0-9a-f]{64}$
         row_count:
           type: integer
           minimum: 0
@@ -1669,9 +1499,10 @@ components:
         - configuration
         - provenance
       additionalProperties: false
-      description: Identifies one completed run and interprets its flattened table. The hash is SHA-256 over the sorted-key
-        JSON serialization of the resolved configuration; no RFC 8785 canonicalization is claimed. Metadata conventions
-        remain in configuration/provenance rather than becoming table columns.
+      description: Identifies one completed run and interprets its flattened table. The hash is SHA-256
+        over the sorted-key JSON serialization of the resolved configuration; no RFC 8785 canonicalization
+        is claimed. Metadata conventions remain in configuration/provenance rather than becoming table
+        columns.
     ExportDocument:
       type: object
       properties:
@@ -1689,39 +1520,8 @@ components:
         - manifest
         - rows
       additionalProperties: false
-      description: The canonical flattened rows shared by JSON and CSV. CSV uses the same manifest column order and
-        unit-bearing header.
-    ElementConfiguration:
-      type: object
-      properties:
-        schema_version:
-          const: 1
-        kind:
-          const: antenna.element.evaluate
-        model:
-          $ref: "#/components/schemas/ModelSelection"
-        direction:
-          $ref: "#/components/schemas/Direction"
-        element_parameters:
-          anyOf:
-            - $ref: "#/components/schemas/ElementParameters"
-            - type: "null"
-      required:
-        - schema_version
-        - kind
-        - model
-        - direction
-      additionalProperties: false
-    Configuration:
-      oneOf:
-        - $ref: "#/components/schemas/ElementConfiguration"
-        - $ref: "#/components/schemas/EndpointConfiguration"
-        - $ref: "#/components/schemas/ArrayConfiguration"
-        - $ref: "#/components/schemas/SweepConfiguration"
-        - $ref: "#/components/schemas/LosConfiguration"
-        - $ref: "#/components/schemas/BudgetConfiguration"
-        - $ref: "#/components/schemas/DistanceConfiguration"
-        - $ref: "#/components/schemas/TimelineConfiguration"
+      description: The canonical flattened rows shared by JSON and CSV. CSV uses the same manifest column
+        order and unit-bearing header.
     ElementResolvedConfiguration:
       type: object
       properties:
@@ -1799,20 +1599,8 @@ components:
         - downtilt_deg
         - slant_deg
       additionalProperties: false
-      description: "Finite degrees in [-180,180], checked during execution. Right-hand-positive intrinsic z-y-x:
-        bearing, downtilt, slant. Identity default. See orientation-contract.md for pole/seam policy."
-    Endpoint:
-      type: object
-      properties:
-        orientation:
-          anyOf:
-            - $ref: "#/components/schemas/Orientation"
-            - type: "null"
-        element_parameters:
-          anyOf:
-            - $ref: "#/components/schemas/ElementParameters"
-            - type: "null"
-      additionalProperties: false
+      description: "Finite degrees in [-180,180], checked during execution. Right-hand-positive intrinsic
+        z-y-x: bearing, downtilt, slant. Identity default. See orientation-contract.md for pole/seam policy."
     ResolvedEndpoint:
       type: object
       properties:
@@ -1824,48 +1612,6 @@ components:
         - orientation
         - element_parameters
       additionalProperties: false
-    EndpointModelSelection:
-      type: object
-      properties:
-        id:
-          const: 3gpp-element
-        revision:
-          anyOf:
-            - const: tr38901-19.1.0-orientation-v1
-            - type: "null"
-      required:
-        - id
-      additionalProperties: false
-    EndpointConfiguration:
-      type: object
-      properties:
-        schema_version:
-          const: 1
-        kind:
-          const: antenna.endpoints.evaluate
-        model:
-          $ref: "#/components/schemas/EndpointModelSelection"
-        direction:
-          $ref: "#/components/schemas/Direction"
-        gnb:
-          $ref: "#/components/schemas/Endpoint"
-        ue:
-          $ref: "#/components/schemas/Endpoint"
-        polarization:
-          anyOf:
-            - const: matched-single
-            - type: "null"
-      required:
-        - schema_version
-        - kind
-        - model
-        - direction
-        - gnb
-        - ue
-      additionalProperties: false
-      description: Global gNodeB-to-UE direction. UE looks along opposite ray; no automatic steering. Per-endpoint
-        optional orientation/pattern defaults resolved before admission. Finite range errors fail execution; malformed
-        shapes fail admission. Angles deg, gains dBi, no path attenuation.
     EndpointResolvedConfiguration:
       type: object
       properties:
@@ -1901,9 +1647,9 @@ components:
         - ue
         - polarization
       additionalProperties: false
-      description: Global gNodeB-to-UE direction. UE looks along opposite ray; no automatic steering. Per-endpoint
-        optional orientation/pattern defaults resolved before admission. Finite range errors fail execution; malformed
-        shapes fail admission. Angles deg, gains dBi, no path attenuation.
+      description: Global gNodeB-to-UE direction. UE looks along opposite ray; no automatic steering.
+        Per-endpoint optional orientation/pattern defaults resolved before admission. Finite range errors
+        fail execution; malformed shapes fail admission. Angles deg, gains dBi, no path attenuation.
     EndpointObservation:
       type: object
       properties:
@@ -1924,9 +1670,9 @@ components:
         - gnb_global_look_direction
         - ue_global_look_direction
       additionalProperties: false
-      description: Endpoint observations use local canonical azimuth [-180,180), zenith [0,180], degrees; gain dBi.
-        Global look directions use input-inclusive seam. At local poles azimuth is canonical zero; see science/orientation-contract.md.
-        UE look points toward gNodeB.
+      description: Endpoint observations use local canonical azimuth [-180,180), zenith [0,180], degrees;
+        gain dBi. Global look directions use input-inclusive seam. At local poles azimuth is canonical
+        zero; see science/orientation-contract.md. UE look points toward gNodeB.
     PositionMeters:
       type: array
       items:
@@ -1955,8 +1701,8 @@ components:
         - horizontal_spacing_wavelengths
         - vertical_spacing_wavelengths
       additionalProperties: false
-      description: "Execution supports rows/columns 1–8 and spacing ratios [0.1,1]. Defaults: gNodeB 4x4, UE 1x1,
-        both 0.5 wavelengths. Finite range errors are admitted and fail execution."
+      description: "Execution supports rows/columns 1–8 and spacing ratios [0.1,1]. Defaults: gNodeB 4x4,
+        UE 1x1, both 0.5 wavelengths. Finite range errors are admitted and fail execution."
     ArraySteering:
       oneOf:
         - type: object
@@ -1986,32 +1732,8 @@ components:
             - zenith_deg
             - azimuth_deg
           additionalProperties: false
-      description: Electrical steering only. Default gNodeB geometric, UE local-boresight. Explicit global angles
-        obey the orientation direction ranges during execution.
-    ArrayEndpoint:
-      type: object
-      properties:
-        position_m:
-          $ref: "#/components/schemas/PositionMeters"
-        orientation:
-          anyOf:
-            - $ref: "#/components/schemas/Orientation"
-            - type: "null"
-        element_parameters:
-          anyOf:
-            - $ref: "#/components/schemas/ElementParameters"
-            - type: "null"
-        panel:
-          anyOf:
-            - $ref: "#/components/schemas/ArrayPanel"
-            - type: "null"
-        steering:
-          anyOf:
-            - $ref: "#/components/schemas/ArraySteering"
-            - type: "null"
-      required:
-        - position_m
-      additionalProperties: false
+      description: Electrical steering only. Default gNodeB geometric, UE local-boresight. Explicit global
+        angles obey the orientation direction ranges during execution.
     ResolvedArrayEndpoint:
       type: object
       properties:
@@ -2032,48 +1754,6 @@ components:
         - panel
         - steering
       additionalProperties: false
-    ArrayModelSelection:
-      type: object
-      properties:
-        id:
-          const: 3gpp-array
-        revision:
-          anyOf:
-            - const: tr38901-19.1.0-array-v1
-            - type: "null"
-      required:
-        - id
-      additionalProperties: false
-    ArrayConfiguration:
-      type: object
-      properties:
-        schema_version:
-          const: 1
-        kind:
-          const: antenna.array.evaluate
-        model:
-          $ref: "#/components/schemas/ArrayModelSelection"
-        carrier_hz:
-          type: number
-        gnb:
-          $ref: "#/components/schemas/ArrayEndpoint"
-        ue:
-          $ref: "#/components/schemas/ArrayEndpoint"
-        polarization:
-          anyOf:
-            - const: matched-single
-            - type: "null"
-      required:
-        - schema_version
-        - kind
-        - model
-        - carrier_hz
-        - gnb
-        - ue
-      additionalProperties: false
-      description: Antenna-only plane-wave response. Carrier [0.5e9,100e9] Hz; separation [1,20000] m and conservative
-        far-field bound 2*(sum of aperture diagonals)^2/wavelength. See array-contract.md. Numerical invalidity
-        fails execution with invalid_array_input; unsupported polarization fails admission.
     ArrayResolvedConfiguration:
       type: object
       properties:
@@ -2109,9 +1789,10 @@ components:
         - ue
         - polarization
       additionalProperties: false
-      description: Antenna-only plane-wave response. Carrier [0.5e9,100e9] Hz; separation [1,20000] m and conservative
-        far-field bound 2*(sum of aperture diagonals)^2/wavelength. See array-contract.md. Numerical invalidity
-        fails execution with invalid_array_input; unsupported polarization fails admission.
+      description: Antenna-only plane-wave response. Carrier [0.5e9,100e9] Hz; separation [1,20000] m
+        and conservative far-field bound 2*(sum of aperture diagonals)^2/wavelength. See array-contract.md.
+        Numerical invalidity fails execution with invalid_array_input; unsupported polarization fails
+        admission.
     ComplexAmplitude:
       type: object
       properties:
@@ -2123,7 +1804,8 @@ components:
         - real
         - imaginary
       additionalProperties: false
-      description: Amplitude components, not power. Argument is undefined at zero; no fabricated angle is supplied.
+      description: Amplitude components, not power. Argument is undefined at zero; no fabricated angle
+        is supplied.
     ArrayEndpointObservation:
       type: object
       properties:
@@ -2139,8 +1821,8 @@ components:
         - array_factor
         - array_power_gain
       additionalProperties: false
-      description: Scalar element gain in dBi, local angles degrees. Array factor uses unit-norm weights; array_power_gain
-        is its squared magnitude, dimensionless (coherent N, not N squared).
+      description: Scalar element gain in dBi, local angles degrees. Array factor uses unit-norm weights;
+        array_power_gain is its squared magnitude, dimensionless (coherent N, not N squared).
     PhysicalSpacing:
       type: object
       properties:
@@ -2187,30 +1869,10 @@ components:
         - direct_path_phases_rad
         - coefficient
       additionalProperties: false
-      description: Phase matrix [UE element][gNodeB element] in principal radians [-pi,pi), row-major centered y–z
-        panels, columns fastest. Positive time, negative distance phase. Coefficient includes element amplitudes,
-        normalized array factors and center phase; no attenuation, conducted-power value, noise or SNR. c=299792458
-        m/s.
-    SweepEndpoint:
-      type: object
-      properties:
-        orientation:
-          anyOf:
-            - $ref: "#/components/schemas/Orientation"
-            - type: "null"
-        element_parameters:
-          anyOf:
-            - $ref: "#/components/schemas/ElementParameters"
-            - type: "null"
-        panel:
-          anyOf:
-            - $ref: "#/components/schemas/ArrayPanel"
-            - type: "null"
-        steering:
-          anyOf:
-            - $ref: "#/components/schemas/ArraySteering"
-            - type: "null"
-      additionalProperties: false
+      description: Phase matrix [UE element][gNodeB element] in principal radians [-pi,pi), row-major
+        centered y–z panels, columns fastest. Positive time, negative distance phase. Coefficient includes
+        element amplitudes, normalized array factors and center phase; no attenuation, conducted-power
+        value, noise or SNR. c=299792458 m/s.
     ResolvedSweepEndpoint:
       type: object
       properties:
@@ -2249,9 +1911,10 @@ components:
         - samples
         - end
       additionalProperties: false
-      description: "All finite. Zenith bounds [0,180], azimuth [-180,180]. Increasing unless included singleton
-        (equal bounds). Included: start+(end-start)*(i/(n-1)), exact endpoints; excluded: start+(end-start)*(i/n).
-        Reject collapsed samples. Generated azimuth below +180. Poles require singleton azimuth 0. See sweep-contract.md."
+      description: "All finite. Zenith bounds [0,180], azimuth [-180,180]. Increasing unless included
+        singleton (equal bounds). Included: start+(end-start)*(i/(n-1)), exact endpoints; excluded: start+(end-start)*(i/n).
+        Reject collapsed samples. Generated azimuth below +180. Poles require singleton azimuth 0. See
+        sweep-contract.md."
     AngularDirections:
       type: array
       minItems: 1
@@ -2262,29 +1925,8 @@ components:
           type: number
         minItems: 2
         maxItems: 2
-      description: Exact ordered [zenith_deg,azimuth_deg] pairs, zenith outermost and azimuth fastest. All rays
-        unique.
-    AngularGrid:
-      type: object
-      properties:
-        zenith:
-          $ref: "#/components/schemas/AngularAxis"
-        azimuth:
-          $ref: "#/components/schemas/AngularAxis"
-        convention:
-          anyOf:
-            - const: angular-count-grid-v1
-            - type: "null"
-        resolved_directions_deg:
-          anyOf:
-            - $ref: "#/components/schemas/AngularDirections"
-            - type: "null"
-      required:
-        - zenith
-        - azimuth
-      additionalProperties: false
-      description: At most 256 points and 65536 point*TX-elements*RX-elements phase entries. Supplied resolved directions
-        must exactly match the indexed grid; unsupported conventions/grids fail admission.
+      description: Exact ordered [zenith_deg,azimuth_deg] pairs, zenith outermost and azimuth fastest.
+        All rays unique.
     ResolvedAngularGrid:
       type: object
       properties:
@@ -2302,49 +1944,8 @@ components:
         - convention
         - resolved_directions_deg
       additionalProperties: false
-      description: At most 256 points and 65536 point*TX-elements*RX-elements phase entries. Supplied resolved directions
-        must exactly match the indexed grid; unsupported conventions/grids fail admission.
-    SweepConfiguration:
-      type: object
-      properties:
-        schema_version:
-          const: 1
-        kind:
-          const: antenna.array.sweep
-        model:
-          $ref: "#/components/schemas/ArrayModelSelection"
-        carrier_hz:
-          type: number
-        gnb:
-          $ref: "#/components/schemas/SweepEndpoint"
-        ue:
-          $ref: "#/components/schemas/SweepEndpoint"
-        polarization:
-          anyOf:
-            - const: matched-single
-            - type: "null"
-        origin_m:
-          $ref: "#/components/schemas/PositionMeters"
-        distance_m:
-          type: number
-        grid:
-          $ref: "#/components/schemas/AngularGrid"
-      required:
-        - schema_version
-        - kind
-        - model
-        - carrier_hz
-        - gnb
-        - ue
-        - origin_m
-        - distance_m
-        - grid
-      additionalProperties: false
-      description: Fixed carrier, origin and radius; UE center = origin + radius*unit ray, retained in every row.
-        Fixed orientations, patterns, panels and explicit steering angles; geometric steering follows each point.
-        Default UE local-boresight remains independent of geometry. All scalar array physical bounds apply per point.
-        Point failure fails the whole job with invalid_sweep_input and indexed numerical cause; no partial table.
-        Invalid grid/phase sizing fails admission.
+      description: At most 256 points and 65536 point*TX-elements*RX-elements phase entries. Supplied
+        resolved directions must exactly match the indexed grid; unsupported conventions/grids fail admission.
     SweepResolvedConfiguration:
       type: object
       properties:
@@ -2389,11 +1990,11 @@ components:
         - distance_m
         - grid
       additionalProperties: false
-      description: Fixed carrier, origin and radius; UE center = origin + radius*unit ray, retained in every row.
-        Fixed orientations, patterns, panels and explicit steering angles; geometric steering follows each point.
-        Default UE local-boresight remains independent of geometry. All scalar array physical bounds apply per point.
-        Point failure fails the whole job with invalid_sweep_input and indexed numerical cause; no partial table.
-        Invalid grid/phase sizing fails admission.
+      description: Fixed carrier, origin and radius; UE center = origin + radius*unit ray, retained in
+        every row. Fixed orientations, patterns, panels and explicit steering angles; geometric steering
+        follows each point. Default UE local-boresight remains independent of geometry. All scalar array
+        physical bounds apply per point. Point failure fails the whole job with invalid_sweep_input and
+        indexed numerical cause; no partial table. Invalid grid/phase sizing fails admission.
     SweepRow:
       type: object
       properties:
@@ -2433,9 +2034,10 @@ components:
         - gnb_position_m
         - ue_position_m
       additionalProperties: false
-      description: Zero-based ordered point. Global sampled angles degrees, actual centers metres; endpoint element
-        local angles deg/gain dBi, normalized array factors/amplitude coefficient, array power linear and phase
-        matrix rad. Model versions apply through the enclosing provenance and immutable configuration.
+      description: Zero-based ordered point. Global sampled angles degrees, actual centers metres; endpoint
+        element local angles deg/gain dBi, normalized array factors/amplitude coefficient, array power
+        linear and phase matrix rad. Model versions apply through the enclosing provenance and immutable
+        configuration.
     SweepObservation:
       type: object
       properties:
@@ -2457,20 +2059,8 @@ components:
         - gnb_spacing_m
         - ue_spacing_m
       additionalProperties: false
-      description: Complete bounded table returned on every result request, without row pagination/truncation. Rows
-        retain deterministic order; failures expose no result. Job-list cursors are separate.
-    LosModelSelection:
-      type: object
-      properties:
-        id:
-          const: 3gpp-uma-los
-        revision:
-          anyOf:
-            - const: tr38901-19.1.0-uma-los-v1
-            - type: "null"
-      required:
-        - id
-      additionalProperties: false
+      description: Complete bounded table returned on every result request, without row pagination/truncation.
+        Rows retain deterministic order; failures expose no result. Job-list cursors are separate.
     LosCarrier:
       type: object
       properties:
@@ -2503,31 +2093,6 @@ components:
         - bs_height_m
         - ut_height_m
       additionalProperties: false
-    LosConfiguration:
-      type: object
-      properties:
-        schema_version:
-          const: 1
-        kind:
-          const: propagation.uma-los.evaluate
-        model:
-          $ref: "#/components/schemas/LosModelSelection"
-        carrier:
-          $ref: "#/components/schemas/LosCarrier"
-        geometry:
-          $ref: "#/components/schemas/LosGeometry"
-      required:
-        - schema_version
-        - kind
-        - model
-        - carrier
-        - geometry
-      additionalProperties: false
-      description: Scalar outdoor LOS attenuation only; all inputs explicit and finite. Physical checks complete
-        admitted jobs as failed. Positive physical inputs required. Supported horizontal distance [10,5000] m, BS
-        exactly 25 m, UT [1.5,13) m, carrier strictly (0.5,100) GHz. Spatial distance must exceed the absolute height
-        difference; applicability uses converted horizontal distance. No stochastic selection/shadow fading/antenna
-        input/link budget.
     LosResolvedConfiguration:
       type: object
       properties:
@@ -2557,11 +2122,11 @@ components:
         - carrier
         - geometry
       additionalProperties: false
-      description: Scalar outdoor LOS attenuation only; all inputs explicit and finite. Physical checks complete
-        admitted jobs as failed. Positive physical inputs required. Supported horizontal distance [10,5000] m, BS
-        exactly 25 m, UT [1.5,13) m, carrier strictly (0.5,100) GHz. Spatial distance must exceed the absolute height
-        difference; applicability uses converted horizontal distance. No stochastic selection/shadow fading/antenna
-        input/link budget.
+      description: Scalar outdoor LOS attenuation only; all inputs explicit and finite. Physical checks
+        complete admitted jobs as failed. Positive physical inputs required. Supported horizontal distance
+        [10,5000] m, BS exactly 25 m, UT [1.5,13) m, carrier strictly (0.5,100) GHz. Spatial distance
+        must exceed the absolute height difference; applicability uses converted horizontal distance.
+        No stochastic selection/shadow fading/antenna input/link budget.
     LosObservation:
       type: object
       properties:
@@ -2584,60 +2149,9 @@ components:
         - breakpoint_m
         - branch
       additionalProperties: false
-      description: Positive propagation power loss dB, distances metres. PL1 includes breakpoint equality. Source-rounded
-        c=300000000 m/s, effective environment height 1 m. Antenna gains remain separate; no received power/noise/SNR.
-    DistanceConfiguration:
-      type: object
-      properties:
-        schema_version:
-          const: 1
-        kind:
-          const: link.uma-los.sweep
-        model:
-          type: object
-          properties:
-            id:
-              const: uma-los-link-budget
-            revision:
-              anyOf:
-                - const: uma-los-distance-v1
-                - type: "null"
-          required:
-            - id
-          additionalProperties: false
-        carrier_hz:
-          type: number
-        gnb:
-          $ref: "#/components/schemas/SweepEndpoint"
-        ue:
-          $ref: "#/components/schemas/SweepEndpoint"
-        polarization:
-          anyOf:
-            - const: matched-single
-            - type: "null"
-        radio:
-          anyOf:
-            - $ref: "#/components/schemas/BudgetRadio"
-            - type: "null"
-        track:
-          $ref: "#/components/schemas/DistanceTrack"
-        grid:
-          $ref: "#/components/schemas/DistanceGrid"
-      required:
-        - schema_version
-        - kind
-        - model
-        - carrier_hz
-        - gnb
-        - ue
-        - track
-        - grid
-      additionalProperties: false
-      description: Bounded independent outdoor LOS budgets along a fixed-height radial track. Inclusive count grid,
-        ascending, exact endpoints, at most 256 rows and 65536 endpoint phase entries. Same antenna/radio support
-        and defaults as BudgetConfiguration. Grid failures return 422 invalid_configuration; any failed physical
-        point fails the complete job with invalid_distance_point, index and original cause; no partial table. See
-        distance-contract.md.
+      description: Positive propagation power loss dB, distances metres. PL1 includes breakpoint equality.
+        Source-rounded c=300000000 m/s, effective environment height 1 m. Antenna gains remain separate;
+        no received power/noise/SNR.
     DistanceResolvedConfiguration:
       type: object
       properties:
@@ -2682,11 +2196,11 @@ components:
         - track
         - grid
       additionalProperties: false
-      description: Bounded independent outdoor LOS budgets along a fixed-height radial track. Inclusive count grid,
-        ascending, exact endpoints, at most 256 rows and 65536 endpoint phase entries. Same antenna/radio support
-        and defaults as BudgetConfiguration. Grid failures return 422 invalid_configuration; any failed physical
-        point fails the complete job with invalid_distance_point, index and original cause; no partial table. See
-        distance-contract.md.
+      description: Bounded independent outdoor LOS budgets along a fixed-height radial track. Inclusive
+        count grid, ascending, exact endpoints, at most 256 rows and 65536 endpoint phase entries. Same
+        antenna/radio support and defaults as BudgetConfiguration. Grid failures return 422 invalid_configuration;
+        any failed physical point fails the complete job with invalid_distance_point, index and original
+        cause; no partial table. See distance-contract.md.
     DistanceTrack:
       type: object
       properties:
@@ -2703,42 +2217,9 @@ components:
         - ue_height_m
         - azimuth_deg
       additionalProperties: false
-      description: Common flat z=0 ground; positions and heights metres. UE xy = gNodeB xy + horizontal distance
-        times [cos(azimuth),sin(azimuth)]. Fixed mechanical orientations; geometric steering recomputes per point,
-        no hidden UE steering. Finite unsupported physical values fail execution.
-    DistanceGrid:
-      type: object
-      properties:
-        start_m:
-          type: number
-          minimum: 0
-        end_m:
-          type: number
-          minimum: 0
-        samples:
-          type: integer
-          minimum: 1
-          maximum: 256
-        convention:
-          anyOf:
-            - const: distance-count-inclusive-v1
-            - type: "null"
-        resolved_distances_m:
-          anyOf:
-            - type: array
-              items:
-                type: number
-              minItems: 1
-              maxItems: 256
-            - type: "null"
-      required:
-        - start_m
-        - end_m
-        - samples
-      additionalProperties: false
-      description: Included singleton needs equal bounds; otherwise strictly increasing. Count interpolation start+(end-start)*(i/(samples-1)),
-        endpoints assigned exactly. Reject collapsed samples. Replay resolved distances must equal canonical values
-        exactly; no silently altered order.
+      description: Common flat z=0 ground; positions and heights metres. UE xy = gNodeB xy + horizontal
+        distance times [cos(azimuth),sin(azimuth)]. Fixed mechanical orientations; geometric steering
+        recomputes per point, no hidden UE steering. Finite unsupported physical values fail execution.
     DistanceResolvedGrid:
       type: object
       properties:
@@ -2767,9 +2248,9 @@ components:
         - convention
         - resolved_distances_m
       additionalProperties: false
-      description: Included singleton needs equal bounds; otherwise strictly increasing. Count interpolation start+(end-start)*(i/(samples-1)),
-        endpoints assigned exactly. Reject collapsed samples. Replay resolved distances must equal canonical values
-        exactly; no silently altered order.
+      description: Included singleton needs equal bounds; otherwise strictly increasing. Count interpolation
+        start+(end-start)*(i/(samples-1)), endpoints assigned exactly. Reject collapsed samples. Replay
+        resolved distances must equal canonical values exactly; no silently altered order.
     DistanceEndpointObservation:
       type: object
       properties:
@@ -2791,8 +2272,8 @@ components:
         - zenith_deg
         - azimuth_deg
       additionalProperties: false
-      description: Endpoint local element power gain dBi, squared unit-norm array factor dimensionless, sum in dBi.
-        No additional N factor.
+      description: Endpoint local element power gain dBi, squared unit-norm array factor dimensionless,
+        sum in dBi. No additional N factor.
     DistanceRow:
       type: object
       properties:
@@ -2851,9 +2332,9 @@ components:
         - ue_position_m
         - global_direction
       additionalProperties: false
-      description: One ordered complete budget, actual endpoint centers metres, global departure and local endpoint
-        look angles degrees. Heights are the third position components; fixed antenna and radio details and model
-        provenance are retained in the envelope for every row.
+      description: One ordered complete budget, actual endpoint centers metres, global departure and local
+        endpoint look angles degrees. Heights are the third position components; fixed antenna and radio
+        details and model provenance are retained in the envelope for every row.
     DistanceObservation:
       type: object
       properties:
@@ -2866,8 +2347,8 @@ components:
       required:
         - rows
       additionalProperties: false
-      description: Entire successful table in grid order; no partial success or HTTP row pagination. TUI display
-        windows contain eight rows.
+      description: Entire successful table in grid order; no partial success or HTTP row pagination. TUI
+        display windows contain eight rows.
     DistanceProvenance:
       type: object
       properties:
@@ -2928,10 +2409,9 @@ components:
       required:
         - rows
       additionalProperties: false
-      description: Complete per-tick time series in tick order; no partial success, no row pagination and no
-        fabricated row. Ticks failing the accepted link budget fail the job without a result; cancellations expose
-        no partial table. Job-list cursors are separate. A timeline /result response streams these rows from the
-        job-owned result store with chunked transfer framing, bounded to one row at a time server-side.
+      description: Complete per-tick time series in tick order; no partial success, no row pagination
+        and no fabricated row. Ticks failing the accepted link budget fail the job without a result; cancellations
+        expose no partial table. Job-list cursors are separate.
     TimelineResultSummary:
       type: object
       properties:
@@ -2939,13 +2419,13 @@ components:
           type: integer
           minimum: 1
           description: The number of evaluated ticks; the ordered rows themselves live in the job-owned
-            <job_id>.result store and are streamed by /result and /export.
+            CSV result store beside the job record.
       required:
         - rows
       additionalProperties: false
-      description: The persisted result of a succeeded timeline job. A succeeded record whose result store is
-        missing, shorter than the summary, or corrupt is rejected as an invalid_run_record, so a terminal record
-        can never silently point at an absent table.
+      description: The persisted result of a succeeded timeline job. A succeeded record whose result store
+        is missing, shorter than the summary, or corrupt is rejected as an invalid_run_record, so a terminal
+        record can never silently point at an absent table.
     TimelineRow:
       type: object
       properties:
@@ -3007,118 +2487,10 @@ components:
         - bandwidth_convention
         - noise_convention
       additionalProperties: false
-      description: One ordered slot-aligned tick evaluated with the accepted UMa LOS link budget. gNodeB steering is
-        automatic geometric tracking toward the effective UE position; the UE stays local-boresight. t_s is the tick
-        index times the slot duration derived from radio.subcarrier_spacing_hz; no timestamp is stored.
-    TimelineConfiguration:
-      type: object
-      properties:
-        schema_version:
-          const: 1
-        kind:
-          const: link.uma-los.timeline
-        model:
-          $ref: "#/components/schemas/TimelineModelSelection"
-        carrier_hz:
-          type: number
-        polarization:
-          anyOf:
-            - const: matched-single
-            - type: "null"
-        radio:
-          anyOf:
-            - $ref: "#/components/schemas/BudgetRadio"
-            - type: "null"
-        nodes:
-          type: object
-          properties:
-            gnb:
-              $ref: "#/components/schemas/TimelineNode"
-            ue:
-              $ref: "#/components/schemas/TimelineNode"
-          required:
-            - gnb
-            - ue
-          additionalProperties: false
-        ticks:
-          type: array
-          minItems: 1
-          items:
-            type: object
-            additionalProperties:
-              $ref: "#/components/schemas/TimelineTickState"
-          description: Absent or empty at admission; tick frames are streamed separately through the
-            /ticks endpoint, so a non-empty inline sequence is rejected with 422 invalid_configuration.
-      required:
-        - schema_version
-        - kind
-        - model
-        - carrier_hz
-        - nodes
-      additionalProperties: false
-      description: Static identity of a time-evolving scenario for the accepted UMa LOS link budget. Node keys
-        must be exactly gnb and ue; each node is static (both position_m and orientation) or dynamic (neither);
-        half-states fail admission. For the legacy streaming path, the ordered tick frames arrive as a streamed
-        JSON Lines sequence through POST /v1/projects/{project_id}/jobs/{job_id}/ticks, one frame per line
-        holding exactly the dynamic nodes, positions finite in [-10000,10000] m, orientation angles finite in
-        [-180,180] deg; a job launched through POST /v1/projects/{project_id}/scenarios/{scenario_id}/jobs
-        instead evaluates the parsed tick frames of the server-owned catalog scenario and never materializes a
-        .ticks store. Each admitted tick is evaluated with the accepted link budget; gNodeB steering is
-        automatic geometric tracking toward the effective UE position and the UE stays local-boresight.
-    TimelineModelSelection:
-      type: object
-      properties:
-        id:
-          const: uma-los-link-budget
-        revision:
-          anyOf:
-            - const: uma-los-timeline-v1
-            - type: "null"
-      required:
-        - id
-      additionalProperties: false
-    TimelineNode:
-      type: object
-      properties:
-        position_m:
-          type: array
-          items:
-            type: number
-          minItems: 3
-          maxItems: 3
-        orientation:
-          anyOf:
-            - $ref: "#/components/schemas/Orientation"
-            - type: "null"
-        panel:
-          anyOf:
-            - $ref: "#/components/schemas/ArrayPanel"
-            - type: "null"
-        element_parameters:
-          anyOf:
-            - $ref: "#/components/schemas/ElementParameters"
-            - type: "null"
-      additionalProperties: false
-      description: Static node identity section. A node declares both position_m and orientation (static) or
-        neither (dynamic); panels and element parameters stay immutable for the whole run and default as in the
-        array and element workloads.
-    TimelineTickState:
-      type: object
-      properties:
-        position_m:
-          type: array
-          items:
-            type: number
-          minItems: 3
-          maxItems: 3
-        orientation:
-          $ref: "#/components/schemas/Orientation"
-      required:
-        - position_m
-        - orientation
-      additionalProperties: false
-      description: Per-tick dynamic node state; the tick index times the slot duration derived from
-        radio.subcarrier_spacing_hz is the tick time, and no timestamp is stored.
+      description: One ordered slot-aligned tick evaluated with the accepted UMa LOS link budget. gNodeB
+        steering is automatic geometric tracking toward the effective UE position; the UE stays local-boresight.
+        t_s is the tick index times the slot duration derived from radio.subcarrier_spacing_hz; no timestamp
+        is stored.
     TimelineResolvedConfiguration:
       type: object
       properties:
@@ -3154,10 +2526,7 @@ components:
         tick_count:
           type: integer
           minimum: 1
-          description: Number of tick frames — recorded at admission for a job launched through POST
-            /v1/projects/{project_id}/scenarios/{scenario_id}/jobs, or recorded when the streamed tick
-            sequence completes for the legacy streaming path; absent while a queued legacy scenario
-            still awaits its ticks.
+          description: Number of tick frames, recorded at admission from the server-owned catalog scenario.
       required:
         - schema_version
         - kind
@@ -3168,9 +2537,10 @@ components:
         - nodes
       additionalProperties: false
       description: Deterministic frozen snapshot of the validated static scenario; identical bytes on
-        re-resolution so persisted replay matches. Defaults are filled in for element parameters and radio; the
-        model revision and polarization are pinned; nodes are preserved verbatim. The tick frames themselves live
-        in the job-owned .sls/jobs/{job_id}.ticks JSON Lines store and are read one at a time during execution.
+        re-resolution so persisted replay matches. Defaults are filled in for element parameters and radio;
+        the model revision and polarization are pinned; nodes are preserved verbatim. The ordered tick
+        frames come from the shared parsed catalog scenario and are read one at a time during execution;
+        no per-job tick store is materialized.
     TimelineResolvedNode:
       type: object
       properties:
@@ -3189,8 +2559,8 @@ components:
       required:
         - element_parameters
       additionalProperties: false
-      description: A static node keeps its position_m and orientation; a dynamic node keeps neither and appears in
-        every tick frame.
+      description: A static node keeps its position_m and orientation; a dynamic node keeps neither and
+        appears in every tick frame.
     TimelineProvenance:
       type: object
       properties:
@@ -3237,8 +2607,9 @@ components:
         - references
         - time_convention
       additionalProperties: false
-      description: Accepted link-budget provenance plus the slot-aligned tick time convention; tick time derives
-        from the tick index and the slot duration implied by subcarrier_spacing_hz, and no timestamp is stored.
+      description: Accepted link-budget provenance plus the slot-aligned tick time convention; tick time
+        derives from the tick index and the slot duration implied by subcarrier_spacing_hz, and no timestamp
+        is stored.
   responses:
     Problem:
       description: Request or operation failed; inspect the stable code, not human-readable wording.

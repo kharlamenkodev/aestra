@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { startServer } from "../fixtures/server";
-import { openProject, submitFailedJob, waitForTerminalJobs } from "../helpers/sls";
+import { openProject, seedFailedJobs, waitForTerminalJobs } from "../helpers/sls";
 import { browse, openProjectThroughPicker, workspace } from "../helpers/ui";
 
 const JOB_COUNT = 105; // beyond the API's default page of 100
@@ -11,9 +11,7 @@ test("C14: more than one page of jobs is traversed without losing rows", async (
     const server = await startServer(owned);
     try {
       const projectId = await openProject(server.baseUrl, owned.projectDir);
-      for (let index = 0; index < JOB_COUNT; index += 1) {
-        await submitFailedJob(server.baseUrl, projectId);
-      }
+      await seedFailedJobs(owned.projectDir, projectId, JOB_COUNT);
       await waitForTerminalJobs(server.baseUrl, projectId, JOB_COUNT);
       await browse(page, server.baseUrl);
       await openProjectThroughPicker(page, owned.projectDir);

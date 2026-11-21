@@ -2,15 +2,10 @@ use crate::archive::{ProjectStore, Projects};
 use crate::discovery::{BootCleanup, BootDirectory, RuntimeDirectory, RuntimeStorage};
 use crate::executor::{Queue, Worker, WorkerLifetime, WorkerSession};
 use crate::fs::{DirectoryListing, LocalLister};
-use crate::jobs::{
-    AdmissionError, JobLifecycle, JobReadError, JobRecords, JobState, Jobs, TickAdmission,
-    TickCompletionError,
-};
+use crate::jobs::{JobLifecycle, JobReadError, JobRecords, JobState, Jobs};
 use crate::port::{PortPolicy, PortResolution};
 use crate::record_schema::ObservationSchemas;
 use crate::scenario::{ParsedScenarios, ScenarioCatalog, ScenarioMetadata};
-use crate::tick_store::{StreamedTicks, TickRejection, TickStore};
-use crate::workload::FrameContract;
 use crate::{Failure, ServiceRecord};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -370,82 +365,6 @@ impl Routes<'_> {
         };
         Reply::attachment(asset.bytes.to_vec(), asset.content_type, Vec::new())
     }
-
-    fn stream_ticks(
-        &self,
-        project: &str,
-        id: &str,
-        directory: &Path,
-        request: &mut Request,
-    ) -> Reply {
-        let jobs = Jobs::new(directory, self.context.schema);
-        let job = match jobs.job(project, id) {
-            Ok(job) => job,
-            Err(error) => return StoredProblem::new(error).reply(),
-        };
-        if job["configuration"]["kind"] != "link.uma-los.timeline" {
-            return Problem::new(
-                409,
-                "ticks_refused",
-                "Only timeline scenarios accept streamed ticks",
-            )
-            .reply();
-        }
-        if job["state"] != "queued" || job["configuration"].get("tick_count").is_some() {
-            return Problem::new(409, "ticks_refused", "Job is not awaiting streamed ticks")
-                .reply();
-        }
-        let declared = match request
-            .headers()
-            .iter()
-            .find(|header| header.field.equiv("X-Tick-Count"))
-            .map(|header| header.value.as_str().parse::<u64>())
-        {
-            Some(Ok(count)) if count >= 1 => count,
-            _ => {
-                return Problem::new(
-                    400,
-                    "invalid_tick_count",
-                    "An X-Tick-Count header declaring at least one tick is required",
-                )
-                .reply();
-            }
-        };
-        let contract = FrameContract::new(&job["configuration"]["nodes"]);
-        let pending = directory.join(format!("{}.pending", Uuid::new_v4()));
-        let streamed = StreamedTicks::new(pending.clone(), contract, declared);
-        let mut reader = std::io::BufReader::new(request.as_reader());
-        let count = match streamed.accept(&mut reader) {
-            Ok(count) => count,
-            Err(TickRejection::Invalid(cause)) => {
-                return FailureProblem::new(422, "invalid_configuration", cause.as_ref()).reply();
-            }
-            Err(TickRejection::Storage(cause)) => {
-                return FailureProblem::new(500, "job_storage_error", cause.as_ref()).reply();
-            }
-        };
-        match JobState::new(directory, self.context.schema)
-            .admit_ticks(project, id, count, &pending)
-        {
-            Ok(job) => {
-                let _ = TickStore::new(&pending).discard();
-                match self.worker.enqueue(directory.to_owned(), id.to_owned()) {
-                    Ok(()) => Reply::new(202, job, false),
-                    Err(error) => {
-                        Problem::new(500, "worker_unavailable", &error.to_string()).reply()
-                    }
-                }
-            }
-            Err(TickCompletionError::NotAwaiting) => {
-                let _ = TickStore::new(&pending).discard();
-                Problem::new(409, "ticks_refused", "Job is not awaiting streamed ticks").reply()
-            }
-            Err(TickCompletionError::Storage(cause)) => {
-                let _ = TickStore::new(&pending).discard();
-                FailureProblem::new(500, "job_storage_error", cause.as_ref()).reply()
-            }
-        }
-    }
 }
 
 impl Routing for Routes<'_> {
@@ -465,15 +384,20 @@ impl Routing for Routes<'_> {
         let (path, query) = url.split_once('?').unwrap_or((&url, ""));
         let method = request.method().as_str().to_owned();
         let url_parts: Vec<&str> = path.split('/').collect();
-        let streamed_ticks = method == "POST"
-            && url_parts.len() == 7
-            && url_parts[1] == "v1"
-            && url_parts[2] == "projects"
-            && Uuid::parse_str(url_parts[3]).is_ok()
-            && url_parts[4] == "jobs"
-            && Uuid::parse_str(url_parts[5]).is_ok()
-            && url_parts[6] == "ticks";
-        let body = if method == "POST" && !streamed_ticks {
+        // Decode a JSON body only for a recognized mutation; retired
+        // method/path combinations fall through to the unknown-route
+        // problem before content-type, size or body checks.
+        let action_body = match (method.as_str(), url_parts.as_slice()) {
+            ("POST", ["", "v1", "projects"]) | ("POST", ["", "v1", "server", "shutdown"]) => true,
+            ("POST", ["", "v1", "projects", _, "scenarios", _, "jobs"]) => true,
+            ("POST", ["", "v1", "projects", _, "jobs", job, "cancel"])
+                if Uuid::parse_str(job).is_ok() =>
+            {
+                true
+            }
+            _ => false,
+        };
+        let body = if action_body {
             match JsonBody::new(request).json() {
                 Ok(body) => Some(body),
                 Err(reply) => return reply,
@@ -492,7 +416,7 @@ impl Routing for Routes<'_> {
                 json!({"server_id":self.record.server_id,
                 "server_version":env!("CARGO_PKG_VERSION"),"api_major":1,"state":"ready",
                 "features":{"job_submission":true,"cancellation":true,"durable_jobs":true},
-                "supported_workloads":[{"kind":"link.uma-los.evaluate","schema_versions":[1]},{"kind":"antenna.element.evaluate","schema_versions":[1]},{"kind":"antenna.endpoints.evaluate","schema_versions":[1]},{"kind":"antenna.array.evaluate","schema_versions":[1]},{"kind":"antenna.array.sweep","schema_versions":[1]},{"kind":"propagation.uma-los.evaluate","schema_versions":[1]},{"kind":"link.uma-los.sweep","schema_versions":[1]},{"kind":"link.uma-los.timeline","schema_versions":[1]}],"model_revisions":[{"model_id":"uma-los-link-budget","revision":"uma-los-budget-v1"},{"model_id":"3gpp-element","revision":"tr38901-19.1.0-v1"},{"model_id":"3gpp-element","revision":"tr38901-19.1.0-orientation-v1"},{"model_id":"3gpp-array","revision":"tr38901-19.1.0-array-v1"},{"model_id":"3gpp-uma-los","revision":"tr38901-19.1.0-uma-los-v1"},{"model_id":"uma-los-link-budget","revision":"uma-los-distance-v1"},{"model_id":"uma-los-link-budget","revision":"uma-los-timeline-v1"}]}),
+                "supported_workloads":[{"kind":"link.uma-los.timeline","schema_versions":[1]}],"model_revisions":[{"model_id":"uma-los-link-budget","revision":"uma-los-budget-v1"},{"model_id":"3gpp-element","revision":"tr38901-19.1.0-v1"},{"model_id":"3gpp-element","revision":"tr38901-19.1.0-orientation-v1"},{"model_id":"3gpp-array","revision":"tr38901-19.1.0-array-v1"},{"model_id":"3gpp-uma-los","revision":"tr38901-19.1.0-uma-los-v1"},{"model_id":"uma-los-link-budget","revision":"uma-los-distance-v1"},{"model_id":"uma-los-link-budget","revision":"uma-los-timeline-v1"}]}),
                 false,
             ),
             ("GET", "/v1/openapi.json") => match serde_json::from_str(include_str!(
@@ -578,14 +502,14 @@ impl Routing for Routes<'_> {
                         && parts[6] == "jobs";
                     let canonical_jobs = parts.get(4) == Some(&"jobs")
                         && parts.last().is_some_and(|part| !part.is_empty())
-                        && (((method == "GET" || method == "POST") && parts.len() == 5)
+                        && ((method == "GET" && parts.len() == 5)
                             || (parts.len() == 6
                                 && method == "GET"
                                 && Uuid::parse_str(parts[5]).is_ok())
                             || (parts.len() == 7
                                 && Uuid::parse_str(parts[5]).is_ok()
                                 && method == "POST"
-                                && ["cancel", "ticks"].contains(&parts[6])));
+                                && parts[6] == "cancel"));
                     if !canonical_project && !canonical_jobs && !scenario_launch {
                         return Problem::new(404, "route_not_found", "Unknown API route").reply();
                     }
@@ -673,46 +597,6 @@ impl Routing for Routes<'_> {
                             };
                         }
                         let jobs = Jobs::new(&directory, self.context.schema);
-                        if method == "POST" && parts.len() == 5 {
-                            return match jobs.submit(
-                                project_id,
-                                self.record.server_id,
-                                body.unwrap_or(Value::Null),
-                                &Projects::new(self.projects),
-                            ) {
-                                Ok(job) => {
-                                    if job["configuration"]["kind"] == "link.uma-los.timeline" {
-                                        return Reply::new(202, job, false);
-                                    }
-                                    let delivery = job["id"]
-                                        .as_str()
-                                        .ok_or("admitted ID missing")
-                                        .map_err(Failure::from)
-                                        .and_then(|id| {
-                                            self.worker.enqueue(directory.clone(), id.to_owned())
-                                        });
-                                    match delivery {
-                                        Ok(()) => Reply::new(202, job, false),
-                                        Err(error) => Problem::new(
-                                            500,
-                                            "worker_unavailable",
-                                            &error.to_string(),
-                                        )
-                                        .reply(),
-                                    }
-                                }
-                                Err(error @ AdmissionError::Storage(_)) => {
-                                    FailureProblem::new(500, "job_storage_error", &error).reply()
-                                }
-                                Err(error) => {
-                                    FailureProblem::new(422, "invalid_configuration", &error)
-                                        .reply()
-                                }
-                            };
-                        }
-                        if method == "POST" && parts.len() == 7 && parts[6] == "ticks" {
-                            return self.stream_ticks(project_id, parts[5], &directory, request);
-                        }
                         if method == "POST" && parts.len() == 7 && parts[6] == "cancel" {
                             if body != Some(json!({})) {
                                 return Problem::new(

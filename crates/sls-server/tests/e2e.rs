@@ -182,19 +182,5 @@ fn preserves_draining_health_state_without_replacement_startup() {
     );
 }
 
-#[path = "support/resources.rs"]
-mod resources;
-use resources::{Boot, OwnedServer, Readiness};
-#[path = "e2e/distance.rs"]
-mod distance;
-#[path = "support/endpoints.rs"]
-mod endpoints;
-
-#[path = "support/space.rs"]
-mod space;
-
-#[path = "support/session.rs"]
-mod session;
-
 #[path = "e2e/persistence.rs"]
 mod persistence;

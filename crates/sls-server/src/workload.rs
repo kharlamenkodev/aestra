@@ -1,4 +1,7 @@
 pub(in crate::workload) mod array;
+#[cfg(test)]
+#[path = "workload/ingredient_tests.rs"]
+mod ingredient_tests;
 mod propagation;
 mod timeline;
 use crate::jobs::AdmissionError;
@@ -14,8 +17,7 @@ use sls_core::{
     Parameters, Response,
 };
 pub(crate) use timeline::{
-    FrameContract, TickFrames, TimelineEvaluation, TimelineInput, TimelineScenario,
-    TimelineWorkload,
+    TickFrames, TimelineEvaluation, TimelineInput, TimelineScenario, TimelineWorkload,
 };
 
 #[derive(Deserialize)]
@@ -321,8 +323,6 @@ pub enum EvaluationFailure {
     Panicked,
     /// Runtime, collaborator or serialization failure retaining the original cause.
     Runtime(crate::Failure),
-    /// The job-owned tick store is missing, unreadable or malformed.
-    TickStore(crate::Failure),
     /// An in-memory tick frame is malformed or inconsistent with the validated scenario.
     Frames(crate::Failure),
     /// The job-owned result store cannot be written, synchronized or read.
@@ -356,7 +356,6 @@ impl std::fmt::Display for EvaluationFailure {
         match self {
             Self::Panicked => output.write_str("evaluator panicked; see server diagnostics"),
             Self::Runtime(error) => std::fmt::Display::fmt(error, output),
-            Self::TickStore(error) => write!(output, "tick store failure: {error}"),
             Self::Frames(error) => write!(output, "tick frame failure: {error}"),
             Self::ResultStore(error) => write!(output, "result store failure: {error}"),
             Self::Distance(error) => std::fmt::Display::fmt(error, output),
@@ -372,7 +371,6 @@ impl std::error::Error for EvaluationFailure {
         Some(match self {
             Self::Panicked => return None,
             Self::Runtime(error)
-            | Self::TickStore(error)
             | Self::Frames(error)
             | Self::ResultStore(error)
             | Self::Existing(error) => error.as_ref(),
@@ -391,7 +389,7 @@ impl CooperativeEvaluation for Workload {
         let scalar: Box<dyn ScalarObservation + '_> = match &self.input {
             Configuration::Timeline(_) => {
                 return Err(EvaluationFailure::Runtime(
-                    "timeline execution requires the job-owned tick store".into(),
+                    "timeline execution requires a server-owned scenario identity".into(),
                 ));
             }
             Configuration::Distance(input) => {

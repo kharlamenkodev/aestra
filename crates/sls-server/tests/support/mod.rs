@@ -1,15 +1,12 @@
 pub(crate) mod resources;
 pub(crate) mod scenario;
-use endpoints::terminal::{TerminalJob, TerminalObservation};
-mod session;
 pub(crate) mod space;
 use resources::{Boot, OwnedServer, Readiness};
-use space::{RuntimeSpace, TemporaryStorage};
-pub mod endpoints;
 use serde_json::{Value, json};
 use sls_server::{
     Exchange, Failure, HttpClient, HttpService, Registration, Service, ServiceRecord,
 };
+use space::{RuntimeSpace, TemporaryStorage};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -24,6 +21,33 @@ pub struct ApiCase<'a> {
 impl<'a> ApiCase<'a> {
     pub fn new(scenario: &'a str) -> Self {
         Self { scenario }
+    }
+}
+
+/// One job polled to its terminal state through its public route; the
+/// interactive one-second exchange budget is per request, so polling
+/// simply retries.
+struct TerminalJob<'a> {
+    client: &'a HttpClient,
+    path: String,
+}
+impl<'a> TerminalJob<'a> {
+    fn new(client: &'a HttpClient, path: String) -> Self {
+        Self { client, path }
+    }
+    /// The terminal job record; a non-200 inspection fails diagnostically.
+    fn record(&self) -> Result<Value, Failure> {
+        for _ in 0..240 {
+            let (status, job) = self.client.exchange("GET", &self.path, None)?;
+            if status != 200 {
+                return Err(format!("job inspection {status}: {job}").into());
+            }
+            if !matches!(job["state"].as_str(), Some("queued" | "running")) {
+                return Ok(job);
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        Err("terminal deadline exhausted".into())
     }
 }
 
@@ -119,6 +143,9 @@ impl Observation for ApiCase<'_> {
             "openapi" => {
                 return Ok(client.exchange("GET", "/v1/openapi.json", None)?.1["openapi"].clone());
             }
+            "operations" => {
+                return Ok(client.exchange("GET", "/v1/openapi.json", None)?.1["paths"].clone());
+            }
             "unknown" => {
                 return Problem::new(
                     &client,
@@ -177,6 +204,9 @@ impl Observation for ApiCase<'_> {
             "content-type" | "json" | "size" | "request-id" | "host" | "response-length" => {
                 return RawRequest::new(record.port, self.scenario).observe();
             }
+            "retired-upload" => {
+                return RawRequest::new(record.port, self.scenario).observe();
+            }
             _ => {}
         }
         let root = runtime_path.join("project");
@@ -193,21 +223,28 @@ impl Observation for ApiCase<'_> {
             "/v1/projects/{}",
             project["id"].as_str().ok_or("project id missing")?
         );
-        if matches!(self.scenario, "element-storage" | "element-list-storage") {
+        if self.scenario == "scenario-storage" {
             std::fs::remove_dir(root.join(".sls/jobs"))?;
             std::fs::write(root.join(".sls/jobs"), "blocks job storage")?;
+            let (launch_status, launch_problem) = client.exchange(
+                "POST",
+                &format!("{path}/scenarios/move-away/jobs"),
+                Some(&json!({})),
+            )?;
+            let (list_status, list_problem) =
+                client.exchange("GET", &format!("{path}/jobs"), None)?;
+            return Ok(json!([
+                [launch_status, launch_problem["code"]],
+                [list_status, list_problem["code"]]
+            ]));
         }
-        if self.scenario == "element-pending" {
+        if self.scenario == "scenario-pending" {
             let jobs = root.join(".sls/jobs");
             std::fs::create_dir_all(&jobs)?;
             std::fs::write(
                 jobs.join("a9466f94-2bab-472f-baba-324e13fb5822.pending"),
                 "{",
             )?;
-        }
-        if self.scenario.starts_with("element-") {
-            return ElementCase::new(&client, record.port, &format!("{path}/jobs"), self.scenario)
-                .observe();
         }
         match self.scenario {
             "pending" => {
@@ -270,6 +307,62 @@ impl Observation for ApiCase<'_> {
             "submission" => {
                 Problem::new(&client, "POST", &format!("{path}/jobs"), Some(json!({}))).observe()
             }
+            "retired-admission" => {
+                let mut outcomes = Vec::new();
+                for configuration in retired_configurations() {
+                    let observed = Problem::new(
+                        &client,
+                        "POST",
+                        &format!("{path}/jobs"),
+                        Some(json!({"configuration":configuration})),
+                    )
+                    .observe()?;
+                    outcomes.push(observed);
+                }
+                let page = client.exchange("GET", &format!("{path}/jobs"), None)?.1;
+                Ok(json!({"outcomes":outcomes,"page":page}))
+            }
+            "retired-malformed" => {
+                // Retired paths answer the route problem before content-type,
+                // JSON and project-identity checks.
+                let agent = ureq::Agent::config_builder()
+                    .proxy(None)
+                    .timeout_global(Some(Duration::from_secs(30)))
+                    .http_status_as_error(false)
+                    .build()
+                    .new_agent();
+                let mut media_type = agent
+                    .post(format!("http://127.0.0.1:{}{path}/jobs", record.port))
+                    .header("Content-Type", "text/plain")
+                    .send("{")?;
+                let media_observed = json!([
+                    media_type.status().as_u16(),
+                    media_type.body_mut().read_json::<Value>()?["code"]
+                ]);
+                let mut malformed = agent
+                    .post(format!("http://127.0.0.1:{}{path}/jobs", record.port))
+                    .header("Content-Type", "application/json")
+                    .send("{")?;
+                let malformed_observed = json!([
+                    malformed.status().as_u16(),
+                    malformed.body_mut().read_json::<Value>()?["code"]
+                ]);
+                let unknown = Problem::new(
+                    &client,
+                    "POST",
+                    "/v1/projects/66f81278-9445-43ca-a3c0-df3778426bb7/jobs",
+                    Some(json!({})),
+                )
+                .observe()?;
+                let upload = Problem::new(
+                    &client,
+                    "POST",
+                    &format!("{path}/jobs/85d6edfb-d321-4bc0-850a-018d22f1bd39/ticks"),
+                    Some(json!({})),
+                )
+                .observe()?;
+                Ok(json!([media_observed, malformed_observed, unknown, upload]))
+            }
             "limit" => {
                 Problem::new(&client, "GET", &format!("{path}/jobs?limit=0"), None).observe()
             }
@@ -284,9 +377,201 @@ impl Observation for ApiCase<'_> {
             "query-name" => {
                 Problem::new(&client, "GET", &format!("{path}/jobs?unexpected=1"), None).observe()
             }
+            "scenario-abort" => {
+                use std::io::{BufRead, Write};
+                let launch = format!("{path}/scenarios/move-away/jobs");
+                let mut stream = std::net::TcpStream::connect(("127.0.0.1", record.port))?;
+                stream.set_read_timeout(Some(Duration::from_secs(30)))?;
+                stream.set_write_timeout(Some(Duration::from_secs(30)))?;
+                write!(
+                    stream,
+                    "POST {} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Type: application/json\r\nContent-Length: 2\r\nExpect: 100-continue\r\n\r\n",
+                    launch, record.port
+                )?;
+                let mut reader = std::io::BufReader::new(stream);
+                let mut line = String::new();
+                reader.read_line(&mut line)?;
+                if !line.starts_with("HTTP/1.1 100 Continue") {
+                    return Err(format!("body not admitted: {line}").into());
+                }
+                loop {
+                    let mut header = String::new();
+                    reader.read_line(&mut header)?;
+                    if header == "\r\n" {
+                        break;
+                    }
+                    if header.is_empty() {
+                        return Err("peer closed within interim admission response".into());
+                    }
+                }
+                reader.get_mut().write_all(b"{}")?;
+                reader.get_mut().flush()?;
+                let mut admission = String::new();
+                reader.read_line(&mut admission)?;
+                if !admission.starts_with("HTTP/1.1 202 Accepted") {
+                    return Err(
+                        format!("job was not admitted before disconnect: {admission}").into(),
+                    );
+                }
+                rustix::net::sockopt::set_socket_linger(reader.get_ref(), Some(Duration::ZERO))?;
+                drop(reader);
+                let (_, page) = client.exchange("GET", &format!("{path}/jobs"), None)?;
+                let id = page["items"][0]["id"]
+                    .as_str()
+                    .ok_or("disconnected job missing")?
+                    .to_owned();
+                let job = TerminalJob::new(&client, format!("{path}/jobs/{id}")).record()?;
+                Ok(json!([job["state"], job["result"]["rows"]]))
+            }
+            "scenario-canonical" => {
+                let project_id = project["id"]
+                    .as_str()
+                    .ok_or("project ID missing")?
+                    .to_uppercase();
+                let (status, admitted) = client.exchange(
+                    "POST",
+                    &format!("/v1/projects/{project_id}/scenarios/move-away/jobs"),
+                    Some(&json!({})),
+                )?;
+                if status != 202 {
+                    return Ok(json!([status, admitted["code"]]));
+                }
+                let id = admitted["id"].as_str().ok_or("admitted ID missing")?;
+                let job = TerminalJob::new(&client, format!("{path}/jobs/{id}")).record()?;
+                Ok(json!(job["result"]["rows"].clone()))
+            }
+            "scenario-isolation" => {
+                let (_, admitted) = client.exchange(
+                    "POST",
+                    &format!("{path}/scenarios/move-away/jobs"),
+                    Some(&json!({})),
+                )?;
+                let id = admitted["id"].as_str().ok_or("admitted ID missing")?;
+                let other = RuntimeSpace::new("sls isolated HTTP project ").directory()?;
+                let (_, other_project) =
+                    client.exchange("POST", "/v1/projects", Some(&json!({"root":other.path()})))?;
+                let other_id = other_project["id"]
+                    .as_str()
+                    .ok_or("other project ID missing")?;
+                let (status, problem) =
+                    client.exchange("GET", &format!("/v1/projects/{other_id}/jobs/{id}"), None)?;
+                client.exchange(
+                    "POST",
+                    &format!("{path}/jobs/{id}/cancel"),
+                    Some(&json!({})),
+                )?;
+                Ok(json!([status, problem["code"]]))
+            }
+            "scenario-pages" => {
+                let mut ids = Vec::new();
+                for _ in 0..2 {
+                    let (_, admitted) = client.exchange(
+                        "POST",
+                        &format!("{path}/scenarios/move-away/jobs"),
+                        Some(&json!({})),
+                    )?;
+                    ids.push(
+                        admitted["id"]
+                            .as_str()
+                            .ok_or("admitted ID missing")?
+                            .to_owned(),
+                    );
+                }
+                let (_, first) = client.exchange("GET", &format!("{path}/jobs?limit=1"), None)?;
+                let cursor = first["next_cursor"].as_str().ok_or("page cursor missing")?;
+                let (_, second) = client.exchange(
+                    "GET",
+                    &format!("{path}/jobs?limit=1&cursor={cursor}"),
+                    None,
+                )?;
+                for id in ids {
+                    client.exchange(
+                        "POST",
+                        &format!("{path}/jobs/{id}/cancel"),
+                        Some(&json!({})),
+                    )?;
+                }
+                Ok(
+                    json!({"first":first["items"].as_array().map(Vec::len),"second":second["items"].as_array().map(Vec::len),"distinct":first["items"][0]["id"] != second["items"][0]["id"],"end":second["next_cursor"].is_null()}),
+                )
+            }
+            "scenario-filter" => {
+                let (_, admitted) = client.exchange(
+                    "POST",
+                    &format!("{path}/scenarios/move-away/jobs"),
+                    Some(&json!({})),
+                )?;
+                let id = admitted["id"].as_str().ok_or("admitted ID missing")?;
+                let failed = client
+                    .exchange("GET", &format!("{path}/jobs?state=failed"), None)?
+                    .1;
+                client.exchange(
+                    "POST",
+                    &format!("{path}/jobs/{id}/cancel"),
+                    Some(&json!({})),
+                )?;
+                // Cancellation of an already running job is acknowledged
+                // first and completes at the next cooperative boundary.
+                let mut cancelled = 0;
+                for _ in 0..240 {
+                    let (_, page) =
+                        client.exchange("GET", &format!("{path}/jobs?state=cancelled"), None)?;
+                    cancelled = page["items"].as_array().map(Vec::len).unwrap_or(0);
+                    if cancelled == 1 {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(250));
+                }
+                Ok(json!({"failed":failed,"cancelled":cancelled}))
+            }
+            "scenario-pending" => {
+                let (_, admitted) = client.exchange(
+                    "POST",
+                    &format!("{path}/scenarios/move-away/jobs"),
+                    Some(&json!({})),
+                )?;
+                let id = admitted["id"].as_str().ok_or("admitted ID missing")?;
+                let job = TerminalJob::new(&client, format!("{path}/jobs/{id}")).record()?;
+                Ok(json!(job["result"]["rows"].clone()))
+            }
             _ => Err("unknown HTTP scenario".into()),
         }
     }
+}
+
+/// The formerly accepted request bodies of the retired configuration
+/// admission, one per ingredient kind plus the timeline kind.
+fn retired_configurations() -> Vec<Value> {
+    vec![
+        json!({"schema_version":1,"kind":"antenna.element.evaluate",
+            "model":{"id":"3gpp-element"},"direction":{"zenith_deg":122.5,"azimuth_deg":32.5}}),
+        json!({"schema_version":1,"kind":"antenna.endpoints.evaluate","model":{"id":"3gpp-element"},
+            "direction":{"zenith_deg":90,"azimuth_deg":0},"gnb":{},"ue":{}}),
+        json!({"schema_version":1,"kind":"antenna.array.evaluate","model":{"id":"3gpp-array"},
+            "carrier_hz":3.5e9,"gnb":{"position_m":[0,0,0]},"ue":{"position_m":[100,0,0]}}),
+        json!({"schema_version":1,"kind":"antenna.array.sweep","model":{"id":"3gpp-array"},
+            "carrier_hz":599584916.0,"origin_m":[0.0,0.0,0.0],"distance_m":100.0,
+            "grid":{"zenith":{"start_deg":90.0,"end_deg":90.0,"samples":1,"end":"included"},
+                "azimuth":{"start_deg":-30.0,"end_deg":30.0,"samples":3,"end":"included"}},
+            "gnb":{"panel":{"rows":1,"columns":2,"horizontal_spacing_wavelengths":0.5,"vertical_spacing_wavelengths":0.5},
+                "steering":{"mode":"local-boresight"}},
+            "ue":{"orientation":{"bearing_deg":180.0,"downtilt_deg":0.0,"slant_deg":0.0}}}),
+        json!({"schema_version":1,"kind":"propagation.uma-los.evaluate",
+            "model":{"id":"3gpp-uma-los"},"carrier":{"value":3.5,"unit":"GHz"},
+            "geometry":{"representation":"horizontal","distance_m":35,"bs_height_m":25,"ut_height_m":1.5}}),
+        json!({"schema_version":1,"kind":"link.uma-los.evaluate",
+            "model":{"id":"uma-los-link-budget"},"carrier_hz":3.5e9,
+            "gnb":{"position_m":[0,0,25]},"ue":{"position_m":[35,0,1.5]}}),
+        json!({"schema_version":1,"kind":"link.uma-los.sweep",
+            "model":{"id":"uma-los-link-budget"},"carrier_hz":3.5e9,
+            "grid":{"start_m":35,"end_m":1000,"samples":2},
+            "track":{"gnb_position_m":[0,0,25],"ue_height_m":1.5,"azimuth_deg":0},
+            "gnb":{},"ue":{}}),
+        json!({"schema_version":1,"kind":"link.uma-los.timeline",
+            "model":{"id":"uma-los-link-budget"},"carrier_hz":3.5e9,
+            "nodes":{"gnb":{"position_m":[0,0,25],
+                "orientation":{"bearing_deg":0,"downtilt_deg":0,"slant_deg":0}},"ue":{}}}),
+    ]
 }
 
 struct Problem<'a> {
@@ -335,6 +620,22 @@ impl Observation for RawRequest<'_> {
             .http_status_as_error(false)
             .build()
             .new_agent();
+        if self.scenario == "retired-upload" {
+            // The retired streaming probe: the original media type, the
+            // declared tick count and one newline-terminated frame.
+            let url = format!(
+                "http://127.0.0.1:{}/v1/projects/66f81278-9445-43ca-a3c0-df3778426bb7/jobs/85d6edfb-d321-4bc0-850a-018d22f1bd39/ticks",
+                self.port
+            );
+            let mut response = agent
+                .post(url)
+                .header("X-Tick-Count", "1")
+                .header("Content-Type", "application/x-ndjson")
+                .send("{\"ue\":{\"position_m\":[100.0,0.0,1.5],\"orientation\":{\"bearing_deg\":0.0,\"downtilt_deg\":0.0,\"slant_deg\":0.0}}}\n")?;
+            let status = response.status().as_u16();
+            let body: Value = response.body_mut().read_json()?;
+            return Ok(json!([status, body["code"]]));
+        }
         let endpoint = if self.scenario == "response-length" {
             "/v1/openapi.json"
         } else {
@@ -394,200 +695,3 @@ impl Observation for RawRequest<'_> {
         }
     }
 }
-
-struct ElementCase<'a> {
-    client: &'a HttpClient,
-    port: u16,
-    path: &'a str,
-    scenario: &'a str,
-}
-impl<'a> ElementCase<'a> {
-    fn new(client: &'a HttpClient, port: u16, path: &'a str, scenario: &'a str) -> Self {
-        Self {
-            client,
-            port,
-            path,
-            scenario,
-        }
-    }
-}
-impl Observation for ElementCase<'_> {
-    fn observe(&self) -> Result<Value, Failure> {
-        let mut configuration = json!({"schema_version":1,"kind":"antenna.element.evaluate",
-            "model":{"id":"3gpp-element"},"direction":{"zenith_deg":122.5,"azimuth_deg":32.5}});
-        match self.scenario {
-            "element-model" => configuration["model"]["id"] = json!("other"),
-            "element-revision" => configuration["model"]["revision"] = json!("future"),
-            "element-schema" => configuration["schema_version"] = json!(2),
-            "element-sweep" => configuration["kind"] = json!("antenna.element.sweep"),
-            "element-array" => configuration["array"] = json!({"rows":4}),
-            "element-range" | "element-failed-result" => {
-                configuration["direction"]["zenith_deg"] = json!(-1)
-            }
-            "element-parameters" => {
-                configuration["element_parameters"] = json!({
-                "horizontal_3db_beamwidth_deg":60,"vertical_3db_beamwidth_deg":30,
-                "peak_gain_dbi":7,"maximum_attenuation_db":27,"vertical_sidelobe_attenuation_db":12})
-            }
-            _ => {}
-        }
-        if self.scenario == "element-abort" {
-            use std::io::{BufRead, Write};
-            let mut stream = std::net::TcpStream::connect(("127.0.0.1", self.port))?;
-            stream.set_read_timeout(Some(Duration::from_secs(30)))?;
-            stream.set_write_timeout(Some(Duration::from_secs(30)))?;
-            let body = serde_json::to_vec(&json!({"configuration":configuration}))?;
-            write!(
-                stream,
-                "POST {} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nExpect: 100-continue\r\n\r\n",
-                self.path,
-                self.port,
-                body.len()
-            )?;
-            let mut reader = std::io::BufReader::new(stream);
-            let mut line = String::new();
-            reader.read_line(&mut line)?;
-            if !line.starts_with("HTTP/1.1 100 Continue") {
-                return Err(format!("body not admitted: {line}").into());
-            }
-            loop {
-                let mut header = String::new();
-                reader.read_line(&mut header)?;
-                if header == "\r\n" {
-                    break;
-                }
-                if header.is_empty() {
-                    return Err("peer closed within interim admission response".into());
-                }
-            }
-            reader.get_mut().write_all(&body)?;
-            reader.get_mut().flush()?;
-            let mut admission = String::new();
-            reader.read_line(&mut admission)?;
-            if !admission.starts_with("HTTP/1.1 202 Accepted") {
-                return Err(format!("job was not admitted before disconnect: {admission}").into());
-            }
-            rustix::net::sockopt::set_socket_linger(reader.get_ref(), Some(Duration::ZERO))?;
-            drop(reader);
-            let (_, page) = self.client.exchange("GET", self.path, None)?;
-            let id = page["items"][0]["id"]
-                .as_str()
-                .ok_or("disconnected job missing")?;
-            let terminal =
-                TerminalJob::new(self.client, &format!("{}/{id}", self.path)).terminal()?;
-            return Ok(json!([terminal["state"], terminal["result"]["gain_dbi"]]));
-        }
-        if self.scenario == "element-list-storage" {
-            let (status, problem) = self.client.exchange("GET", self.path, None)?;
-            return Ok(json!([status, problem["code"]]));
-        }
-        let project_id = self
-            .path
-            .split('/')
-            .nth(3)
-            .ok_or("project route ID missing")?;
-        let admission_path = if self.scenario == "element-canonical" {
-            self.path.replace(project_id, &project_id.to_uppercase())
-        } else {
-            self.path.to_owned()
-        };
-        let (status, admitted) = self.client.exchange(
-            "POST",
-            &admission_path,
-            Some(&json!({"configuration":configuration})),
-        )?;
-        if status != 202 {
-            return Ok(json!([status, admitted["code"]]));
-        }
-        if self.scenario == "element-admission" {
-            return Ok(json!([status, admitted["state"], admitted["progress"]]));
-        }
-        let id = admitted["id"].as_str().ok_or("admitted job ID missing")?;
-        let path = format!("{}/{id}", self.path);
-        let job = TerminalJob::new(self.client, &path).terminal()?;
-        if self.scenario == "element-range" {
-            return Ok(json!([
-                job["state"],
-                job["error"]["code"],
-                job.get("result").is_none()
-            ]));
-        }
-        if self.scenario == "element-failed-result" {
-            let (status, problem) = self
-                .client
-                .exchange("GET", &format!("{path}/result"), None)?;
-            return Ok(json!([status, problem["code"]]));
-        }
-        let result = job["result"].clone();
-        if matches!(
-            self.scenario,
-            "element-result" | "element-canonical" | "element-pending"
-        ) {
-            return Ok(result);
-        }
-        if self.scenario == "element-equivalence" {
-            return Ok(json!({"observed":result["gain_dbi"],"expected":2.0}));
-        }
-        if self.scenario == "element-parameters" {
-            return Ok(job["configuration"]["element_parameters"].clone());
-        }
-        if self.scenario == "element-isolation" {
-            let other = RuntimeSpace::new("sls isolated HTTP project ").directory()?;
-            let (_, project) = self.client.exchange(
-                "POST",
-                "/v1/projects",
-                Some(&json!({"root":other.path()})),
-            )?;
-            let other_id = project["id"].as_str().ok_or("other project ID missing")?;
-            let (status, problem) =
-                self.client
-                    .exchange("GET", &format!("/v1/projects/{other_id}/jobs/{id}"), None)?;
-            return Ok(json!([status, problem["code"]]));
-        }
-        if self.scenario == "element-reproduce" {
-            let (_, repeat) = self.client.exchange(
-                "POST",
-                self.path,
-                Some(&json!({"configuration":job["configuration"]})),
-            )?;
-            let repeat_id = repeat["id"].as_str().ok_or("repeat job ID missing")?;
-            let repeated =
-                TerminalJob::new(self.client, &format!("{}/{repeat_id}", self.path)).terminal()?;
-            return Ok(
-                json!({"configuration":job["configuration"] == repeated["configuration"],
-                "provenance":job["provenance"] == repeated["provenance"],"result":job["result"] == repeated["result"]}),
-            );
-        }
-        if self.scenario == "element-snapshot" {
-            return Ok(job["configuration"].clone());
-        }
-        if self.scenario == "element-filter" {
-            return Ok(self
-                .client
-                .exchange("GET", &format!("{}?state=failed", self.path), None)?
-                .1);
-        }
-        if self.scenario == "element-pages" {
-            self.client.exchange(
-                "POST",
-                self.path,
-                Some(&json!({"configuration":configuration})),
-            )?;
-            let (_, first) =
-                self.client
-                    .exchange("GET", &format!("{}?limit=1", self.path), None)?;
-            let cursor = first["next_cursor"].as_str().ok_or("page cursor missing")?;
-            let (_, second) = self.client.exchange(
-                "GET",
-                &format!("{}?limit=1&cursor={cursor}", self.path),
-                None,
-            )?;
-            return Ok(
-                json!({"first":first["items"].as_array().map(Vec::len),"second":second["items"].as_array().map(Vec::len),"distinct":first["items"][0]["id"] != second["items"][0]["id"],"end":second["next_cursor"].is_null()}),
-            );
-        }
-        Err("unknown element scenario".into())
-    }
-}
-
-pub mod oriented;

@@ -1,33 +1,55 @@
 import { execFile } from "node:child_process";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { slsBin } from "../fixtures/server";
 
-const FAILED_ELEMENT_CONFIGURATION = JSON.stringify({
-  schema_version: 1,
-  kind: "antenna.element.evaluate",
-  model: { id: "3gpp-element" },
-  direction: { zenith_deg: -1, azimuth_deg: 0 },
-});
+/// The versioned fixture of a historical schema-1 ingredient record in its
+/// terminal failed state, seeded directly into the project store: the
+/// retired configuration admission once produced these through the public
+/// API, and the UI suites still need failed rows for the state filters and
+/// pagination. The record text is patched, never re-serialized: the server
+/// re-resolves the stored configuration and requires its numbers in the
+/// engine's decimal form.
+const FAILED_ELEMENT_FIXTURE = fileURLToPath(
+  new URL(
+    "../../../../sls-server/tests/fixtures/persisted-failed-element.json",
+    import.meta.url,
+  ),
+);
 
-const TINY_ELEMENT_CONFIGURATION = JSON.stringify({
-  schema_version: 1,
-  kind: "antenna.element.evaluate",
-  model: { id: "3gpp-element" },
-  direction: { zenith_deg: 122.5, azimuth_deg: 32.5 },
-});
-
-export async function submitTinyElementJob(
-  baseUrl: string,
+async function failedElementRecord(
+  id: string,
   projectId: string,
+  admissionSequence: number,
 ): Promise<string> {
-  const response = await postJson(
-    `${baseUrl}/v1/projects/${projectId}/jobs`,
-    { configuration: JSON.parse(TINY_ELEMENT_CONFIGURATION) },
-  );
-  if (response.status !== 202) {
-    throw new Error(`job admission failed with ${response.status}`);
+  const template = await readFile(FAILED_ELEMENT_FIXTURE, "utf8");
+  return template
+    .replace("7a1d0000-0000-4000-8000-000000000001", id)
+    .replace("de7a0c1d-910c-4c9c-9015-f333d01d9e45", projectId)
+    .replace("\"admission_sequence\": 17", `"admission_sequence": ${admissionSequence}`);
+}
+
+/// Seed `count` terminal failed ingredient records into the opened project's
+/// job store, returning their ids. Each record is published through a
+/// pending file and an atomic rename, mirroring the server's own record
+/// publication, so a concurrent listing never observes a partial record.
+export async function seedFailedJobs(
+  projectDir: string,
+  projectId: string,
+  count: number,
+): Promise<string[]> {
+  const jobs = join(projectDir, ".sls", "jobs");
+  await mkdir(jobs, { recursive: true });
+  const ids: string[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const id = `7a1d0000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`;
+    const pending = join(jobs, `${id}.pending`);
+    await writeFile(pending, await failedElementRecord(id, projectId, index + 1));
+    await rename(pending, join(jobs, id));
+    ids.push(id);
   }
-  const body = (await response.json()) as { id: string };
-  return body.id;
+  return ids;
 }
 
 export type CliResult = { code: number; stdout: string; stderr: string };
@@ -85,21 +107,6 @@ export async function openProject(
   return body.id;
 }
 
-export async function submitFailedJob(
-  baseUrl: string,
-  projectId: string,
-): Promise<string> {
-  const response = await postJson(
-    `${baseUrl}/v1/projects/${projectId}/jobs`,
-    { configuration: JSON.parse(FAILED_ELEMENT_CONFIGURATION) },
-  );
-  if (response.status !== 202) {
-    throw new Error(`job admission failed with ${response.status}`);
-  }
-  const body = (await response.json()) as { id: string };
-  return body.id;
-}
-
 export type ScenarioId = "move-away" | "perpendicular-crossing";
 
 export async function launchScenarioJob(
@@ -129,6 +136,9 @@ export async function waitForTerminalJobs(
     const body = (await response.json()) as {
       items: { state: string }[];
     };
+    if (body.items === undefined) {
+      throw new Error(`listing returned ${response.status}: ${JSON.stringify(body)}`);
+    }
     const terminal =
       body.items.filter((job) => ["succeeded", "failed", "cancelled"].includes(job.state)).length;
     if (terminal >= count) {
