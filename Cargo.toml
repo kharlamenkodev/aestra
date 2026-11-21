@@ -32,6 +32,21 @@ missing_docs = "warn"
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 
+[profile.dev.package.toml]
+opt-level = 3
+
+[profile.dev.package.toml_parser]
+opt-level = 3
+
+[profile.dev.package.toml_datetime]
+opt-level = 3
+
+[profile.dev.package.winnow]
+opt-level = 3
+
+[profile.dev.package.serde_json]
+opt-level = 3
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
