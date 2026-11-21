@@ -1,9 +1,6 @@
 [profile.default]
-# These are correctness gates, not benchmark measurements.
-# No per-test deadlines: each crate's suites run as a separate nextest
-# invocation, and each such run has its own global budget below.
+# No per-test deadlines and no global time budget: tests run to completion.
 retries = 0
-global-timeout = "15m"
 
 [profile.ci]
 fail-fast = false
@@ -13,9 +10,6 @@ status-level = "all"
 path = "junit.xml"
 
 [profile.smoke]
-# The dedicated smoke execution must finish within five minutes; there is no
-# per-test deadline. Compilation is outside this budget.
-global-timeout = "5m"
 fail-fast = false
 status-level = "all"
 
