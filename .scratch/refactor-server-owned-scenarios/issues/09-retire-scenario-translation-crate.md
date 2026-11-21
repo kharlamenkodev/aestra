@@ -2,7 +2,7 @@
 
 **What to build:** A clean workspace builds and tests both bundled scenarios with the server as the sole owner of runtime scenario parsing. Cargo and the CI pipeline no longer select the retired translation package.
 
-**Blocked by:** 08, Stop generating and serving preset JSON and JSONL, and the spec 05 change that removes the CLI submission code using `sls_scenario::Translation`. Independent of ticket 07's server route contraction.
+**Blocked by:** 08, Stop generating and serving preset JSON and JSONL, and 12, Shrink the CLI to ui and server lifecycle, which removes the CLI submission code using `sls_scenario::Translation`. Independent of ticket 07's server route contraction.
 
 **Status:** ready-for-agent
 
@@ -12,7 +12,7 @@ The remaining dependency is `sls-cli` → `sls-scenario` for the old TOML-to-wir
 
 ## Implementation order and files
 
-1. Check the merged prerequisites. Search the workspace for `sls_scenario`, `sls-scenario` and `sls-preset-assets`. Inspect `crates/sls-cli/src/submission.rs` and `crates/sls-cli/Cargo.toml`. Spec 05 owns removal of the CLI caller. If a manifest dependency was left behind after the last import disappeared, remove it here. Check that 08 removed the generator binary and writer.
+1. Check the merged prerequisites. Search the workspace for `sls_scenario`, `sls-scenario` and `sls-preset-assets`. Inspect `crates/sls-cli/src/submission.rs` and `crates/sls-cli/Cargo.toml`. Ticket 12 owns removal of the CLI caller. If a manifest dependency was left behind after the last import disappeared, remove it here. Check that 08 removed the generator binary and writer.
 2. Before deleting tests, compare `crates/sls-scenario/src/lib.rs` and `tests/translation.rs` with `crates/sls-server/src/scenario_tests.rs` and `src/workload/timeline.rs`. Missing ticks, non-finite coordinates and ordered frames are still properties of catalog scenarios. Generating newline-delimited strings for HTTP and accepting arbitrary static CLI configurations were properties of the old translator. Retain a server parser test for each surviving property that lacks coverage.
 3. Remove the remaining `crates/sls-scenario/` manifest, library and translation tests. Remove its member entry in root `Cargo.toml`. Let Cargo update `Cargo.lock` from the revised workspace (for example, `cargo check --workspace --offline` with the pinned dependencies present). Inspect the lockfile diff for the package and its dependency edges. Avoid a general dependency upgrade. Keep `toml` and other libraries with remaining consumers.
 4. In `mise.toml`, remove the package from the explicit loops for `test:unit` and `test:integration`. Keep the per-crate test selection, zero retries and `--no-tests=fail` for every remaining package. Remove the obsolete package row in the root `README.md`. Check active workspace and CI configuration for any other reference. Historical tickets and ADRs can still name the retired package.
