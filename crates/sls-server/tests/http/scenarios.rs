@@ -1,22 +1,42 @@
-//! HTTP contract for the scenario catalog listing and the atomic launch route.
+//! HTTP contract for the scenario catalog listing, the atomic launch route
+//! and the job lifecycle around a launched scenario: listing, detail,
+//! cross-project isolation, cancellation and project reopening. Also the
+//! deep numerical spot-check of the committed perpendicular-crossing
+//! scenario's promised SNR parabola, launched by its catalog ID.
 //!
-//! Deep suite: the launch tests below run the committed 20 000-tick move-away
-//! scenario through the real service code (the independence test launches it
-//! twice, and the parity test additionally reads the full result table), so
-//! they are classified deep (a full process/resource check), not fast isolated
-//! checks; the catalog listing tests are fast.
+//! Deep suite: the launch tests below run the committed 20 000-tick
+//! move-away and 30 000-tick perpendicular-crossing scenarios through the
+//! real service code (the independence test launches move-away twice, the
+//! parity test additionally reads the full result table, and the crossing
+//! test reads the full result table), so they are classified deep (a full
+//! process/resource check), not fast isolated checks; the catalog listing
+//! and lifecycle-shape tests are fast.
 
 use serde_json::{Value, json};
 use sls_server::{Exchange, Failure, HttpClient, HttpService, Service};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::support::resources::{Boot, OwnedServer, Readiness};
+use super::support::scenario::{BoundaryObservation, LaunchAttempt, ServiceBoot};
 use super::support::space::{RuntimeSpace, TemporaryStorage};
 
 /// Agreed per-tick SNR tolerance against the committed independent reference
 /// (docs/science/reference/scenario/independent.json), in dB.
 const REFERENCE_TOLERANCE_DB: f64 = 1e-8;
 const MOVE_AWAY_TICKS: usize = 20_000;
+const CROSSING_TICK: usize = 15_000;
+const CROSSING_TICKS: usize = 30_000;
+
+/// Recorded start/end agreement tolerance, in dB. The perpendicular-crossing
+/// trajectory is symmetric (UE `[100,-150,1.5]` to `[100,+150,1.5]` at fixed
+/// `x = 100`), so both ends see the same distance and mirrored geometric
+/// steering and their `snr_db` agrees exactly (observed 0.0 dB between the
+/// committed run's ends). The bound is the `1e-8` dB tolerance of the
+/// independent-reference vocabulary used by the committed evaluation
+/// reference (docs/science/reference/scenario); it guards f64 rounding in the
+/// mirrored azimuth evaluations without diluting the exactness the symmetry
+/// promises.
+const SYMMETRIC_ENDS_TOLERANCE_DB: f64 = 1e-8;
 
 struct CatalogService {
     port: u16,
@@ -136,173 +156,100 @@ fn reports_the_committed_tick_counts() {
     );
 }
 
-/// One owned service with one opened project, ready for scenario launches.
-struct LaunchService {
-    client: HttpClient,
-    port: u16,
-    project: String,
-    root: tempfile::TempDir,
-    _server: OwnedServer,
-}
-
-impl LaunchService {
-    fn launch() -> Result<Self, Failure> {
-        let runtime = RuntimeSpace::new("sls launch runtime ").directory()?;
-        let path = runtime.path().to_owned();
-        let (ready, readiness) = std::sync::mpsc::channel();
-        let home = tempfile::tempdir()?;
-        let home_path = home.path().to_owned();
-        let thread = std::thread::spawn(move || {
-            HttpService::new(&path, &sls_ui::StaticAssets, &home_path)
-                .serve(&mut Readiness::new(ready))
-        });
-        let server = OwnedServer::new(runtime, home, thread, readiness);
-        let port = server.record()?.port;
-        let client = HttpClient::new(port);
-        let root = RuntimeSpace::new("sls launch project ").directory()?;
-        let (_, opened) =
-            client.exchange("POST", "/v1/projects", Some(&json!({"root":root.path()})))?;
-        let id = opened["id"].as_str().ok_or("project ID missing")?;
-        Ok(Self {
-            client,
-            port,
-            project: id.to_owned(),
-            root,
-            _server: server,
-        })
-    }
-
-    fn launch_scenario(&self, scenario_id: &str) -> Result<(u16, Value), sls_server::HttpFailure> {
-        self.client.exchange(
-            "POST",
-            &format!("/v1/projects/{}/scenarios/{scenario_id}/jobs", self.project),
-            Some(&json!({})),
-        )
-    }
-
-    /// One GET with a generous budget: polls must survive a busy worker
-    /// evaluating another launch of the same committed scenario.
-    fn get(&self, path: &str) -> Result<Value, Failure> {
-        let agent = ureq::Agent::config_builder()
-            .proxy(None)
-            .max_redirects(0)
-            .timeout_global(Some(Duration::from_secs(60)))
-            .http_status_as_error(false)
-            .build()
-            .new_agent();
-        let mut response = agent
-            .get(&format!("http://127.0.0.1:{}{path}", self.port))
-            .call()?;
-        Ok(response.body_mut().read_json()?)
-    }
-
-    fn job(&self, id: &str) -> Result<Value, Failure> {
-        self.get(&format!("/v1/projects/{}/jobs/{id}", self.project))
-    }
-
-    fn terminal(&self, id: &str) -> Result<Value, Failure> {
-        let deadline = Instant::now() + Duration::from_secs(180);
-        loop {
-            let job = self.job(id)?;
-            if !matches!(job["state"].as_str(), Some("queued" | "running")) {
-                return Ok(job);
-            }
-            if Instant::now() >= deadline {
-                return Err(format!("scenario job {id} did not finish: {job}").into());
-            }
-        }
-    }
-
-    /// The job-owned CSV result of one succeeded scenario job, decoded with its
-    /// metadata section, unit-bearing header and one record per tick.
-    fn csv(&self, id: &str) -> Result<CsvResult, Failure> {
-        CsvResult::read(&self.job_root().join(format!("{id}.csv")))
-    }
-
-    fn job_root(&self) -> std::path::PathBuf {
-        self.root.path().join(".sls/jobs")
-    }
-}
-
-/// One decoded job-owned CSV result: metadata entries, unit-bearing header,
-/// and one object per tick keyed by column name.
-struct CsvResult {
-    metadata: Vec<String>,
-    header: Vec<String>,
-    rows: Vec<Value>,
-}
-impl CsvResult {
-    fn read(path: &std::path::Path) -> Result<Self, Failure> {
-        let text = std::fs::read_to_string(path)?;
-        let mut metadata = Vec::new();
-        let mut lines = text.split("\r\n").filter(|line| !line.is_empty());
-        let header_line = loop {
-            let line = lines.next().ok_or("CSV result header missing")?;
-            if let Some(entry) = line.strip_prefix("# ") {
-                metadata.push(entry.to_owned());
-            } else {
-                break line;
-            }
-        };
-        let header = header_line
-            .split(',')
-            .map(|name| name.to_owned())
-            .collect::<Vec<_>>();
-        let mut rows = Vec::new();
-        for line in lines {
-            let record = line.split(',').collect::<Vec<_>>();
-            if record.len() != header.len() {
-                return Err("CSV row width differs from its header".into());
-            }
-            rows.push(Value::Object(
-                header
-                    .iter()
-                    .zip(record)
-                    .map(|(name, field)| {
-                        let key = name
-                            .split_once(" [")
-                            .map_or(name.as_str(), |(key, _)| key)
-                            .to_owned();
-                        let value = field
-                            .parse::<f64>()
-                            .map_or_else(|_| json!(field), |number| json!(number));
-                        (key, value)
-                    })
-                    .collect(),
-            ));
-        }
-        Ok(Self {
-            metadata,
-            header,
-            rows,
-        })
-    }
-    /// The metadata value of one key, decoded as JSON.
-    fn metadata(&self, key: &str) -> Result<Value, Failure> {
-        let entry = self
-            .metadata
-            .iter()
-            .find(|entry| entry.starts_with(&format!("{key}: ")))
-            .ok_or("CSV metadata key missing")?;
-        Ok(serde_json::from_str(
-            entry.trim_start_matches(&format!("{key}: ")),
-        )?)
-    }
+#[test]
+fn launches_a_scenario_and_reaches_a_succeeded_result() {
+    let mut service = ServiceBoot::new("sls scenario")
+        .start()
+        .expect("start an owned service");
+    let project = service.open_project().expect("open an owned project");
+    let job = project.launch("move-away").expect("launch move-away");
+    let terminal = job.terminal().expect("poll to a terminal state");
+    let csv = job
+        .csv()
+        .observed()
+        .expect("decode the job-owned CSV result");
+    assert_eq!(
+        json!({"state": terminal["state"], "rows": csv.rows().len()}),
+        json!({"state": "succeeded", "rows": MOVE_AWAY_TICKS}),
+        "the launched scenario must evaluate from memory to exactly the known tick count"
+    );
 }
 
 #[test]
-fn launches_a_scenario_and_reaches_a_succeeded_result() {
-    let service = LaunchService::launch().expect("launch an owned service");
-    let (status, admitted) = service
-        .launch_scenario("move-away")
-        .expect("launch move-away");
-    let id = admitted["id"].as_str().expect("admitted job id");
-    let terminal = service.terminal(id).expect("poll to a terminal state");
-    let csv = service.csv(id).expect("read the job-owned CSV result");
+fn lists_the_admitted_job_by_its_returned_uuid() {
+    let mut service = ServiceBoot::new("sls scenario")
+        .start()
+        .expect("start an owned service");
+    let project = service.open_project().expect("open an owned project");
+    let job = project.launch("move-away").expect("launch move-away");
+    let (status, detail) = project
+        .job(job.identity())
+        .expect("read the admitted job detail");
+    let listed = project.list().expect("list the project's jobs")["items"]
+        .as_array()
+        .expect("job list array")
+        .iter()
+        .any(|item| item["id"] == json!(job.identity()));
     assert_eq!(
-        json!({"status": status, "state": terminal["state"], "rows": csv.rows.len()}),
-        json!({"status": 202, "state": "succeeded", "rows": MOVE_AWAY_TICKS}),
-        "the launched scenario must evaluate from memory to exactly the known tick count"
+        json!({"status": status, "listed": listed, "scenario_id": detail["scenario_id"]}),
+        json!({"status": 200, "listed": true, "scenario_id": "move-away"}),
+        "the returned job UUID must appear in the project's job list and detail"
+    );
+}
+
+#[test]
+fn conceals_an_admitted_job_through_another_project() {
+    let mut service = ServiceBoot::new("sls scenario")
+        .start()
+        .expect("start an owned service");
+    let first = service.open_project().expect("open the first project");
+    let job = first.launch("move-away").expect("launch move-away");
+    let second = service.open_project().expect("open the second project");
+    let (status, problem) = second
+        .job(job.identity())
+        .expect("look the job up through another project");
+    assert_eq!(
+        json!({"status": status, "code": problem["code"]}),
+        json!({"status": 404, "code": "job_not_found"}),
+        "a job admitted in one project must stay invisible to every other project"
+    );
+}
+
+#[test]
+fn cancels_a_running_scenario_job_and_retains_it_after_project_reopen() {
+    let mut service = ServiceBoot::new("sls scenario")
+        .start()
+        .expect("start an owned service");
+    let project = service.open_project().expect("open an owned project");
+    let job = project.launch("move-away").expect("launch move-away");
+    BoundaryObservation::new(&job, 1)
+        .observed()
+        .expect("observe the running job at a tick boundary");
+    let (status, _) = job.cancel().expect("request cancellation");
+    let terminal = job
+        .terminal()
+        .expect("poll to the cancelled terminal state");
+    let (reopened_status, reopened) = project.reopen().expect("reopen the project");
+    let (retained_status, retained) = project.job(job.identity()).expect("read the retained job");
+    assert_eq!(
+        json!({
+            "acknowledged": status,
+            "terminal": terminal["state"],
+            "reopened_status": reopened_status,
+            "same_project": retained["project_id"] == reopened["id"],
+            "retained_status": retained_status,
+            "retained": retained["state"]
+        }),
+        json!({
+            "acknowledged": 202,
+            "terminal": "cancelled",
+            "reopened_status": 200,
+            "same_project": true,
+            "retained_status": 200,
+            "retained": "cancelled"
+        }),
+        "the running cancellation must be acknowledged, reach a cancelled terminal state, and \
+         survive reopening the project"
     );
 }
 
@@ -313,24 +260,21 @@ struct LaunchedCsv {
 }
 impl LaunchedCsv {
     fn observed() -> Result<Self, Failure> {
-        let service = LaunchService::launch()?;
-        let (_, admitted) = service.launch_scenario("move-away")?;
-        let id = admitted["id"].as_str().ok_or("admitted job id missing")?;
-        let terminal = service.terminal(id)?;
+        let mut service = ServiceBoot::new("sls scenario").start()?;
+        let project = service.open_project()?;
+        let job = project.launch("move-away")?;
+        let terminal = job.terminal()?;
         if terminal["state"] != json!("succeeded") {
             return Err(format!("launched scenario did not succeed: {terminal}").into());
         }
-        let csv = service.csv(id)?;
+        let csv = job.csv().observed()?;
         Ok(Self {
             evidence: json!({
                 "provenance": csv.metadata("provenance")?,
                 "configuration": csv.metadata("configuration")?,
-                "header": csv.header,
-                "rows": csv.rows.len(),
-                "legacy_store": service
-                    .job_root()
-                    .join(format!("{id}.result"))
-                    .try_exists()?,
+                "header": csv.header(),
+                "rows": csv.rows().len(),
+                "legacy_store": job.csv().sidecar("result")?,
                 "terminal_provenance": terminal["provenance"],
                 "terminal_configuration": terminal["configuration"],
             }),
@@ -379,12 +323,14 @@ fn publishes_one_self_describing_csv_result() {
 
 #[test]
 fn records_scenario_id_and_label_on_the_job() {
-    let service = LaunchService::launch().expect("launch an owned service");
-    let (_, admitted) = service
-        .launch_scenario("move-away")
-        .expect("launch move-away");
-    let id = admitted["id"].as_str().expect("admitted job id");
-    let persisted = service.job(id).expect("read the persisted job");
+    let mut service = ServiceBoot::new("sls scenario")
+        .start()
+        .expect("start an owned service");
+    let project = service.open_project().expect("open an owned project");
+    let job = project.launch("move-away").expect("launch move-away");
+    let (_, admitted) = project.job(job.identity()).expect("read the admitted job");
+    job.terminal().expect("poll to a terminal state");
+    let (_, persisted) = project.job(job.identity()).expect("read the persisted job");
     assert_eq!(
         json!({
             "admitted_scenario_id": admitted["scenario_id"],
@@ -408,14 +354,12 @@ fn records_scenario_id_and_label_on_the_job() {
 
 #[test]
 fn rejects_a_non_empty_launch_body() {
-    let service = LaunchService::launch().expect("launch an owned service");
-    let (status, problem) = service
-        .client
-        .exchange(
-            "POST",
-            &format!("/v1/projects/{}/scenarios/move-away/jobs", service.project),
-            Some(&json!({"unexpected": true})),
-        )
+    let mut service = ServiceBoot::new("sls scenario")
+        .start()
+        .expect("start an owned service");
+    let project = service.open_project().expect("open an owned project");
+    let (status, problem) = LaunchAttempt::new(&project, "move-away", json!({"unexpected": true}))
+        .observed()
         .expect("launch with a non-empty body");
     assert_eq!(
         json!({"status": status, "code": problem["code"]}),
@@ -426,9 +370,12 @@ fn rejects_a_non_empty_launch_body() {
 
 #[test]
 fn returns_404_for_an_unknown_scenario() {
-    let service = LaunchService::launch().expect("launch an owned service");
-    let (status, problem) = service
-        .launch_scenario("no-such-scenario")
+    let mut service = ServiceBoot::new("sls scenario")
+        .start()
+        .expect("start an owned service");
+    let project = service.open_project().expect("open an owned project");
+    let (status, problem) = LaunchAttempt::new(&project, "no-such-scenario", json!({}))
+        .observed()
         .expect("request an unknown scenario");
     assert_eq!(
         json!({"status": status, "code": problem["code"]}),
@@ -471,16 +418,17 @@ fn returns_404_for_an_unknown_project() {
 
 #[test]
 fn launches_the_same_scenario_independently_multiple_times() {
-    let service = LaunchService::launch().expect("launch an owned service");
-    let (_, first) = service.launch_scenario("move-away").expect("first launch");
-    let (_, second) = service.launch_scenario("move-away").expect("second launch");
-    let first_id = first["id"].as_str().expect("first job id");
-    let second_id = second["id"].as_str().expect("second job id");
-    let first_terminal = service.terminal(first_id).expect("poll the first launch");
-    let second_terminal = service.terminal(second_id).expect("poll the second launch");
+    let mut service = ServiceBoot::new("sls scenario")
+        .start()
+        .expect("start an owned service");
+    let project = service.open_project().expect("open an owned project");
+    let first = project.launch("move-away").expect("first launch");
+    let second = project.launch("move-away").expect("second launch");
+    let first_terminal = first.terminal().expect("poll the first launch");
+    let second_terminal = second.terminal().expect("poll the second launch");
     assert_eq!(
         json!({
-            "distinct_ids": first_id != second_id,
+            "distinct_ids": first.identity() != second.identity(),
             "first_state": first_terminal["state"],
             "second_state": second_terminal["state"]
         }),
@@ -495,18 +443,14 @@ fn launches_the_same_scenario_independently_multiple_times() {
 
 #[test]
 fn does_not_materialize_a_per_job_ticks_store() {
-    let service = LaunchService::launch().expect("launch an owned service");
-    let (_, admitted) = service
-        .launch_scenario("move-away")
-        .expect("launch move-away");
-    let id = admitted["id"].as_str().expect("admitted job id");
-    service.terminal(id).expect("poll to a terminal state");
+    let mut service = ServiceBoot::new("sls scenario")
+        .start()
+        .expect("start an owned service");
+    let project = service.open_project().expect("open an owned project");
+    let job = project.launch("move-away").expect("launch move-away");
+    job.terminal().expect("poll to a terminal state");
     assert!(
-        !service
-            .job_root()
-            .join(format!("{id}.ticks"))
-            .try_exists()
-            .expect("inspect the job store"),
+        !job.csv().sidecar("ticks").expect("inspect the job store"),
         "a scenario-launched job evaluates from memory and must not materialize a .ticks store"
     );
 }
@@ -551,15 +495,15 @@ struct LaunchedSnr {
 
 impl LaunchedSnr {
     fn observed() -> Result<Self, Failure> {
-        let service = LaunchService::launch()?;
-        let (_, admitted) = service.launch_scenario("move-away")?;
-        let id = admitted["id"].as_str().ok_or("admitted job id missing")?;
-        let terminal = service.terminal(id)?;
+        let mut service = ServiceBoot::new("sls scenario").start()?;
+        let project = service.open_project()?;
+        let job = project.launch("move-away")?;
+        let terminal = job.terminal()?;
         if terminal["state"] != json!("succeeded") {
             return Err(format!("launched scenario did not succeed: {terminal}").into());
         }
-        let csv = service.csv(id)?;
-        let rows = &csv.rows;
+        let csv = job.csv().observed()?;
+        let rows = csv.rows();
         Ok(Self {
             start_db: rows[0]["snr_db"]
                 .as_f64()
@@ -591,6 +535,61 @@ fn matches_the_committed_independent_reference_snr_at_both_trajectory_ends() {
         }),
         json!({"start_within_tolerance": true, "end_within_tolerance": true}),
         "the two-sample SNR spot check at both trajectory ends must match the committed independent reference within {REFERENCE_TOLERANCE_DB} dB"
+    );
+}
+
+/// The observed SNR of one launched perpendicular-crossing run at both
+/// trajectory ends and the boresight crossing (tick 15 000, the closest
+/// approach at `y = 0`), with the unit-bearing CSV header.
+struct CrossingSnr {
+    start_db: f64,
+    crossing_db: f64,
+    end_db: f64,
+    header: Vec<String>,
+}
+
+impl CrossingSnr {
+    fn observed() -> Result<Self, Failure> {
+        let mut service = ServiceBoot::new("sls scenario").start()?;
+        let project = service.open_project()?;
+        let job = project.launch("perpendicular-crossing")?;
+        let terminal = job.terminal()?;
+        if terminal["state"] != json!("succeeded") {
+            return Err(format!("launched scenario did not succeed: {terminal}").into());
+        }
+        let csv = job.csv().observed()?;
+        let snr_db = |index: usize| {
+            csv.rows()
+                .get(index)
+                .and_then(|row| row["snr_db"].as_f64())
+                .ok_or("snr_db missing from the result row")
+        };
+        Ok(Self {
+            start_db: snr_db(0)?,
+            crossing_db: snr_db(CROSSING_TICK)?,
+            end_db: snr_db(CROSSING_TICKS - 1)?,
+            header: csv.header().to_owned(),
+        })
+    }
+}
+
+#[test]
+fn peaks_snr_at_the_crossing_and_matches_at_the_symmetric_ends() {
+    let snr = CrossingSnr::observed()
+        .expect("launch the committed perpendicular-crossing scenario by its catalog id");
+    assert!(
+        snr.crossing_db > snr.start_db
+            && snr.crossing_db > snr.end_db
+            && (snr.start_db - snr.end_db).abs() <= SYMMETRIC_ENDS_TOLERANCE_DB
+            && snr.header.contains(&"snr_db [dB]".to_owned()),
+        "expected the crossing tick {CROSSING_TICK} SNR to peak above both symmetric \
+         ends, the ends to agree within {SYMMETRIC_ENDS_TOLERANCE_DB} dB, and the CSV \
+         header to carry snr_db [dB]; observed start {:.12} dB, crossing {:.12} dB, \
+         end {:.12} dB, header {:?}",
+        snr.start_db,
+        snr.crossing_db,
+        snr.end_db,
+        snr.header
     );
 }
 

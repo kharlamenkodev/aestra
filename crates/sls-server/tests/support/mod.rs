@@ -1,4 +1,5 @@
 pub(crate) mod resources;
+pub(crate) mod scenario;
 use endpoints::terminal::{TerminalJob, TerminalObservation};
 mod session;
 pub(crate) mod space;

@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 use sls_server::{
     EvaluationFailure, EvaluationOutcome, EvaluationProgress, Exchange, Failure, HttpClient,
-    HttpService, JobEvaluation, NumericalEvaluation, Service, ServiceRecord, Streaming,
+    HttpService, JobEvaluation, NumericalEvaluation, Service, ServiceRecord,
 };
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -10,8 +10,15 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+/// The evaluation gate's answer to one visit: continue the run, or fail it
+/// under the test's control.
+enum Release {
+    Continue,
+    Fail,
+}
+
 trait Gate {
-    fn visit(&self, job: &Value, completed: u64) -> Result<(), Failure>;
+    fn visit(&self, job: &Value, completed: u64) -> Result<Release, Failure>;
 }
 struct EvaluationGate {
     path: PathBuf,
@@ -22,17 +29,18 @@ impl EvaluationGate {
     }
 }
 impl Gate for EvaluationGate {
-    fn visit(&self, job: &Value, completed: u64) -> Result<(), Failure> {
+    fn visit(&self, job: &Value, completed: u64) -> Result<Release, Failure> {
         let mut stream = UnixStream::connect(&self.path)?;
         stream.set_read_timeout(Some(Duration::from_secs(30)))?;
         stream.set_write_timeout(Some(Duration::from_secs(30)))?;
         writeln!(stream, "{}", json!({"id":job["id"],"completed":completed}))?;
         let mut line = String::new();
         BufReader::new(stream).read_line(&mut line)?;
-        if line != "continue\n" {
-            return Err("evaluation gate was not released".into());
+        match line.as_str() {
+            "continue\n" => Ok(Release::Continue),
+            "fail\n" => Ok(Release::Fail),
+            _ => Err("evaluation gate was not released".into()),
         }
-        Ok(())
     }
 }
 struct GatedEvaluation {
@@ -51,9 +59,15 @@ impl JobEvaluation for GatedEvaluation {
         directory: &Path,
         progress: &dyn EvaluationProgress,
     ) -> Result<EvaluationOutcome, EvaluationFailure> {
-        self.gate
+        if let Release::Fail = self
+            .gate
             .visit(job, 0)
-            .map_err(EvaluationFailure::Runtime)?;
+            .map_err(EvaluationFailure::Runtime)?
+        {
+            return Err(EvaluationFailure::Existing(
+                "controlled evaluator rejection".into(),
+            ));
+        }
         self.numerical.evaluate(
             job,
             directory,
@@ -61,6 +75,10 @@ impl JobEvaluation for GatedEvaluation {
         )
     }
 }
+/// Progress boundary for the gated history boot. The catalog scenarios
+/// carry tens of thousands of frames; only the first two tick boundaries
+/// are gated so history checks stay fast, and the remaining frames are
+/// forwarded straight to the worker.
 struct GatedProgress<'a> {
     gate: &'a EvaluationGate,
     job: &'a Value,
@@ -78,7 +96,9 @@ impl<'a> GatedProgress<'a> {
 impl EvaluationProgress for GatedProgress<'_> {
     fn checkpoint(&self, completed: u64) -> Result<bool, Failure> {
         let proceed = self.progress.checkpoint(completed)?;
-        self.gate.visit(self.job, completed)?;
+        if completed < 2 {
+            self.gate.visit(self.job, completed)?;
+        }
         Ok(proceed)
     }
 }
@@ -253,6 +273,10 @@ impl GateVisit {
         (&self.stream).write_all(b"continue\n")?;
         Ok(())
     }
+    fn fail(&self) -> Result<(), Failure> {
+        (&self.stream).write_all(b"fail\n")?;
+        Ok(())
+    }
 }
 impl Drop for GateVisit {
     fn drop(&mut self) {
@@ -291,6 +315,9 @@ impl Visits {
 trait PersistenceObservation {
     fn records<T>(&self, report: impl FnOnce(Value, Value) -> T) -> Result<T, Failure>;
 }
+/// One interrupted run killed at a gated tick boundary and reopened on a
+/// new boot. The `corrupt_progress` pointer writes a progress count one
+/// above the admitted total so recovery must reject the record.
 struct InterruptedRun {
     pointer: &'static str,
     cancellation: bool,
@@ -314,21 +341,29 @@ impl PersistenceObservation for InterruptedRun {
         let old = ProcessBoot::new(&runtime, Some(&gate)).launch()?;
         let client = old.client();
         let (_, project) = client.exchange("POST", "/v1/projects", Some(&json!({"root":root})))?;
-        let path = format!(
-            "/v1/projects/{}/jobs",
+        let base = format!(
+            "/v1/projects/{}",
             project["id"].as_str().ok_or("project ID missing")?
         );
-        let input = json!({"configuration":{"schema_version":1,"kind":"antenna.element.evaluate","model":{"id":"3gpp-element"},"direction":{"zenith_deg":90,"azimuth_deg":32.5}}});
-        let (_, running) = client.exchange("POST", &path, Some(&input))?;
+        let launch = |client: &HttpClient| -> Result<Value, Failure> {
+            Ok(client
+                .exchange(
+                    "POST",
+                    &format!("{base}/scenarios/move-away/jobs"),
+                    Some(&json!({})),
+                )?
+                .1)
+        };
+        let running = launch(&client)?;
         let start = visits.next()?;
         start.release()?;
         let before_point = visits.next()?;
         before_point.release()?;
         let completed = visits.next()?;
-        let (_, queued) = client.exchange("POST", &path, Some(&input))?;
+        let queued = launch(&client)?;
         let active = format!(
-            "{}/{}",
-            path,
+            "{}/jobs/{}",
+            base,
             running["id"].as_str().ok_or("running ID missing")?
         );
         if self.cancellation {
@@ -377,12 +412,15 @@ impl PersistenceObservation for InterruptedRun {
             };
         }
         if self.pointer == "corrupt_progress" {
+            let total = running["progress"]["total_points"]
+                .as_u64()
+                .ok_or("total points missing")?;
             std::fs::write(
                 root.join(".sls/jobs").join(format!(
                     "{}.progress",
                     running["id"].as_str().ok_or("running ID missing")?
                 )),
-                99_u64.to_le_bytes(),
+                (total + 1).to_le_bytes(),
             )?;
             let (_, problem) =
                 new.client()
@@ -398,8 +436,8 @@ impl PersistenceObservation for InterruptedRun {
                 .exchange("POST", "/v1/projects", Some(&json!({"root":root})))?;
         let (_, after) = new.client().exchange("GET", &active, None)?;
         let queued_path = format!(
-            "{}/{}",
-            path,
+            "{}/jobs/{}",
+            base,
             queued["id"].as_str().ok_or("queued ID missing")?
         );
         let (_, recovered_queue) = new.client().exchange("GET", &queued_path, None)?;
@@ -538,6 +576,10 @@ fn leaves_recovery_unchanged_on_a_third_boot() {
         .expect("observe an owned process crash and project recovery");
 }
 
+/// One terminal record history reopened across a real service restart.
+/// Succeeded and cancelled histories run a catalog job to completion; the
+/// failed state is produced by the controlled gate's `fail` answer at the
+/// start boundary, because a scenario launch cannot carry invalid inputs.
 struct TerminalHistory {
     state: &'static str,
     field: &'static str,
@@ -560,20 +602,27 @@ impl PersistenceObservation for TerminalHistory {
             first
                 .client()
                 .exchange("POST", "/v1/projects", Some(&json!({"root":root})))?;
-        let path = format!(
-            "/v1/projects/{}/jobs",
+        let base = format!(
+            "/v1/projects/{}",
             project["id"].as_str().ok_or("project ID missing")?
         );
-        let input = json!({"configuration":{"schema_version":1,"kind":"antenna.element.evaluate","model":{"id":"3gpp-element"},"direction":{"zenith_deg":if self.state == "failed" { -1.0 } else { 90.0 },"azimuth_deg":32.5}}});
-        let (_, running) = first.client().exchange("POST", &path, Some(&input))?;
+        let (_, running) = first.client().exchange(
+            "POST",
+            &format!("{base}/scenarios/move-away/jobs"),
+            Some(&json!({})),
+        )?;
         let start = visits.next()?;
         let job = if self.state == "cancelled" {
-            let (_, queued) = first.client().exchange("POST", &path, Some(&input))?;
+            let (_, queued) = first.client().exchange(
+                "POST",
+                &format!("{base}/scenarios/move-away/jobs"),
+                Some(&json!({})),
+            )?;
             first.client().exchange(
                 "POST",
                 &format!(
-                    "{}/{}/cancel",
-                    path,
+                    "{}/jobs/{}/cancel",
+                    base,
                     queued["id"].as_str().ok_or("queued ID missing")?
                 ),
                 Some(&json!({})),
@@ -582,18 +631,24 @@ impl PersistenceObservation for TerminalHistory {
         } else {
             running.clone()
         };
-        start.release()?;
-        visits.next()?.release()?;
-        if self.state != "failed" {
+        if self.state == "failed" {
+            start.fail()?;
+        } else {
+            start.release()?;
+            visits.next()?.release()?;
             visits.next()?.release()?;
         }
         let running_path = format!(
-            "{}/{}",
-            path,
+            "{}/jobs/{}",
+            base,
             running["id"].as_str().ok_or("running ID missing")?
         );
         TerminalRead::new(&first.client(), &running_path).record()?;
-        let job_path = format!("{}/{}", path, job["id"].as_str().ok_or("job ID missing")?);
+        let job_path = format!(
+            "{}/jobs/{}",
+            base,
+            job["id"].as_str().ok_or("job ID missing")?
+        );
         // Results are no longer served over HTTP: the immutable job record is
         // the only public result surface, and the retired result route is a 404.
         let (before, before_status) = (
@@ -635,12 +690,15 @@ struct TerminalRead<'a> {
     client: &'a HttpClient,
     path: &'a str,
 }
+/// A thorough job read with a generous terminal budget: a catalog scenario
+/// runs tens of thousands of ticks, so reaching a terminal state can take
+/// minutes in an unoptimized test build.
 impl<'a> TerminalRead<'a> {
     fn new(client: &'a HttpClient, path: &'a str) -> Self {
         Self { client, path }
     }
     fn record(&self) -> Result<Value, Failure> {
-        let deadline = Instant::now() + Duration::from_secs(30);
+        let deadline = Instant::now() + Duration::from_secs(240);
         loop {
             let (status, job) = self.client.exchange("GET", self.path, None)?;
             if status != 200 {
@@ -998,17 +1056,25 @@ impl IsolatedHistory {
         std::fs::create_dir(&second_root)?;
         let first = ProcessBoot::new(&runtime, None).launch()?;
         let mut originals = Vec::new();
-        for (root, azimuth) in [(&first_root, 0.0), (&second_root, 32.5)] {
+        for root in [&first_root, &second_root] {
             let (_, project) =
                 first
                     .client()
                     .exchange("POST", "/v1/projects", Some(&json!({"root":root})))?;
-            let path = format!(
-                "/v1/projects/{}/jobs",
+            let base = format!(
+                "/v1/projects/{}",
                 project["id"].as_str().ok_or("project ID missing")?
             );
-            let (_, job) = first.client().exchange("POST", &path, Some(&json!({"configuration":{"kind":"antenna.element.evaluate","schema_version":1,"model":{"id":"3gpp-element"},"direction":{"zenith_deg":90,"azimuth_deg":azimuth}}})))?;
-            let job_path = format!("{}/{}", path, job["id"].as_str().ok_or("job ID missing")?);
+            let (_, job) = first.client().exchange(
+                "POST",
+                &format!("{base}/scenarios/move-away/jobs"),
+                Some(&json!({})),
+            )?;
+            let job_path = format!(
+                "{}/jobs/{}",
+                base,
+                job["id"].as_str().ok_or("job ID missing")?
+            );
             originals.push(TerminalRead::new(&first.client(), &job_path).record()?);
         }
         first.stop(false)?;
@@ -1214,7 +1280,7 @@ fn reopens_every_row_of_a_full_distance_sweep_from_a_normal_project_filesystem()
     .expect("restart real service processes over the normal temporary project filesystem");
 }
 
-/// One completed streamed timeline whose CSV result must survive a restart
+/// One launched catalog scenario whose CSV result must survive a restart
 /// byte-for-byte: the writer's `finish` fsync is what makes it durable.
 struct RetainedCsv;
 impl RetainedCsv {
@@ -1228,45 +1294,21 @@ impl RetainedCsv {
             first
                 .client()
                 .exchange("POST", "/v1/projects", Some(&json!({"root":root})))?;
-        let path = format!(
-            "/v1/projects/{}/jobs",
+        let base = format!(
+            "/v1/projects/{}",
             project["id"].as_str().ok_or("project ID missing")?
         );
-        let configuration = json!({"schema_version":1,"kind":"link.uma-los.timeline","carrier_hz":3.5e9,
-            "model":{"id":"uma-los-link-budget"},
-            "nodes":{
-                "gnb":{"position_m":[0,0,25],
-                    "orientation":{"bearing_deg":0,"downtilt_deg":0,"slant_deg":0},
-                    "panel":{"rows":4,"columns":4,"horizontal_spacing_wavelengths":0.5,
-                        "vertical_spacing_wavelengths":0.5}},
-                "ue":{"panel":{"rows":1,"columns":1,"horizontal_spacing_wavelengths":0.5,
-                        "vertical_spacing_wavelengths":0.5}}}});
         let (_, admitted) = first.client().exchange(
             "POST",
-            &path,
-            Some(&json!({"configuration":configuration})),
+            &format!("{base}/scenarios/perpendicular-crossing/jobs"),
+            Some(&json!({})),
         )?;
         let id = admitted["id"]
             .as_str()
             .ok_or("admitted ID missing")?
             .to_owned();
-        let ticks = [
-            json!({"ue":{"position_m":[100.0,0.0,1.5],
-                "orientation":{"bearing_deg":180.0,"downtilt_deg":0.0,"slant_deg":0.0}}}),
-            json!({"ue":{"position_m":[100.005,0.0,1.5],
-                "orientation":{"bearing_deg":180.0,"downtilt_deg":0.0,"slant_deg":0.0}}}),
-        ];
-        let mut lines = ticks
-            .iter()
-            .map(|tick| serde_json::to_string(tick).expect("serialize streamed tick"));
-        let (status, problem) =
-            first
-                .client()
-                .stream(&format!("{path}/{id}/ticks"), 2, &mut lines)?;
-        if status != 202 {
-            return Err(format!("tick streaming failed ({status}): {problem}").into());
-        }
-        TerminalRead::new(&first.client(), &format!("{path}/{id}")).record()?;
+        let job_path = format!("{base}/jobs/{id}");
+        TerminalRead::new(&first.client(), &job_path).record()?;
         let csv_path = root.join(".sls/jobs").join(format!("{id}.csv"));
         let before = std::fs::read_to_string(&csv_path)?;
         first.stop(false)?;
@@ -1275,9 +1317,7 @@ impl RetainedCsv {
             .client()
             .exchange("POST", "/v1/projects", Some(&json!({"root":root})))?;
         // The thorough job read validates the CSV against the persisted summary.
-        let (_, job) = second
-            .client()
-            .exchange("GET", &format!("{path}/{id}"), None)?;
+        let (_, job) = second.client().exchange("GET", &job_path, None)?;
         let after = std::fs::read_to_string(&csv_path)?;
         second.stop(false)?;
         Ok(report(

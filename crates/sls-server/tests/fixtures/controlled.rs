@@ -10,6 +10,18 @@ use std::io::Write;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
+/// The number of initial tick boundaries every controlled evaluation pauses
+/// at, real or synthetic. The catalog scenarios carry 20 000 and 30 000
+/// frames; a handshake for every frame would turn a queue-ordering check
+/// into a long numerical test.
+const GATED_TICK_BOUNDARIES: u64 = 2;
+
+/// Generous budget for one bounded wait across a gated scenario: a measured
+/// full 20 000-tick real trajectory takes ~40 s in an unoptimized test
+/// build, so a wait between the last gated boundary and the commit gate
+/// must tolerate one complete run.
+const BOUNDARY_BUDGET: Duration = Duration::from_secs(180);
+
 pub enum Decision {
     Continue,
     Fail,
@@ -78,13 +90,32 @@ impl ObservedGate {
         self.gate.release(decision)
     }
 }
+/// The evaluator behind the controlled gates. Without a numerical delegate
+/// it is a bounded, event-synchronized stand-in for the worker: it walks
+/// only the progress checkpoints that observe a gated boundary, a
+/// cancellation, or the admitted total, so queue-ordering and cancellation
+/// races stay fast and deterministic. With the real numerical delegate it
+/// forwards the scenario's frames to the real evaluator, pausing only at
+/// the same gated boundaries, for contracts that commit a genuine result.
 struct ControlledEvaluation {
     visits: mpsc::Sender<Visit>,
-    numerical: NumericalEvaluation<'static>,
+    numerical: Option<NumericalEvaluation<'static>>,
 }
 impl ControlledEvaluation {
-    fn new(visits: mpsc::Sender<Visit>, numerical: NumericalEvaluation<'static>) -> Self {
-        Self { visits, numerical }
+    fn new(visits: mpsc::Sender<Visit>) -> Self {
+        Self {
+            visits,
+            numerical: None,
+        }
+    }
+    fn with_numerical(
+        visits: mpsc::Sender<Visit>,
+        numerical: NumericalEvaluation<'static>,
+    ) -> Self {
+        Self {
+            visits,
+            numerical: Some(numerical),
+        }
     }
     fn decision(
         &self,
@@ -99,7 +130,49 @@ impl ControlledEvaluation {
             phase,
             permit,
         ))?;
-        Ok(receiver.recv_timeout(Duration::from_secs(30))?)
+        Ok(receiver.recv_timeout(BOUNDARY_BUDGET)?)
+    }
+    fn total(&self, job: &Value) -> Result<u64, EvaluationFailure> {
+        job["progress"]["total_points"]
+            .as_u64()
+            .ok_or_else(|| EvaluationFailure::Runtime("total missing".into()))
+    }
+    /// Walk the admitted scenario's progress without evaluating physics:
+    /// checkpoint the gated prefix, one boundary observing a cancellation
+    /// requested after the last gate, and the admitted total.
+    fn synthetic(
+        &self,
+        job: &Value,
+        progress: &dyn EvaluationProgress,
+    ) -> Result<EvaluationOutcome, EvaluationFailure> {
+        let total = self.total(job)?;
+        let mut interrupted = false;
+        for completed in 0..=GATED_TICK_BOUNDARIES {
+            if !progress
+                .checkpoint(completed)
+                .map_err(EvaluationFailure::Runtime)?
+            {
+                interrupted = true;
+                break;
+            }
+            if completed < GATED_TICK_BOUNDARIES {
+                self.decision(job, completed, "point")
+                    .map_err(EvaluationFailure::Runtime)?;
+            }
+        }
+        if !interrupted
+            && !progress
+                .checkpoint(total)
+                .map_err(EvaluationFailure::Runtime)?
+        {
+            interrupted = true;
+        }
+        self.decision(job, total, "commit")
+            .map_err(EvaluationFailure::Runtime)?;
+        if interrupted {
+            return Ok(EvaluationOutcome::Cancelled);
+        }
+        Ok(EvaluationOutcome::Complete(json!({"rows": total})))
     }
 }
 impl JobEvaluation for ControlledEvaluation {
@@ -126,22 +199,22 @@ impl JobEvaluation for ControlledEvaluation {
             }
             Decision::Continue => {}
         }
-        let outcome = self.numerical.evaluate(
-            job,
-            directory,
-            &ControlledBoundary::new(self, job, progress),
-        );
-        self.decision(
-            job,
-            job["progress"]["total_points"]
-                .as_u64()
-                .ok_or_else(|| EvaluationFailure::Runtime("total missing".into()))?,
-            "commit",
-        )
-        .map_err(EvaluationFailure::Runtime)?;
-        outcome
+        if let Some(numerical) = &self.numerical {
+            let total = self.total(job)?;
+            let outcome = numerical.evaluate(
+                job,
+                directory,
+                &ControlledBoundary::new(self, job, progress),
+            );
+            self.decision(job, total, "commit")
+                .map_err(EvaluationFailure::Runtime)?;
+            return outcome;
+        }
+        self.synthetic(job, progress)
     }
 }
+/// Progress boundary that pauses the real numerical evaluation at the gated
+/// tick boundaries and forwards every remaining frame to the worker.
 struct ControlledBoundary<'a> {
     evaluation: &'a ControlledEvaluation,
     job: &'a Value,
@@ -163,7 +236,9 @@ impl<'a> ControlledBoundary<'a> {
 impl EvaluationProgress for ControlledBoundary<'_> {
     fn checkpoint(&self, completed: u64) -> Result<bool, Failure> {
         let proceed = self.progress.checkpoint(completed)?;
-        self.evaluation.decision(self.job, completed, "point")?;
+        if completed < GATED_TICK_BOUNDARIES {
+            self.evaluation.decision(self.job, completed, "point")?;
+        }
         Ok(proceed)
     }
 }
@@ -188,11 +263,23 @@ impl Write for Readiness {
 }
 
 struct ControlledBoot {
-    configuration: Value,
+    scenario: &'static str,
+    trajectory: bool,
 }
 impl ControlledBoot {
-    pub fn new(configuration: Value) -> Self {
-        Self { configuration }
+    pub fn new(scenario: &'static str) -> Self {
+        Self {
+            scenario,
+            trajectory: false,
+        }
+    }
+    /// Bind the real numerical evaluator behind the same gates, for
+    /// contracts that commit a genuine trajectory result.
+    fn with_trajectory(scenario: &'static str) -> Self {
+        Self {
+            scenario,
+            trajectory: true,
+        }
     }
     fn launch(&self) -> Result<ControlledServer, Failure> {
         let runtime = if let Some(root) = std::env::var_os("SLS_TEST_RUNTIME_ROOT") {
@@ -206,11 +293,15 @@ impl ControlledBoot {
         std::fs::write(runtime.path().join("server.toml"), "port = 0\n")?;
         let (ready, readiness) = mpsc::channel();
         let (sender, visits) = mpsc::channel();
-        let evaluator = Arc::new(ControlledEvaluation::new(
-            sender,
-            NumericalEvaluation::bundled(env!("CARGO_PKG_VERSION"))
-                .expect("parse the bundled scenarios"),
-        ));
+        let evaluator = Arc::new(if self.trajectory {
+            ControlledEvaluation::with_numerical(
+                sender,
+                NumericalEvaluation::bundled(env!("CARGO_PKG_VERSION"))
+                    .expect("parse the bundled scenarios"),
+            )
+        } else {
+            ControlledEvaluation::new(sender)
+        });
         let thread = std::thread::spawn(move || {
             let home = tempfile::tempdir()?;
             HttpService::with_evaluation(&path, evaluator, &sls_ui::StaticAssets, home.path())
@@ -229,25 +320,19 @@ impl ControlledBoot {
                 .build()
                 .new_agent(),
         );
-        let mut paths = Vec::new();
+        let mut projects = Vec::new();
         for root in [&first, &second] {
             let (status, project) =
                 client.exchange("POST", "/v1/projects", Some(&json!({"root":root.path()})))?;
             if status != 201 {
                 return Err(format!("project registration {status}: {project}").into());
             }
-            paths.push(format!(
-                "/v1/projects/{}/jobs",
+            projects.push(format!(
+                "/v1/projects/{}",
                 project["id"].as_str().ok_or("project ID missing")?
             ));
         }
-        let server = ControlledServer::new(
-            client,
-            lease,
-            [first, second],
-            paths,
-            self.configuration.clone(),
-        );
+        let server = ControlledServer::new(client, lease, [first, second], projects, self.scenario);
         Ok(server)
     }
 }
@@ -337,30 +422,33 @@ struct ControlledServer {
     client: HttpSession,
     lease: ServiceLease,
     _projects: [tempfile::TempDir; 2],
-    paths: Vec<String>,
-    configuration: Value,
+    projects: Vec<String>,
+    scenario: &'static str,
 }
 impl ControlledServer {
     fn new(
         client: HttpSession,
         lease: ServiceLease,
         projects: [tempfile::TempDir; 2],
-        paths: Vec<String>,
-        configuration: Value,
+        project_paths: Vec<String>,
+        scenario: &'static str,
     ) -> Self {
         Self {
             client,
             lease,
             _projects: projects,
-            paths,
-            configuration,
+            projects: project_paths,
+            scenario,
         }
     }
     fn submit(&self, project: usize) -> Result<Value, Failure> {
         let (status, job) = self.client.exchange(
             "POST",
-            &self.paths[project],
-            Some(&json!({"configuration":self.configuration})),
+            &format!(
+                "{}/scenarios/{}/jobs",
+                self.projects[project], self.scenario
+            ),
+            Some(&json!({})),
         )?;
         if status != 202 {
             return Err(format!("admission {status}: {job}").into());
@@ -373,10 +461,10 @@ impl ControlledServer {
             .visits
             .as_ref()
             .ok_or("visit receiver closed")?
-            .recv_timeout(Duration::from_secs(30))?)
+            .recv_timeout(BOUNDARY_BUDGET)?)
     }
     fn terminal(&self, project: usize, job: &Value) -> Result<Value, Failure> {
-        let deadline = Instant::now() + Duration::from_secs(30);
+        let deadline = Instant::now() + BOUNDARY_BUDGET;
         loop {
             let (status, current) = self.exchange(project, job, "GET", "")?;
             if status != 200 {
@@ -400,8 +488,8 @@ impl ControlledServer {
         Ok(self.client.exchange(
             method,
             &format!(
-                "{}/{}{}",
-                self.paths[project],
+                "{}/jobs/{}{}",
+                self.projects[project],
                 job["id"].as_str().ok_or("job ID missing")?,
                 suffix
             ),
@@ -448,20 +536,20 @@ pub enum CancelMoment {
     Failed,
 }
 pub struct Cancellation {
-    configuration: Value,
+    scenario: &'static str,
     moment: CancelMoment,
     pointer: &'static str,
     repeated: bool,
 }
 impl Cancellation {
     pub fn new(
-        configuration: Value,
+        scenario: &'static str,
         moment: CancelMoment,
         pointer: &'static str,
         repeated: bool,
     ) -> Self {
         Self {
-            configuration,
+            scenario,
             moment,
             pointer,
             repeated,
@@ -469,8 +557,17 @@ impl Cancellation {
     }
 }
 impl Cancellation {
+    /// Late cancellation races arbitrate against a genuinely committed
+    /// successful record, so the success moment runs the real trajectory.
+    fn trajectory(&self) -> bool {
+        matches!(self.moment, CancelMoment::Succeeded)
+    }
     fn evidence(&self) -> Result<CancellationEvidence, Failure> {
-        let server = ControlledBoot::new(self.configuration.clone()).launch()?;
+        let server = if self.trajectory() {
+            ControlledBoot::with_trajectory(self.scenario).launch()?
+        } else {
+            ControlledBoot::new(self.scenario).launch()?
+        };
         let first = server.submit(0)?;
         let start = server.visit()?;
         let follower = if self.pointer == "continues_after_cancel" {
@@ -519,8 +616,8 @@ impl Cancellation {
                     .exchange(
                         "POST",
                         &format!(
-                            "{}/{}/cancel",
-                            server.paths[project],
+                            "{}/jobs/{}/cancel",
+                            server.projects[project],
                             job["id"].as_str().ok_or("job ID missing")?
                         ),
                         Some(&json!({"force":true}))
@@ -605,6 +702,12 @@ impl Cancellation {
                 .unwrap_or_else(|| json!(next_start.job));
             return Ok(CancellationEvidence::Value(observed));
         }
+        if self.pointer == "/progress/completed_points" {
+            return Ok(CancellationEvidence::Value(json!({
+                "completed": terminal["progress"]["completed_points"],
+                "total": terminal["progress"]["total_points"]
+            })));
+        }
         Ok(CancellationEvidence::Value(
             terminal
                 .pointer(self.pointer)
@@ -642,27 +745,33 @@ impl RecordObservation for Cancellation {
 }
 
 pub struct Ordering {
-    configuration: Value,
+    scenario: &'static str,
     pointer: &'static str,
 }
 impl Ordering {
-    pub fn new(configuration: Value, pointer: &'static str) -> Self {
-        Self {
-            configuration,
-            pointer,
-        }
+    pub fn new(scenario: &'static str, pointer: &'static str) -> Self {
+        Self { scenario, pointer }
+    }
+    /// FIFO execution to a succeeded terminal record, and completion after
+    /// a disconnected admission client, commit a genuine trajectory result.
+    fn trajectory(&self) -> bool {
+        matches!(self.pointer, "order" | "busy_order" | "disconnect")
     }
 }
 impl Observation for Ordering {
     fn observation(&self) -> Result<Value, Failure> {
-        let server = ControlledBoot::new(self.configuration.clone()).launch()?;
+        let server = if self.trajectory() {
+            ControlledBoot::with_trajectory(self.scenario).launch()?
+        } else {
+            ControlledBoot::new(self.scenario).launch()?
+        };
         if self.pointer == "admitted_sequence" {
             let (status, problem) = server.client.exchange(
                 "POST",
-                &server.paths[0],
-                Some(&json!({"configuration":{"kind":"unimplemented","schema_version":1}})),
+                &format!("{}/scenarios/no-such-scenario/jobs", server.projects[0]),
+                Some(&json!({})),
             )?;
-            if status != 422 {
+            if status != 404 {
                 return Err(format!("rejected admission {status}: {problem}").into());
             }
         }
@@ -672,8 +781,8 @@ impl Observation for Ordering {
             )?)?;
             let (status, job) = HttpClient::new(record.port).exchange(
                 "POST",
-                &server.paths[0],
-                Some(&json!({"configuration":self.configuration})),
+                &format!("{}/scenarios/{}/jobs", server.projects[0], server.scenario),
+                Some(&json!({})),
             )?;
             if status != 202 {
                 return Err(format!("disconnected admission {status}: {job}").into());
@@ -767,18 +876,24 @@ impl Observation for Ordering {
             })
             .collect::<Vec<_>>()
             .join(" ");
+        if matches!(self.pointer, "order" | "busy_order") {
+            let total = first["progress"]["total_points"]
+                .as_u64()
+                .ok_or("admitted total missing")?;
+            return Ok(json!({"events": observed, "total": total}));
+        }
         Ok(json!(observed))
     }
 }
 pub struct FailureQueue {
-    configuration: Value,
+    scenario: &'static str,
     decision: Decision,
     pointer: &'static str,
 }
 impl FailureQueue {
-    pub fn new(configuration: Value, decision: Decision, pointer: &'static str) -> Self {
+    pub fn new(scenario: &'static str, decision: Decision, pointer: &'static str) -> Self {
         Self {
-            configuration,
+            scenario,
             decision,
             pointer,
         }
@@ -786,7 +901,7 @@ impl FailureQueue {
 }
 impl Observation for FailureQueue {
     fn observation(&self) -> Result<Value, Failure> {
-        let server = ControlledBoot::new(self.configuration.clone()).launch()?;
+        let server = ControlledBoot::new(self.scenario).launch()?;
         let first = server.submit(0)?;
         let start = server.visit()?;
         let second = server.submit(1)?;
@@ -819,16 +934,16 @@ pub trait ErrorContractObservation {
     fn codes<T>(&self, report: impl FnOnce(Vec<Value>, Value) -> T) -> Result<T, Failure>;
 }
 pub struct PanicContract {
-    configuration: Value,
+    scenario: &'static str,
 }
 impl PanicContract {
-    pub fn new(configuration: Value) -> Self {
-        Self { configuration }
+    pub fn new(scenario: &'static str) -> Self {
+        Self { scenario }
     }
 }
 impl ErrorContractObservation for PanicContract {
     fn codes<T>(&self, report: impl FnOnce(Vec<Value>, Value) -> T) -> Result<T, Failure> {
-        let server = ControlledBoot::new(self.configuration.clone()).launch()?;
+        let server = ControlledBoot::new(self.scenario).launch()?;
         let job = server.submit(0)?;
         server.visit()?.release(Decision::Panic)?;
         let terminal = server.terminal(0, &job)?;

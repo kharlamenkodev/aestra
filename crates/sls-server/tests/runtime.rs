@@ -1,4 +1,5 @@
-//! Deterministic global queue and cancellation contracts through real HTTP.
+//! Deterministic global queue and cancellation contracts through real HTTP,
+//! every admitted job launched from the bundled scenario catalog.
 #[path = "fixtures/controlled.rs"]
 mod controlled;
 use controlled::{
@@ -7,22 +8,36 @@ use controlled::{
 };
 use serde_json::{Value, json};
 
-struct Scalar {
-    zenith: f64,
+/// The expected FIFO boundary-event sequence of three identical admitted
+/// jobs, built from the admitted total carried by the observation.
+struct FifoExpectation {
+    total: u64,
 }
-impl Scalar {
-    fn new(zenith: f64) -> Self {
-        Self { zenith }
+impl FifoExpectation {
+    fn of(observation: &Value) -> Self {
+        Self {
+            total: observation["total"]
+                .as_u64()
+                .expect("admitted total in the FIFO observation"),
+        }
     }
-    fn configuration(&self) -> Value {
-        json!({"kind":"antenna.element.evaluate","schema_version":1,"model":{"id":"3gpp-element"},"direction":{"zenith_deg":self.zenith,"azimuth_deg":0}})
+    fn events(&self) -> Value {
+        json!((1..=3)
+            .map(|sequence| {
+                format!(
+                    "{sequence}:start:0 {sequence}:point:0 {sequence}:point:1 {sequence}:commit:{}",
+                    self.total
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" "))
     }
 }
 
 #[test]
 fn retains_an_observable_global_queue() {
     assert_eq!(
-        Ordering::new(Scalar::new(90.0).configuration(), "queued")
+        Ordering::new("move-away", "queued")
             .observation()
             .expect("observe queue"),
         json!("queued"),
@@ -32,7 +47,7 @@ fn retains_an_observable_global_queue() {
 #[test]
 fn reports_the_executing_job() {
     assert_eq!(
-        Ordering::new(Scalar::new(90.0).configuration(), "running")
+        Ordering::new("move-away", "running")
             .observation()
             .expect("observe running"),
         json!("running"),
@@ -43,7 +58,7 @@ fn reports_the_executing_job() {
 #[test]
 fn keeps_status_requests_responsive() {
     assert_eq!(
-        Ordering::new(Scalar::new(91.0).configuration(), "responsive")
+        Ordering::new("move-away", "responsive")
             .observation()
             .expect("observe public queue"),
         json!("ready"),
@@ -54,7 +69,7 @@ fn keeps_status_requests_responsive() {
 #[test]
 fn rejects_cross_project_job_reads() {
     assert_eq!(
-        Ordering::new(Scalar::new(92.0).configuration(), "isolation")
+        Ordering::new("move-away", "isolation")
             .observation()
             .expect("observe public queue"),
         json!(404),
@@ -65,7 +80,7 @@ fn rejects_cross_project_job_reads() {
 #[test]
 fn assigns_global_admission_order() {
     assert_eq!(
-        Ordering::new(Scalar::new(93.0).configuration(), "sequence")
+        Ordering::new("move-away", "sequence")
             .observation()
             .expect("observe public queue"),
         json!([1, 2, 3]),
@@ -75,13 +90,12 @@ fn assigns_global_admission_order() {
 
 #[test]
 fn executes_fifo_across_projects() {
+    let observed = Ordering::new("move-away", "order")
+        .observation()
+        .expect("observe public queue");
     assert_eq!(
-        Ordering::new(Scalar::new(94.0).configuration(), "order")
-            .observation()
-            .expect("observe public queue"),
-        json!(
-            "1:start:0 1:point:0 1:point:1 1:commit:1 2:start:0 2:point:0 2:point:1 2:commit:1 3:start:0 3:point:0 3:point:1 3:commit:1"
-        ),
+        observed["events"],
+        FifoExpectation::of(&observed).events(),
         "one worker must start queued jobs in global FIFO order"
     );
 }
@@ -89,7 +103,7 @@ fn executes_fifo_across_projects() {
 #[test]
 fn rejects_busy_shutdown() {
     assert_eq!(
-        Ordering::new(Scalar::new(95.0).configuration(), "busy")
+        Ordering::new("move-away", "busy")
             .observation()
             .expect("observe public queue"),
         json!(409),
@@ -111,23 +125,32 @@ impl CancelCase {
         }
     }
     fn observation(&self) -> Value {
-        Cancellation::new(
-            Scalar::new(96.0).configuration(),
-            self.moment,
-            self.field,
-            self.repeated,
-        )
-        .observation()
-        .expect("observe controlled cancellation")
+        Cancellation::new("move-away", self.moment, self.field, self.repeated)
+            .observation()
+            .expect("observe controlled cancellation")
     }
     fn records<T>(&self, report: impl FnOnce(Value, Value) -> T) -> Result<T, sls_server::Failure> {
-        Cancellation::new(
-            Scalar::new(96.0).configuration(),
-            self.moment,
-            self.field,
-            self.repeated,
-        )
-        .records(report)
+        Cancellation::new("move-away", self.moment, self.field, self.repeated).records(report)
+    }
+}
+
+/// The completed progress of one cancelled job next to its admitted total,
+/// both observed from the terminal record.
+#[derive(Debug)]
+struct CompletedProgress {
+    completed: u64,
+    total: u64,
+}
+impl CompletedProgress {
+    fn of(observation: &Value) -> Self {
+        Self {
+            completed: observation["completed"]
+                .as_u64()
+                .expect("completed points in the cancellation observation"),
+            total: observation["total"]
+                .as_u64()
+                .expect("admitted total in the cancellation observation"),
+        }
     }
 }
 
@@ -151,10 +174,13 @@ fn prevents_cancelled_queue_execution() {
 
 #[test]
 fn leaves_queued_progress_at_zero() {
+    let progress = CompletedProgress::of(
+        &CancelCase::new(CancelMoment::Queued, "/progress/completed_points", false).observation(),
+    );
     assert_eq!(
-        CancelCase::new(CancelMoment::Queued, "/progress/completed_points", false).observation(),
-        json!(0),
-        "queued cancellation must perform no points"
+        json!({"completed": progress.completed, "total": progress.total}),
+        json!({"completed": 0, "total": progress.total}),
+        "queued cancellation must perform no points; observed {progress:?}"
     );
 }
 
@@ -223,15 +249,20 @@ fn arbitrates_cancellation_before_commit() {
 
 #[test]
 fn retains_completed_points_when_commit_cancel_wins() {
-    assert_eq!(
-        CancelCase::new(
+    let progress = CompletedProgress::of(
+        &CancelCase::new(
             CancelMoment::Completion,
             "/progress/completed_points",
-            false
+            false,
         )
         .observation(),
-        json!(1),
-        "a completed scalar point must remain counted even when cancellation wins"
+    );
+    assert!(
+        progress.completed == progress.total,
+        "every evaluated tick must remain counted even when cancellation wins; \
+         observed completed {} of admitted total {}",
+        progress.completed,
+        progress.total
     );
 }
 
@@ -272,7 +303,7 @@ impl FaultCase {
     }
     fn observation(&self) -> Value {
         FailureQueue::new(
-            Scalar::new(97.0).configuration(),
+            "move-away",
             if self.panic {
                 Decision::Panic
             } else {
@@ -324,94 +355,49 @@ fn publishes_evaluator_panic_as_failure() {
 #[test]
 fn terminates_the_boot_on_runtime_fault() {
     assert_eq!(
-        FailureQueue::new(
-            Scalar::new(98.0).configuration(),
-            Decision::Runtime,
-            "cause"
-        )
-        .observation()
-        .expect("observe fatal runtime failure"),
+        FailureQueue::new("move-away", Decision::Runtime, "cause")
+            .observation()
+            .expect("observe fatal runtime failure"),
         json!("controlled runtime fault"),
         "runtime failure must terminate the boot with its original cause"
     );
 }
-struct SweepCase {
-    angular: bool,
-    field: &'static str,
-}
-impl SweepCase {
-    fn new(angular: bool, field: &'static str) -> Self {
-        Self { angular, field }
-    }
-    fn observation(&self) -> Value {
-        let configuration = if self.angular {
-            json!({"kind":"antenna.array.sweep","schema_version":1,"model":{"id":"3gpp-array"},"carrier_hz":3.5e9,"origin_m":[0,0,25],"distance_m":35,"grid":{"zenith":{"start_deg":90,"end_deg":90,"samples":1,"end":"included"},"azimuth":{"start_deg":0,"end_deg":60,"samples":3,"end":"included"}},"gnb":{},"ue":{}})
-        } else {
-            let mut configuration: Value = serde_json::from_str(include_str!(
-                "../../../docs/science/reference/distance/configuration.json"
-            ))
-            .expect("independent distance input");
-            configuration["grid"]["samples"] = json!(3);
-            configuration
-        };
-        Cancellation::new(configuration, CancelMoment::Point, self.field, false)
-            .observation()
-            .expect("cancel between controlled sweep points")
-    }
-}
+
 #[test]
-fn cancels_angular_work_between_points() {
+fn cancels_scenario_work_between_ticks() {
     assert_eq!(
-        SweepCase::new(true, "/state").observation(),
+        CancelCase::new(CancelMoment::Point, "/state", false).observation(),
         json!("cancelled"),
-        "angular sweep must stop cooperatively"
+        "a launched scenario must stop cooperatively between tick boundaries"
     );
 }
+
 #[test]
-fn preserves_angular_completed_point_progress() {
+fn preserves_scenario_completed_tick_progress() {
+    let progress = CompletedProgress::of(
+        &CancelCase::new(CancelMoment::Point, "/progress/completed_points", false).observation(),
+    );
     assert_eq!(
-        SweepCase::new(true, "/progress/completed_points").observation(),
-        json!(2),
-        "two points must count when cancellation arrives after the second point began"
+        json!({"completed": progress.completed, "total": progress.total}),
+        json!({"completed": 2, "total": progress.total}),
+        "two ticks must count when cancellation arrives after the second tick began; \
+         observed {progress:?}"
     );
 }
+
 #[test]
-fn withholds_partial_angular_results() {
+fn withholds_partial_scenario_results() {
     assert_eq!(
-        SweepCase::new(true, "result_status").observation(),
+        CancelCase::new(CancelMoment::Point, "result_status", false).observation(),
         json!(404),
-        "interrupted angular rows must never become a complete result"
-    );
-}
-#[test]
-fn cancels_distance_work_between_points() {
-    assert_eq!(
-        SweepCase::new(false, "/state").observation(),
-        json!("cancelled"),
-        "distance sweep must stop cooperatively"
-    );
-}
-#[test]
-fn preserves_distance_completed_point_progress() {
-    assert_eq!(
-        SweepCase::new(false, "/progress/completed_points").observation(),
-        json!(2),
-        "two points must count when cancellation arrives after the second point began"
-    );
-}
-#[test]
-fn withholds_partial_distance_results() {
-    assert_eq!(
-        SweepCase::new(false, "result_status").observation(),
-        json!(404),
-        "interrupted distance rows must never become a complete result"
+        "interrupted scenario rows must never become a complete result"
     );
 }
 
 #[test]
 fn retains_work_after_submission_client_disconnect() {
     assert_eq!(
-        Ordering::new(Scalar::new(99.0).configuration(), "disconnect")
+        Ordering::new("move-away", "disconnect")
             .observation()
             .expect("disconnect the admission client while evaluation is gated"),
         json!("succeeded"),
@@ -422,7 +408,7 @@ fn retains_work_after_submission_client_disconnect() {
 #[test]
 fn reports_pending_result_state() {
     assert_eq!(
-        Ordering::new(Scalar::new(100.0).configuration(), "pending_result")
+        Ordering::new("move-away", "pending_result")
             .observation()
             .expect("inspect pending result"),
         json!("running"),
@@ -474,15 +460,15 @@ fn advances_queued_work_after_running_cancellation() {
         "cooperative cancellation must release the single worker for already queued work"
     );
 }
+
 #[test]
 fn preserves_fifo_execution_after_rejected_busy_shutdown() {
+    let observed = Ordering::new("move-away", "busy_order")
+        .observation()
+        .expect("reject shutdown while all three jobs are admitted");
     assert_eq!(
-        Ordering::new(Scalar::new(101.0).configuration(), "busy_order")
-            .observation()
-            .expect("reject shutdown while all three jobs are admitted"),
-        json!(
-            "1:start:0 1:point:0 1:point:1 1:commit:1 2:start:0 2:point:0 2:point:1 2:commit:1 3:start:0 3:point:0 3:point:1 3:commit:1"
-        ),
+        observed["events"],
+        FifoExpectation::of(&observed).events(),
         "a rejected busy shutdown must retain normal FIFO execution across projects"
     );
 }
@@ -562,7 +548,7 @@ fn preserves_the_repeated_running_cancel_response() {
 #[test]
 fn registers_projects_while_evaluation_is_blocked() {
     assert_eq!(
-        Ordering::new(Scalar::new(102.0).configuration(), "project_responsive")
+        Ordering::new("move-away", "project_responsive")
             .observation()
             .expect("register a new project while the global worker is blocked"),
         json!(201),
@@ -572,7 +558,7 @@ fn registers_projects_while_evaluation_is_blocked() {
 
 #[test]
 fn documents_the_reachable_worker_panic_error_in_the_served_contract() {
-    PanicContract::new(Scalar::new(103.0).configuration())
+    PanicContract::new("move-away")
         .codes(|allowed, actual| {
             assert!(
                 allowed.contains(&actual),
@@ -583,12 +569,12 @@ fn documents_the_reachable_worker_panic_error_in_the_served_contract() {
 }
 
 #[test]
-fn allocates_fifo_order_only_after_configuration_validation_succeeds() {
+fn never_spends_admission_sequence_on_a_rejected_launch() {
     assert_eq!(
-        Ordering::new(Scalar::new(90.0).configuration(), "admitted_sequence")
+        Ordering::new("move-away", "admitted_sequence")
             .observation()
-            .expect("reject an invalid request before admitting real work"),
+            .expect("reject an unknown scenario before admitting real work"),
         json!(1),
-        "a rejected request must never consume an accepted job's admission slot"
+        "a rejected launch must never consume an accepted job's admission slot"
     );
 }

@@ -904,9 +904,6 @@ mod distance;
 #[path = "http/timeline.rs"]
 mod timeline;
 
-#[path = "http/presets.rs"]
-mod presets;
-
 #[path = "http/scenarios.rs"]
 mod scenarios;
 
