@@ -15,8 +15,9 @@ assumptions, or architecture. Read [the development guide](docs/development.md) 
 or deciding which checks to run. Keep the numerical engine independent of server and client details.
 
 After every source, test, fixture, build, or tooling change, run `mise run ci` locally after the final
-edit, including bug fixes and refactoring. Read [the pipeline criteria](docs/local-pipeline.md) before
-changing checks or interpreting a failure. A subset of checks, an earlier run, or hosted CI does not
+edit, including bug fixes and refactoring. The pipeline stages are defined in `.config/ci/pipeline.sh`
+and the test configuration in `.config/nextest.toml`; these files are the source of truth. A subset of
+checks, an earlier run, or hosted CI does not
 replace this gate. Report its result and failed stage; fix failures and rerun before claiming the
 work is verified. If execution is blocked, report the blocker explicitly and do not claim a pass.
 Review EO/Angry Tests compliance separately; automated success does not certify design compliance.

@@ -95,7 +95,7 @@ setup before replacing it. To inspect the active path, run `git config --get cor
 5. Format with `mise run fmt`, then run the complete `mise run ci` pipeline locally after the final
    code, test, fixture, build, or tooling edit. This includes bug fixes and refactoring. Coverage is
    included. A partial check or hosted CI is not a substitute. For prose-only changes, run the
-   applicable formatting and spelling checks. See [pipeline criteria](docs/local-pipeline.md).
+   applicable formatting and spelling checks.
 6. Review the diff against Elegant Objects and Angry Tests explicitly. Passing CI is necessary but
    does not certify these design rules. Report the validation performed and any unresolved violations.
 

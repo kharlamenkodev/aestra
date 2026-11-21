@@ -1,11 +1,8 @@
 #!/bin/sh
 set -eu
 
-if [ "${1:-}" = "--help" ] && [ "$#" -eq 1 ]; then
-  exec cat docs/local-pipeline.md
-fi
 if [ "$#" -ne 0 ]; then
-  printf '%s\n' 'usage: mise run ci [--help]' >&2
+  printf '%s\n' 'usage: mise run ci' >&2
   exit 2
 fi
 

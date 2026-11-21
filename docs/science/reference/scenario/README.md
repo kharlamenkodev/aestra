@@ -108,19 +108,6 @@ horizontal distance on the x-axis). The PNG is a generated artifact and is not c
 
 ## Observed limits
 
-- The E2E observations assert a service peak RSS (`VmHWM`) at or below
-  64 MiB while the 2.4 MB tick stream and the ~20 MB result store flow
-  through the job-owned stores. The check runs on **Linux only** (it reads
-  `/proc/<pid>/status`; macOS compiles it out) — the streamed stores and all
-  other acceptance checks are platform-neutral. The bound is derived from
-  measurement, not arbitrary: the streamed run peaks at about 10.5 MiB, so
-  64 MiB keeps roughly sixfold headroom; an implementation that materialized
-  every tick frame and/or result row in memory would hold the ~22 MB of
-  stored text (19.9 MB result rows + 2.4 MB tick frames) as parsed values
-  (an order of magnitude larger) on top of the baseline and exceed the
-  bound. It is a regression tripwire for the ticket-15/16 streaming
-  contracts, not a performance claim — no general memory budget is set (see
-  [local-pipeline.md](../../../local-pipeline.md)).
 - Single-record reads of a succeeded 20 000-tick job validate every stored
   row (bounded memory, O(rows) time) and can exceed the interactive client's
   one-second bound in debug builds; listings use the light validation and stay

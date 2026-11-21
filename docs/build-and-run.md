@@ -140,11 +140,8 @@ mise run test:smoke     # quick real-executable readiness checks
 mise run test           # all of the above plus doc tests
 ```
 
-There are no per-test deadlines. Each crate's test suites run as separate nextest invocations
-with a 15-minute budget each; the dedicated smoke run must finish within 5 minutes. The Playwright
-UI suites add per-test timeouts (smoke 5 minutes, e2e 15 minutes) with a matching stage-wide
-budget. See [development.md](development.md) for the full task list and
-[local-pipeline.md](local-pipeline.md) for the gate criteria.
+There are no per-test deadlines or stage-wide time budgets; tests run to completion. See
+[development.md](development.md) for the full task list.
 
 ## Where the server lives
 

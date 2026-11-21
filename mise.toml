@@ -141,10 +141,6 @@ run = "git config --local core.hooksPath .githooks"
 description = "Lint Git hook and local pipeline scripts"
 run = "shellcheck --shell=sh .githooks/commit-msg .config/ci/*.sh"
 
-[tasks."ci:help"]
-description = "Show local pipeline stages, acceptance criteria, and agent requirements"
-run = "cat docs/local-pipeline.md"
-
 [tasks."ci:preflight"]
 description = "Validate tasks, required lockfiles, selected tools, and the installed Git hook"
 run = ".config/ci/preflight.sh"
