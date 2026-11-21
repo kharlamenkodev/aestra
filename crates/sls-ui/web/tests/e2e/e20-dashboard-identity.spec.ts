@@ -35,6 +35,14 @@ test("E20: the dashboard renders the derived name, timestamps, preset, project, 
       await expect(grid.locator(".meta-value.mono")).toHaveText(owned.projectDir);
       const shortId = await page.locator(".dash-copy").innerText();
       await expect(shortId).toMatch(/^[0-9a-f]{4}…[0-9a-f]{4} ⧉ Copy Job ID$/);
+      await expect(
+        page.locator(".dash-pre"),
+        "the dashboard must render the resolved configuration only; the provenance block must never appear",
+      ).toHaveCount(1);
+      await expect(
+        page.locator(".dash-details", { hasText: "Provenance" }),
+        "no provenance section may be rendered in the served UI",
+      ).toHaveCount(0);
     } finally {
       await server.stop();
     }

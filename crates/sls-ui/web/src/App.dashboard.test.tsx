@@ -135,4 +135,19 @@ describe("App dashboard selection", () => {
       loadedTitle: "Beta — 2026-11-18 09:15",
     });
   });
+
+  it("renders_run_information_without_the_provenance_block", async () => {
+    serveProjectWithTwoJobs();
+    const { container } = render(<App />);
+    fireEvent.click(await screen.findByText("Alpha"));
+    await screen.findByRole("button", { name: /aaaa…7777/ });
+    const bodies = Array.from(container.querySelectorAll(".dash-pre"), (node) => node.textContent);
+
+    expect(
+      bodies,
+      "the dashboard must render the resolved configuration only; the provenance block must never appear",
+    ).toEqual([
+      JSON.stringify({ kind: "link.uma-los.timeline" }, null, 2),
+    ]);
+  });
 });

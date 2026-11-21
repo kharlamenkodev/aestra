@@ -158,7 +158,7 @@ describe("Dashboard", () => {
     expect(screen.queryByText("STARTED")).toBeNull();
   });
 
-  it("renders_the_frozen_configuration_and_provenance_sections", async () => {
+  it("renders_the_resolved_configuration_and_never_the_provenance_block", async () => {
     serve(snapshot());
     const { container } = render(
       <Dashboard projectId="project-1" jobId={JOB_ID} projectRoot={PROJECT_ROOT} />,
@@ -166,9 +166,11 @@ describe("Dashboard", () => {
     await screen.findByText("Resolved configuration");
     const bodies = Array.from(container.querySelectorAll(".dash-pre"), (node) => node.textContent);
 
-    expect(bodies).toEqual([
+    expect(
+      bodies,
+      "the dashboard must render the resolved configuration only; the provenance block must never appear",
+    ).toEqual([
       JSON.stringify(CONFIGURATION, null, 2),
-      JSON.stringify(PROVENANCE, null, 2),
     ]);
   });
 

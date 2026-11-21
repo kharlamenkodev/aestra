@@ -7,7 +7,6 @@ import { ConfigurationSection } from "./ConfigurationSection";
 import { ErrorCard } from "./ErrorCard";
 import { MetaGrid } from "./MetaGrid";
 import { ProgressCard } from "./ProgressCard";
-import { ProvenanceSection } from "./ProvenanceSection";
 
 const STATE_COLORS: Record<JobState, string> = {
   queued: "#d4a72c",
@@ -183,7 +182,6 @@ export function Dashboard(
         <ProgressCard detail={detail} color={color} />
         {detail.error === undefined ? null : <ErrorCard error={detail.error} />}
         <ConfigurationSection configuration={detail.configuration} />
-        <ProvenanceSection provenance={detail.provenance} />
       </div>
     </div>
   );
