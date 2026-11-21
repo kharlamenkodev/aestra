@@ -12,8 +12,7 @@
     "**/mise.lock",
     "**/node_modules/**",
     "**/package-lock.json",
-    "crates/sls-ui/dist/**",
-    "crates/sls-ui/presets/**"
+    "crates/sls-ui/dist/**"
   ],
   "plugins": [
     "https://github.com/dprint/dprint-plugin-json/releases/download/0.26.0/plugin.wasm@9abcd6eb43b3d04655649090c2e7ad14948da6acfe0374cb47ccd9eb3c48903d",

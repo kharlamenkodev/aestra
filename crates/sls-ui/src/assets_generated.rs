@@ -15,22 +15,6 @@ pub fn lookup(path: &str) -> Option<Asset> {
             bytes: include_bytes!("../dist/index.html"),
             content_type: "text/html; charset=utf-8",
         }),
-        "/move-away/configuration.json" => Some(Asset {
-            bytes: include_bytes!("../dist/move-away/configuration.json"),
-            content_type: "application/json",
-        }),
-        "/move-away/ticks.jsonl" => Some(Asset {
-            bytes: include_bytes!("../dist/move-away/ticks.jsonl"),
-            content_type: "application/octet-stream",
-        }),
-        "/perpendicular-crossing/configuration.json" => Some(Asset {
-            bytes: include_bytes!("../dist/perpendicular-crossing/configuration.json"),
-            content_type: "application/json",
-        }),
-        "/perpendicular-crossing/ticks.jsonl" => Some(Asset {
-            bytes: include_bytes!("../dist/perpendicular-crossing/ticks.jsonl"),
-            content_type: "application/octet-stream",
-        }),
         _ => None,
     }
 }

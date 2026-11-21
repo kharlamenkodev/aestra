@@ -105,6 +105,35 @@ fn rejects_an_unknown_asset_as_route_not_found() {
 }
 
 #[test]
+fn rejects_the_former_preset_assets_as_unknown_routes() {
+    let expected = json!({"status":404,"media":"application/problem+json","cache":"no-store","declared":163,"bytes":163,"detail":"Unknown asset","shell":false});
+    assert_eq!(
+        [
+            "/move-away/configuration.json",
+            "/move-away/ticks.jsonl",
+            "/perpendicular-crossing/configuration.json",
+            "/perpendicular-crossing/ticks.jsonl",
+        ]
+        .map(|path| (
+            path,
+            WebAsset::new(path)
+                .observe()
+                .expect("probe a former preset asset"),
+        )),
+        [
+            ("/move-away/configuration.json", expected.clone()),
+            ("/move-away/ticks.jsonl", expected.clone()),
+            (
+                "/perpendicular-crossing/configuration.json",
+                expected.clone()
+            ),
+            ("/perpendicular-crossing/ticks.jsonl", expected),
+        ],
+        "every former preset asset URL must now answer the standard structured route problem"
+    );
+}
+
+#[test]
 fn keeps_the_v1_api_working_when_the_web_root_exists() {
     assert_eq!(
         WebAsset::new("/v1/health")

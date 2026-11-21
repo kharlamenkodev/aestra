@@ -70,26 +70,6 @@ mod tests {
     }
 
     #[test]
-    fn serves_the_preset_assets_with_their_content_types() {
-        assert_eq!(
-            [
-                "/move-away/configuration.json",
-                "/move-away/ticks.jsonl",
-                "/perpendicular-crossing/configuration.json",
-                "/perpendicular-crossing/ticks.jsonl",
-            ]
-            .map(|path| StaticAssets.asset(path).map(|asset| asset.content_type)),
-            [
-                Some("application/json"),
-                Some("application/octet-stream"),
-                Some("application/json"),
-                Some("application/octet-stream"),
-            ],
-            "every committed preset asset must resolve to its media type"
-        );
-    }
-
-    #[test]
     fn rejects_an_unknown_asset_path() {
         assert_eq!(
             StaticAssets
