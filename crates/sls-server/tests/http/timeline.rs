@@ -234,7 +234,7 @@ impl StreamedService {
         let agent = ureq::Agent::config_builder()
             .proxy(None)
             .max_redirects(0)
-            .timeout_global(Some(Duration::from_secs(30)))
+            .timeout_global(Some(Duration::from_secs(1)))
             .http_status_as_error(false)
             .build()
             .new_agent();
@@ -255,14 +255,14 @@ impl StreamedService {
     /// Perform one raw POST with the supplied extra head lines and already-encoded body.
     fn raw_post(&self, path: &str, head: &str, body: &str) -> Result<(u16, Value), Failure> {
         let mut stream = std::net::TcpStream::connect(("127.0.0.1", self.port))?;
-        stream.set_write_timeout(Some(Duration::from_secs(30)))?;
+        stream.set_write_timeout(Some(Duration::from_secs(1)))?;
         write!(
             stream,
             "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Type: application/x-ndjson\r\n{head}\r\n{body}",
             self.port
         )?;
         stream.shutdown(std::net::Shutdown::Write)?;
-        stream.set_read_timeout(Some(Duration::from_secs(30)))?;
+        stream.set_read_timeout(Some(Duration::from_secs(1)))?;
         let mut reader = std::io::BufReader::new(stream);
         let mut head = String::new();
         let mut length = 0usize;
@@ -408,7 +408,7 @@ impl AdmittedJob<'_> {
             .1)
     }
     fn terminal(&self) -> Result<Value, Failure> {
-        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        let deadline = std::time::Instant::now() + Duration::from_secs(1);
         loop {
             let job = self.job()?;
             if !matches!(job["state"].as_str(), Some("queued" | "running")) {
@@ -981,7 +981,7 @@ impl EvaluationProgress for GatedBoundary<'_> {
         let proceed = self.progress.checkpoint(completed)?;
         let (permit, gate) = std::sync::mpsc::channel();
         self.visits.send(BoundaryVisit::new(permit))?;
-        gate.recv_timeout(Duration::from_secs(30))?;
+        gate.recv_timeout(Duration::from_secs(1))?;
         Ok(proceed)
     }
 }
@@ -1084,7 +1084,7 @@ struct BoundRun {
 }
 impl BoundRun {
     fn visit(&self) -> Result<BoundaryVisit, Failure> {
-        Ok(self.visits.recv_timeout(Duration::from_secs(30))?)
+        Ok(self.visits.recv_timeout(Duration::from_secs(1))?)
     }
     fn release(&self, visit: &BoundaryVisit) -> Result<(), Failure> {
         visit.permit.send(())?;
@@ -1147,7 +1147,7 @@ impl BoundRun {
     }
     fn terminal(&self) -> Result<Value, Failure> {
         let id = self.admitted["id"].as_str().ok_or("admitted ID missing")?;
-        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        let deadline = std::time::Instant::now() + Duration::from_secs(1);
         loop {
             let (status, job) =
                 self.client
@@ -1455,10 +1455,10 @@ fn interrupted_store_evidence() -> Result<Value, Failure> {
     if streamed != 202 {
         return Err(format!("tick streaming failed ({streamed})").into());
     }
-    let first = visits.recv_timeout(Duration::from_secs(30))?;
+    let first = visits.recv_timeout(Duration::from_secs(1))?;
     first.permit.send(())?;
-    let _held = visits.recv_timeout(Duration::from_secs(30))?;
-    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    let _held = visits.recv_timeout(Duration::from_secs(1))?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
     loop {
         match client.exchange("GET", "/v1/health", None) {
             Err(_) => break,
