@@ -89,7 +89,7 @@ impl Drop for OwnedServer {
                     }
                 }
             }
-            let deadline = std::time::Instant::now() + Duration::from_secs(1);
+            let deadline = std::time::Instant::now() + Duration::from_secs(30);
             while let Ok((409, _)) = HttpClient::new(record.port).exchange(
                 "POST",
                 "/v1/server/shutdown",

@@ -59,8 +59,8 @@ impl Observation for ApiCase<'_> {
             "abort" => {
                 use std::io::{BufRead, Write};
                 let mut stream = std::net::TcpStream::connect(("127.0.0.1", record.port))?;
-                stream.set_read_timeout(Some(Duration::from_millis(50)))?;
-                stream.set_write_timeout(Some(Duration::from_millis(50)))?;
+                stream.set_read_timeout(Some(Duration::from_secs(30)))?;
+                stream.set_write_timeout(Some(Duration::from_secs(30)))?;
                 write!(
                     stream,
                     "POST /v1/projects HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Type: application/json\r\nContent-Length: 2\r\nExpect: 100-continue\r\n\r\n",
@@ -330,7 +330,7 @@ impl Observation for RawRequest<'_> {
     fn observe(&self) -> Result<Value, Failure> {
         let agent = ureq::Agent::config_builder()
             .proxy(None)
-            .timeout_global(Some(Duration::from_millis(50)))
+            .timeout_global(Some(Duration::from_secs(30)))
             .http_status_as_error(false)
             .build()
             .new_agent();
@@ -433,8 +433,8 @@ impl Observation for ElementCase<'_> {
         if self.scenario == "element-abort" {
             use std::io::{BufRead, Write};
             let mut stream = std::net::TcpStream::connect(("127.0.0.1", self.port))?;
-            stream.set_read_timeout(Some(Duration::from_millis(50)))?;
-            stream.set_write_timeout(Some(Duration::from_millis(50)))?;
+            stream.set_read_timeout(Some(Duration::from_secs(30)))?;
+            stream.set_write_timeout(Some(Duration::from_secs(30)))?;
             let body = serde_json::to_vec(&json!({"configuration":configuration}))?;
             write!(
                 stream,

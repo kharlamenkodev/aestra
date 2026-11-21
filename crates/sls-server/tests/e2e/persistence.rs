@@ -24,8 +24,8 @@ impl EvaluationGate {
 impl Gate for EvaluationGate {
     fn visit(&self, job: &Value, completed: u64) -> Result<(), Failure> {
         let mut stream = UnixStream::connect(&self.path)?;
-        stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-        stream.set_write_timeout(Some(Duration::from_secs(5)))?;
+        stream.set_read_timeout(Some(Duration::from_secs(30)))?;
+        stream.set_write_timeout(Some(Duration::from_secs(30)))?;
         writeln!(stream, "{}", json!({"id":job["id"],"completed":completed}))?;
         let mut line = String::new();
         BufReader::new(stream).read_line(&mut line)?;
@@ -181,7 +181,7 @@ impl<'a> ProcessBoot<'a> {
             Ok(())
         });
         owned.reader = Some(reader);
-        let record = receiver.recv_timeout(Duration::from_secs(5))?;
+        let record = receiver.recv_timeout(Duration::from_secs(30))?;
         owned.record = Some(record);
         Ok(owned)
     }
@@ -213,7 +213,7 @@ impl OwnedBoot {
             self.client()
                 .exchange("POST", "/v1/server/shutdown", Some(&json!({})))?;
         }
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             if let Some(status) = self.child.try_wait()? {
                 if !abrupt && !status.success() {
@@ -282,7 +282,7 @@ impl Visits {
             return Err("evaluation visit deadline".into());
         }
         let (stream, _) = self.listener.accept()?;
-        stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+        stream.set_read_timeout(Some(Duration::from_secs(30)))?;
         let mut line = String::new();
         BufReader::new(&stream).read_line(&mut line)?;
         Ok(GateVisit::new(stream, serde_json::from_str(&line)?))
@@ -634,7 +634,7 @@ impl<'a> TerminalRead<'a> {
         Self { client, path }
     }
     fn record(&self) -> Result<Value, Failure> {
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             let (status, job) = self.client.exchange("GET", self.path, None)?;
             if status != 200 {

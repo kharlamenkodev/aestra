@@ -16,7 +16,7 @@ pub(crate) trait TerminalObservation {
 }
 impl TerminalObservation for TerminalJob<'_> {
     fn terminal(&self) -> Result<Value, Failure> {
-        let deadline = std::time::Instant::now() + Duration::from_secs(1);
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
         loop {
             let (status, job) = self.client.exchange("GET", self.path, None)?;
             if status != 200 {

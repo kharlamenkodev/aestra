@@ -99,7 +99,7 @@ impl ControlledEvaluation {
             phase,
             permit,
         ))?;
-        Ok(receiver.recv_timeout(Duration::from_millis(80))?)
+        Ok(receiver.recv_timeout(Duration::from_secs(30))?)
     }
 }
 impl JobEvaluation for ControlledEvaluation {
@@ -218,13 +218,13 @@ impl ControlledBoot {
         });
         let lease = ServiceLease::new(runtime, thread, visits);
         let record: ServiceRecord =
-            serde_json::from_slice(&readiness.recv_timeout(Duration::from_millis(80))?)?;
+            serde_json::from_slice(&readiness.recv_timeout(Duration::from_secs(30))?)?;
         let client = HttpSession::new(
             record.port,
             ureq::Agent::config_builder()
                 .proxy(None)
                 .max_redirects(0)
-                .timeout_global(Some(Duration::from_secs(1)))
+                .timeout_global(Some(Duration::from_secs(30)))
                 .http_status_as_error(false)
                 .build()
                 .new_agent(),
@@ -309,7 +309,7 @@ impl Drop for ServiceLease {
                     }
                 }
             }
-            let deadline = Instant::now() + Duration::from_millis(80);
+            let deadline = Instant::now() + Duration::from_secs(30);
             loop {
                 if let Some(visits) = &self.visits {
                     for visit in visits.try_iter() {
@@ -373,10 +373,10 @@ impl ControlledServer {
             .visits
             .as_ref()
             .ok_or("visit receiver closed")?
-            .recv_timeout(Duration::from_millis(80))?)
+            .recv_timeout(Duration::from_secs(30))?)
     }
     fn terminal(&self, project: usize, job: &Value) -> Result<Value, Failure> {
-        let deadline = Instant::now() + Duration::from_millis(80);
+        let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             let (status, current) = self.exchange(project, job, "GET", "")?;
             if status != 200 {

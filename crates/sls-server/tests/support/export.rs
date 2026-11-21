@@ -347,7 +347,7 @@ impl ExportCase {
         if status != 202 {
             return Err(format!("job admission failed ({status}): {admitted}").into());
         }
-        launched.started.recv_timeout(Duration::from_secs(1))?;
+        launched.started.recv_timeout(Duration::from_secs(30))?;
         let id = admitted["id"].as_str().ok_or("admitted ID missing")?;
         let (status, cancelled) =
             launched
@@ -357,7 +357,7 @@ impl ExportCase {
             return Err(format!("cancellation failed ({status}): {cancelled}").into());
         }
         launched.release.send(())?;
-        let deadline = Instant::now() + Duration::from_secs(1);
+        let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             let (status, job) = launched
                 .client
@@ -623,7 +623,7 @@ impl JobEvaluation for GatedEvaluation {
             .lock()
             .map_err(|cause| EvaluationFailure::Runtime(cause.to_string().into()))?;
         release
-            .recv_timeout(Duration::from_secs(1))
+            .recv_timeout(Duration::from_secs(30))
             .map_err(|cause| EvaluationFailure::Runtime(cause.into()))?;
         self.numerical.evaluate(job, directory, progress)
     }

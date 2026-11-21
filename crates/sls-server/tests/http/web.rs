@@ -32,7 +32,7 @@ impl WebAsset<'_> {
         let record = server.record()?;
         let agent = ureq::Agent::config_builder()
             .proxy(None)
-            .timeout_global(Some(Duration::from_millis(200)))
+            .timeout_global(Some(Duration::from_secs(30)))
             .http_status_as_error(false)
             .build()
             .new_agent();

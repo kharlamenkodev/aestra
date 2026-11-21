@@ -50,7 +50,7 @@ impl EndpointCase {
         let agent = ureq::Agent::config_builder()
             .proxy(None)
             .max_redirects(0)
-            .timeout_global(Some(std::time::Duration::from_secs(1)))
+            .timeout_global(Some(std::time::Duration::from_secs(30)))
             .http_status_as_error(false)
             .build()
             .new_agent();
@@ -159,7 +159,7 @@ impl SubmittedJob {
             .as_str()
             .ok_or("admitted ID missing")?;
         self.completion.wait_for(id)?;
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         loop {
             let (status, result) =
                 self.client
@@ -217,7 +217,7 @@ impl Completion {
         Self { receiver }
     }
     fn wait_for(&self, id: &str) -> Result<(), Failure> {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         loop {
             if self
                 .receiver

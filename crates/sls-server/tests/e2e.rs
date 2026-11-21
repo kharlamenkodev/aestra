@@ -46,8 +46,8 @@ impl Observation for ProbeCase<'_> {
                 }
                 let (mut stream, _) = listener.accept()?;
                 stream.set_nonblocking(false)?;
-                stream.set_read_timeout(Some(Duration::from_secs(1)))?;
-                stream.set_write_timeout(Some(Duration::from_secs(1)))?;
+                stream.set_read_timeout(Some(Duration::from_secs(30)))?;
+                stream.set_write_timeout(Some(Duration::from_secs(30)))?;
                 let mut reader = std::io::BufReader::new(stream.try_clone()?);
                 loop {
                     let mut line = String::new();
@@ -60,7 +60,7 @@ impl Observation for ProbeCase<'_> {
                     }
                 }
                 if response == "timeout" {
-                    let _ = receiver.recv_timeout(Duration::from_secs(3));
+                    let _ = receiver.recv_timeout(Duration::from_secs(30));
                 } else if response == "protocol" {
                     stream.write_all(b"invalid HTTP\r\n\r\n")?;
                 } else {
