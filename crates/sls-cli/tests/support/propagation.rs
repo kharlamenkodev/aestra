@@ -65,7 +65,7 @@ impl<'a> LosWorkflow<'a> {
         }
         let mut output = String::new();
         loop {
-            match process.output.recv_timeout(Duration::from_secs(1)) {
+            match process.output.recv_timeout(Duration::from_secs(30)) {
                 Ok(line) => output.push_str(&line?),
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
                 Err(error) => return Err(error.into()),

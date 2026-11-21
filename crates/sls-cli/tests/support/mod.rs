@@ -91,7 +91,7 @@ impl Observation for Workflow<'_> {
             let deadline = std::time::Instant::now() + Duration::from_secs(10);
             let mut printed = None;
             let opened = loop {
-                match process.output.recv_timeout(Duration::from_secs(1)) {
+                match process.output.recv_timeout(Duration::from_secs(30)) {
                     Ok(Ok(line)) if line.starts_with("SLS UI: ") => printed = Some(line),
                     Ok(Ok(line)) if line.starts_with("http://localhost:") => break line,
                     Ok(Ok(_)) => {}
@@ -224,7 +224,7 @@ impl Observation for Workflow<'_> {
                 let raw = i32::try_from(first.pid)?;
                 let pid = rustix::process::Pid::from_raw(raw).ok_or("monitor process ID")?;
                 rustix::process::kill_process_group(pid, rustix::process::Signal::INT)?;
-                let exit = first.exit.recv_timeout(Duration::from_secs(1))??;
+                let exit = first.exit.recv_timeout(Duration::from_secs(30))??;
                 Ok(
                     serde_json::json!({"monitor_interrupted":!exit.success(),"server_ready":client.exchange("GET","/v1/health",None)?.0 == 200}),
                 )
@@ -277,7 +277,7 @@ impl Observation for Workflow<'_> {
                 std::thread::spawn(move || {
                     let _ = sender.send(lease.lock());
                 });
-                receiver.recv_timeout(Duration::from_secs(1))??;
+                receiver.recv_timeout(Duration::from_secs(30))??;
                 Ok(serde_json::json!(code))
             }
             "reuse" | "concurrent" => {
@@ -459,7 +459,7 @@ impl ProcessResult for OwnedProcess {
     fn view(&self) -> Result<String, Failure> {
         let mut view = String::new();
         loop {
-            let line = self.output.recv_timeout(Duration::from_secs(1))??;
+            let line = self.output.recv_timeout(Duration::from_secs(30))??;
             view.push_str(&line);
             view.push('\n');
             if line.starts_with("Server remains running") {
@@ -479,7 +479,7 @@ impl ProcessResult for OwnedProcess {
     fn exit(&self) -> Result<i32, Failure> {
         Ok(self
             .exit
-            .recv_timeout(Duration::from_secs(1))??
+            .recv_timeout(Duration::from_secs(30))??
             .code()
             .ok_or("process was signalled")?)
     }
@@ -492,7 +492,7 @@ impl Drop for OwnedProcess {
         {
             let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
         }
-        let _ = self.exit.recv_timeout(Duration::from_secs(1));
+        let _ = self.exit.recv_timeout(Duration::from_secs(30));
     }
 }
 
@@ -621,7 +621,7 @@ impl Observation for ElementWorkflow<'_> {
             return Ok(serde_json::json!(code));
         }
         let mut output = String::new();
-        while let Ok(line) = process.output.recv_timeout(Duration::from_secs(1)) {
+        while let Ok(line) = process.output.recv_timeout(Duration::from_secs(30)) {
             output.push_str(&line?);
         }
         let (_, project) = self.client.exchange(

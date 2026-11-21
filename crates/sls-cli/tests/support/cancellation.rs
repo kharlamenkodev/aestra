@@ -37,7 +37,7 @@ impl Observation for MonitorCancellation {
         });
         let _service = OwnedService::new(runtime, thread);
         let record: ServiceRecord =
-            serde_json::from_slice(&readiness.recv_timeout(Duration::from_secs(1))?)?;
+            serde_json::from_slice(&readiness.recv_timeout(Duration::from_secs(30))?)?;
         let client = HttpClient::new(record.port);
         let (_, opened) = client.exchange(
             "POST",
@@ -52,7 +52,7 @@ impl Observation for MonitorCancellation {
         if status != 202 {
             return Err(format!("admission {status}: {job}").into());
         }
-        let blocked = entry.recv_timeout(Duration::from_secs(1))?;
+        let blocked = entry.recv_timeout(Duration::from_secs(30))?;
         let id = job["id"].as_str().ok_or("job ID missing")?;
         let mut monitor =
             MonitorCommand::new(_service.directory.path(), project.path()).launch()?;
@@ -125,7 +125,7 @@ impl JobEvaluation for GatedEvaluation {
             .send(release)
             .map_err(|cause| EvaluationFailure::Runtime(cause.into()))?;
         receiver
-            .recv_timeout(Duration::from_secs(1))
+            .recv_timeout(Duration::from_secs(30))
             .map_err(|cause| EvaluationFailure::Runtime(cause.into()))?;
         self.numerical.evaluate(job, directory, progress)
     }

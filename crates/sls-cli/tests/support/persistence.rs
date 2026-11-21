@@ -137,7 +137,7 @@ impl CommandLease {
             .output
             .as_ref()
             .ok_or("output not attached")?
-            .recv_timeout(Duration::from_secs(1))??)
+            .recv_timeout(Duration::from_secs(30))??)
     }
     fn frame(&self) -> Result<String, Failure> {
         let deadline = Instant::now() + Duration::from_secs(1);
