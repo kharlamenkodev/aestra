@@ -12,6 +12,7 @@ mod project;
 mod record;
 mod record_schema;
 mod result_store;
+mod result_writer;
 mod run_record;
 mod scenario;
 mod service;
