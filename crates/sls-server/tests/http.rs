@@ -646,18 +646,6 @@ impl OperationIndex {
                 ),
                 ("/v1/server/shutdown", vec!["post"]),
                 ("/v1/projects/{project_id}/jobs/{job_id}", vec!["get"]),
-                (
-                    "/v1/projects/{project_id}/jobs/{job_id}/result",
-                    vec!["get"],
-                ),
-                (
-                    "/v1/projects/{project_id}/jobs/{job_id}/manifest",
-                    vec!["get"],
-                ),
-                (
-                    "/v1/projects/{project_id}/jobs/{job_id}/export",
-                    vec!["get"],
-                ),
             ]
             .into_iter()
             .map(|(path, methods)| {
