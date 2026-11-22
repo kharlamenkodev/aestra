@@ -148,7 +148,7 @@ and smoke tests run in their own pipeline stages but do not contribute coverage.
 separately and not instrumented: stable Rust does not support the tool's doctest instrumentation mode.
 There are currently no doctest examples to omit.
 
-Coverage gates require at least 60% lines, 60% functions, and 60% regions (workspace-wide, unit tests
+Coverage gates require at least 60% lines, 65% functions, and 65% regions (workspace-wide, unit tests
 only). There are no per-test deadlines or stage-wide time budgets; tests run to completion.
 Stage durations are recorded without a build-speed threshold yet. Scientific correctness still
 requires independent references and numerical acceptance criteria.
