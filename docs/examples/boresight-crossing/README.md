@@ -17,22 +17,34 @@ symmetric about the crossing. The result is a **parabola**: SNR peaks at the clo
 - [`generate.py`](generate.py) — produces `boresight-crossing.toml` offline; the constants at the top
   (`X_M`, `Y_START_M`, `Y_END_M`, `SPEED_M_S`, `SCS_HZ`) are the template knobs.
 - [`boresight-crossing.toml`](boresight-crossing.toml) — the resolved, runnable scenario (30 000 ticks).
-- [`plot.py`](plot.py) — renders the exported CSV as `snr-vs-lateral.png` (SNR against lateral
-  position `y`), which is a parabola.
+  It is the server-owned definition: the running server parses it at startup and serves it as the
+  bundled catalog scenario `perpendicular-crossing` (label "Perpendicular Crossing"); it is never
+  submitted by a client.
+- [`plot.py`](plot.py) — renders a completed job's CSV result as `snr-vs-lateral.png` (SNR against
+  lateral position `y`), which is a parabola.
 
 ## Run
 
+Scenarios launch by catalog id; the browser UI is the primary surface (pick the project, then
+"Perpendicular Crossing" under New Simulation). The equivalent raw HTTP flow against the shared
+server:
+
 ```sh
-sls run --config boresight-crossing.toml --detach      # prints the admitted job UUID
-# poll the job list until "succeeded", then export:
-sls export <job-id> --format csv
-/tmp/sls06-reference/bin/python plot.py export.csv   # -> snr-vs-lateral.png
+sls ui    # starts (or reuses) the shared server; prints the address
+PORT=$(python3 -c "import json;print(json.load(open('$HOME/.local/state/sls/server.json'))['port'])")
+PROJ=$(curl -s -X POST "http://127.0.0.1:$PORT/v1/projects" \
+    -H 'Content-Type: application/json' -d '{"root":"/path/to/project"}' \
+    | python3 -c "import json,sys;print(json.load(sys.stdin)['id'])")
+JOB=$(curl -s -X POST "http://127.0.0.1:$PORT/v1/projects/$PROJ/scenarios/perpendicular-crossing/jobs" \
+    -H 'Content-Type: application/json' -d '{}' \
+    | python3 -c "import json,sys;print(json.load(sys.stdin)['id'])")
+# poll the job list until "succeeded", then plot the job-owned CSV result:
+/tmp/sls06-reference/bin/python plot.py /path/to/project/.sls/jobs/$JOB.csv   # -> snr-vs-lateral.png
 ```
 
-For the larger-scenario caveats (interactive `sls run` wait and `sls export` are bounded to 10 s / 30 s
-and are not verified at this tick count), see
-[../science/reference/scenario/README.md](../science/reference/scenario/README.md); use `--detach` +
-polling and the public `/export` route.
+The result is the job-owned CSV in the project's `.sls/jobs/` store; it is never served over HTTP.
+See [../../science/reference/scenario/README.md](../../science/reference/scenario/README.md) for the full
+route and result contract.
 
 ## Regenerate / customize
 
@@ -49,4 +61,6 @@ python3 generate.py
 - `SCS_HZ` — subcarrier spacing (15/30/60/120/240 kHz); the tick duration follows the slot.
 
 `boresight-crossing.toml` is machine-generated and already in canonical form, so it is excluded from
-`taplo fmt` (see `.taplo.toml`). Regenerate it with the generator rather than editing it by hand.
+`taplo fmt` (see `.taplo.toml`). Regenerate it with the generator rather than editing it by hand. The
+definition is compiled into the binary with `include_str!`: after regenerating it, rebuild the
+workspace and restart the server for the changed definition to be served.

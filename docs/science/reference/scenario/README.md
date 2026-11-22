@@ -9,12 +9,16 @@ static node; the UE is a dynamic node with per-tick `position_m` and identity
 `orientation`; each tick `i` places the UE at `x = 100 + 100·(i/19999)`, so the
 first tick is exactly `[100,0,1.5]` and the last exactly `[200,0,1.5]`.
 
-[evaluation.toml](evaluation.toml) is the canonical committed scenario;
-[generate.py](generate.py) regenerates it offline (never run by tests or CI);
-[independent.json](independent.json) holds the independent 70-digit start/end
-SNR and path loss; [plot.py](plot.py) renders the exported CSV as
-`snr-vs-distance.png`. The milestone checks are enforced by
-`crates/sls-cli/tests/e2e/scenario.rs` through the real executable.
+[evaluation.toml](evaluation.toml) is the canonical committed scenario and the
+server-owned definition: the running server parses it at startup and serves it
+as the bundled catalog scenario `move-away` (label "Move Away"). It is never
+submitted by a client. [generate.py](generate.py) regenerates it offline (never
+run by tests or CI); [independent.json](independent.json) holds the independent
+70-digit start/end SNR and path loss; [plot.py](plot.py) renders the job-owned
+CSV result as `snr-vs-distance.png`. The milestone checks are enforced by
+`crates/sls-cli/tests/e2e/scenario.rs` through the real executable, which
+launches this scenario through the scenario route and reads the server-side CSV
+from the project's job store.
 
 ## Independent reference and provenance
 
@@ -56,62 +60,65 @@ git diff --exit-code -- docs/science/reference/scenario/evaluation.toml \
 A second full execution reproduced both files exactly.
 
 Run the scenario through the compiled executable in an isolated runtime and
-project directory (the same ownership the E2E fixture uses), then export and
-plot:
+project directory (the same ownership the E2E fixture uses). Scenarios launch
+by catalog id through the scenario route; the server owns the TOML and the
+client never submits a configuration:
 
 ```sh
 export SLS_RUNTIME_DIR=/tmp/sls17-runtime
 mkdir -p /tmp/sls17-runtime /tmp/sls17-project
-cp docs/science/reference/scenario/evaluation.toml /tmp/sls17-project/
-cd /tmp/sls17-project
-
-# Submit without waiting; prints the admitted job UUID. The server retains and
-# completes the admitted job even after the client exits.
-sls run --config evaluation.toml --detach
-JOB=<job-uuid-printed-by-the-previous-command>
-
-# Poll the public job list until the job state is "succeeded".
+sls ui   # starts (or reuses) the shared server and opens the browser; prints the address
 PORT=$(python3 -c "import json;print(json.load(open('$SLS_RUNTIME_DIR/server.json'))['port'])")
-PROJ=$(python3 -c "import json;print(json.load(open('.sls/project.json'))['id'])")
+
+# Open the isolated project (the UI picker does the same interactively).
+PROJ=$(curl -s -X POST "http://127.0.0.1:$PORT/v1/projects" \
+    -H 'Content-Type: application/json' -d '{"root":"/tmp/sls17-project"}' \
+    | python3 -c "import json,sys;print(json.load(sys.stdin)['id'])")
+
+# Launch the committed scenario by id; 202 admits the job with its known tick count.
+JOB=$(curl -s -X POST "http://127.0.0.1:$PORT/v1/projects/$PROJ/scenarios/move-away/jobs" \
+    -H 'Content-Type: application/json' -d '{}' \
+    | python3 -c "import json,sys;print(json.load(sys.stdin)['id'])")
+
+# Poll the public job list until the state leaves queued/running; debug
+# evaluation of this scenario takes ~15-20 s.
 curl -s "http://127.0.0.1:$PORT/v1/projects/$PROJ/jobs" | grep -o '"state":"succeeded"'
 
-# Export both representations through the public API (streamed, HTTP/1.1).
-curl -s "http://127.0.0.1:$PORT/v1/projects/$PROJ/jobs/$JOB/export?format=csv" -o export.csv
-curl -s "http://127.0.0.1:$PORT/v1/projects/$PROJ/jobs/$JOB/export" -o export.json
+# The result is the job-owned CSV in the project's job store; it is never
+# served over HTTP.
+ls /tmp/sls17-project/.sls/jobs/$JOB.csv
 ```
 
-> **First-party client budgets (documented limitation).** The interactive
-> `sls run` _without_ `--detach` and the `sls export` command are **not
-> verified at 20 000 ticks**: the client wait is bounded to ten seconds and the
-> raw export response bound is thirty seconds, while debug-build evaluation of this
-> scenario takes ~15–20 s and its streamed JSON export is ~21 MB. Both fail
-> visibly with a timeout beyond those bounds and the server retains the work; use the `--detach` +
-> job-list polling and public export paths above. Extending the interactive
-> run-wait budget for streamed timelines is a tracked follow-up; the public export route streams either format over HTTP/1.1 chunked framing (see
-> [server-api.md](../../../api/server-api.md)). The E2E acceptance test observes
-> the same: it polls the public job list (light validation) rather than the
-> single-record read, and reads both exports through an HTTP/1.1 client with the
-> deep-suite ten-second budget — the same budget the ticket-16 integration
-> suite uses for large streamed timelines.
+The CSV is self-describing: two `# key: <json>` metadata lines (provenance and
+configuration), one unit-bearing RFC 4180 `key [unit]` header, then one row
+per tick in tick order. See
+[server-api.md](../../../api/server-api.md) for the route and result contract.
+
+Stop the shared server afterwards (it refuses while a job is queued/running):
+
+```sh
+sls server shutdown
+```
 
 The plotting step is offline and not part of `sls` or the CI runtime:
 
 ```sh
 uv venv --python 3.11 /tmp/sls17-plot
 uv pip install --python /tmp/sls17-plot/bin/python matplotlib
-/tmp/sls17-plot/bin/python docs/science/reference/scenario/plot.py /tmp/sls17-project/export.csv
+/tmp/sls17-plot/bin/python docs/science/reference/scenario/plot.py /tmp/sls17-project/.sls/jobs/$JOB.csv
 ```
 
 writes `snr-vs-distance.png` beside this script (SNR on the y-axis against
-horizontal distance on the x-axis). The PNG is a generated artifact and is not committed;
-`plot.py` regenerates it from any exported CSV.
+horizontal distance on the x-axis). The committed PNG is a generated artifact;
+`plot.py` regenerates it from any completed job's CSV result.
 
 ## Observed limits
 
-- Single-record reads of a succeeded 20 000-tick job validate every stored
-  row (bounded memory, O(rows) time) and can exceed the interactive client's
-  one-second bound in debug builds; listings use the light validation and stay
-  fast. This is the accepted ticket-16 contract, not a regression.
-- `sls run` without `--detach` exits nonzero with "wait deadline exceeded"
-  when evaluation outlives the ten-second client wait; the server retains and
-  completes the admitted job (checked by the E2E test's detach path).
+- Debug-build evaluation of the 20 000-tick scenario takes ~15-20 s; the job
+  list is the polling surface (the E2E polls it with a bounded deadline).
+- The CSV result appears in the project's job store only on success: a
+  cancelled or failed job publishes no result, and its record carries the
+  terminal state and error instead.
+- Results are read from the project-local job store, not over HTTP; the
+  retired `/result`, `/export` and `/manifest` routes answer
+  404 `route_not_found`.

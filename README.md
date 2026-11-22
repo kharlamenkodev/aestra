@@ -3,17 +3,18 @@
 Rust workspace for a one-gNodeB, one-UE downlink simulator. The agreed scope is in the
 [local specification](.scratch/initial-sls/spec.md).
 
-Running `sls` opens a project monitor (TUI) through an automatically discovered or started shared
-loopback server. Running `sls ui` opens the **SLS UI** — a browser interface served by that same
-server at `http://localhost:8935` (port configurable): pick a project, start one of the two
-predefined scenarios, follow progress, cancel, inspect the frozen configuration, and copy job IDs
-for CLI export. Close the monitor with `q` plus Enter (a browser tab can just be closed — jobs
-keep running); use `sls server shutdown` to stop the service explicitly.
+Running `sls` (or `sls ui`) opens the **SLS UI** in your default browser through an automatically
+discovered or started shared loopback server, served at `http://localhost:8935` (port
+configurable): pick a project, launch one of the two bundled scenarios, follow progress, cancel,
+and inspect the frozen configuration and provenance. A succeeded run's result is the job-owned
+CSV file `.sls/jobs/<job-id>.csv` in the project directory, read and plotted offline; results are
+not served over HTTP. Closing a browser tab never stops the server or its jobs; use
+`sls server shutdown` to stop the service explicitly.
 
 The simulator implements the antenna and deterministic UMa LOS link-budget slices and their
-operational shell: analytical 3GPP element/array models, orientation, UMa LOS path loss, link budget,
-angular and distance sweeps, a FIFO queue with cooperative cancellation, project persistence, JSON/CSV
-export, and time-evolving (slot-aligned) scenarios with streamed input and output. See the
+operational shell: analytical 3GPP element/array models, orientation, UMa LOS path loss, link
+budget, angular and distance sweeps composed inside a time-evolving (slot-aligned) scenario, a
+FIFO queue with cooperative cancellation, and project persistence. See the
 [local specification](.scratch/initial-sls/spec.md) for scope, the
 [web UI specification](.scratch/initial-sls/18-web-ui.md) for the browser interface, and the
 [build and run guide](docs/build-and-run.md) for install and usage commands.
@@ -61,12 +62,12 @@ needed only for frontend development and the Playwright browser tests.
 
 ## Workspace
 
-| Crate        | Responsibility                                                                                      |
-| ------------ | --------------------------------------------------------------------------------------------------- |
-| `sls-core`   | Numerical engine: antenna element/array response, orientation, UMa LOS path loss, link budget       |
-| `sls-server` | Shared-server lifecycle, discovery, HTTP API, project registration, and the embedded web root       |
-| `sls-cli`    | Project monitor, `sls ui`, submission/export and server lifecycle commands, help/version            |
-| `sls-ui`     | The SLS UI frontend (React + TypeScript), its committed build, and the compile-time asset embedding |
+| Crate        | Responsibility                                                                                                              |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `sls-core`   | Numerical engine: antenna element/array response, orientation, UMa LOS path loss, link budget                               |
+| `sls-server` | Shared-server lifecycle, discovery, HTTP API, project registration, and the embedded web root                               |
+| `sls-cli`    | The `sls` executable: browser-surface launch (`sls ui`) and server lifecycle commands (`sls server shutdown`), help/version |
+| `sls-ui`     | The SLS UI frontend (React + TypeScript), its committed build, and the compile-time asset embedding                         |
 
 Packages are private and cannot be published accidentally. A project distribution license has not
 yet been selected.

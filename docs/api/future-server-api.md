@@ -1,7 +1,15 @@
 # Proposed SLS server API v1
 
-Status: design proposal. The server is not implemented. The HTTP/JSON contract is described by the
-[OpenAPI 3.1 document](future-openapi.yaml); the operational rules below complete that interface.
+Status: historical design proposal, kept for reference only. The server _is_
+implemented, but along the different lines recorded in
+[server-api.md](server-api.md) and the served
+[OpenAPI contract](implemented-openapi.json): server-owned scenarios launched by
+id, a server-side job-owned CSV result, and a browser-only user surface. The
+endpoints described below — configuration submission, `/result`, `/manifest`,
+`/export`, CLI/TUI clients — were not adopted in this form; do not treat this
+page as a description of the running server. The HTTP/JSON contract of the
+original proposal is described by [future-openapi.yaml](future-openapi.yaml);
+the operational rules below complete that interface.
 
 This design retains the agreed one-user, loopback-only, shared-background-server architecture.
 CLI, TUI, and external clients use the same endpoints. The core numerical module knows nothing

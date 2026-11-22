@@ -7,7 +7,6 @@ exclude = [
   "target/**",
   "mise.lock",
   ".sls/**",
-  "docs/examples/out-and-back/out-and-back.toml",
   "docs/examples/boresight-crossing/boresight-crossing.toml",
 ]
 

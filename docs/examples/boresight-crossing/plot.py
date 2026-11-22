@@ -1,11 +1,12 @@
 """Offline SNR-versus-lateral-position plot for the boresight-crossing scenario.
 
-Reads any CSV exported from a completed timeline job (the public
-``/export?format=csv`` route) and writes ``snr-vs-lateral.png`` beside this
-script. Never run by tests or CI. Because the UE moves perpendicular to the
-boresight, SNR is a parabola peaked at the crossing.
+Reads the job-owned CSV result of a completed timeline job (one row per tick,
+with a leading ``# key: <json>`` metadata section) and writes
+``snr-vs-lateral.png`` beside this script. Never run by tests or CI. Because
+the UE moves perpendicular to the boresight, SNR is a parabola peaked at the
+crossing.
 
-    /tmp/sls06-reference/bin/python docs/examples/boresight-crossing/plot.py export.csv
+    /tmp/sls06-reference/bin/python docs/examples/boresight-crossing/plot.py <job>.csv
 """
 import csv
 import sys
@@ -23,9 +24,9 @@ def series(rows: list[dict], column: str) -> list[float]:
 def main() -> None:
     source = Path(sys.argv[1])
     with source.open(newline="", encoding="utf-8") as stream:
-        rows = list(csv.DictReader(stream))
+        rows = list(csv.DictReader(line for line in stream if not line.startswith("# ")))
     if not rows:
-        raise SystemExit(f"exported CSV {source} has no rows")
+        raise SystemExit(f"result CSV {source} has no rows")
     figure, axis = plt.subplots(figsize=(8, 4.5))
     axis.plot(
         series(rows, "ue_position_m_y [m]"),

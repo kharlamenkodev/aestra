@@ -1,8 +1,8 @@
 # Build and run SLS
 
-How to build the workspace and run the `sls` executable, including the CLI. The numerical engine,
-the loopback server, and the terminal client are one Rust workspace; the server is started or
-discovered automatically, so running a client is all you need to do a job.
+How to build the workspace and run the `sls` executable. The numerical engine and the loopback
+server are one Rust workspace; the server is started or discovered automatically, and the browser
+UI served at its web root is the only interactive user surface.
 
 ## Prerequisites
 
@@ -13,7 +13,8 @@ discovered automatically, so running a client is all you need to do a job.
 No Node.js or Python runtime is needed to build, install, or run `sls` itself: the browser UI is
 committed as a built bundle and embedded in the binary at compile time. Node is required only for
 frontend development (`ui:*` tasks) and the Playwright browser tests. Python is used only by
-offline reference/plotting scripts under `docs/science/reference/` and is never part of `sls`.
+offline reference/plotting scripts under `docs/science/reference/` and `docs/examples/` and is
+never part of `sls`.
 
 ## Build
 
@@ -54,81 +55,53 @@ cargo install --path crates/sls-cli --locked            # ~/.cargo/bin/sls
 cargo install --path crates/sls-cli --root "$HOME/.local"   # $HOME/.local/bin/sls
 ```
 
-The packages are `publish = false`, so `cargo install --path` is the intended install route (there is
-no crates.io release).
+The packages are `publish = false`, so `cargo install --path` is the intended install route (there
+is no crates.io release).
 
 ## Run
 
-All commands share one loopback server per user, discovered or started automatically. The project is
-selected by the current working directory (its `.sls/` holds run records).
+All commands share one loopback server per user, discovered or started automatically. The server
+owns the two bundled scenarios and stores each project's run records and results under that
+project's `.sls/` directory.
 
-| Command                            | What it does                                                                     |
-| ---------------------------------- | -------------------------------------------------------------------------------- |
-| `sls`                              | Open the interactive project monitor (TUI).                                      |
-| `sls ui`                           | Start (or reuse) the shared server and open the SLS UI in your default browser.  |
-| `sls run --config <file>`          | Submit a TOML configuration, wait for the result, print it.                      |
-| `sls run --config <file> --detach` | Submit and print only the admitted job UUID.                                     |
-| `sls export <job-id>`              | Export a completed job as JSON (default) or `--format csv`, to `--output <dir>`. |
-| `sls server shutdown`              | Stop the shared server explicitly (fails if jobs are queued/running).            |
-| `sls --help` / `sls --version`     | Usage / version, side-effect free.                                               |
+| Command                        | What it does                                                                    |
+| ------------------------------ | ------------------------------------------------------------------------------- |
+| `sls`                          | Open the SLS UI in your default browser (same as `sls ui`).                     |
+| `sls ui`                       | Start (or reuse) the shared server and open the SLS UI in your default browser. |
+| `sls server shutdown`          | Stop the shared server explicitly (fails while jobs are queued/running).        |
+| `sls --help` / `sls --version` | Usage / version, side-effect free.                                              |
 
-Example — submit a tiny antenna element and wait for the 2 dBi result:
-
-```sh
-sls run --config docs/science/reference/link-budget/tiny.toml
-```
+The retired `sls run`, `sls export` and monitor subcommands no longer exist; everything runs
+through the browser UI and the public HTTP API it uses.
 
 ### SLS UI (browser)
 
 `sls ui` discovers or starts the shared server and opens your default browser at
 `http://localhost:8935` (it prints the address too). The same page is reachable any time the
 server is running — bookmark the address; it is stable. The server port is configurable: it reads
-`server.toml` in the runtime directory (`$HOME/.local/state/sls`, or `$SLS_RUNTIME_DIR`), then the
-`SLS_PORT` environment variable, then defaults to `8935`; `port = 0` keeps the ephemeral behavior.
-A port that is already taken fails startup with a readable error.
+the `SLS_PORT` environment variable, then `server.toml` in the runtime directory
+(`$HOME/.local/state/sls`, or `$SLS_RUNTIME_DIR`), then defaults to `8935`; `port = 0` keeps
+ephemeral binding. A port that is already taken fails startup with a readable error.
 
 The UI offers:
 
-- a bb-style project picker that browses this machine's directories (recents are remembered and
+- a project picker that browses this machine's directories (recents are remembered and
   auto-reopened);
 - a simulation list with state filters, live progress, and cancel;
-- two frozen predefined scenarios under "New Simulation": **Move Away** (the committed
-  evaluation scenario) and **Perpendicular Crossing** (the boresight-crossing template) —
-  parameters are fixed in this version;
+- the two bundled server-owned scenarios under "New Simulation": **Move Away** (the committed
+  20 000-tick evaluation scenario) and **Perpendicular Crossing** (the 30 000-tick
+  boresight-crossing template) — parameters are fixed in this version;
 - a per-simulation dashboard with timestamps, the frozen resolved configuration and provenance,
-  and a Copy Job ID button — export results from the terminal with `sls export <job-id>`;
+  and a Copy Job ID button;
 - a Shutdown button (refused while jobs are active) and a connection banner with Retry.
+
+A succeeded run's result is the job-owned CSV file `.sls/jobs/<job-id>.csv` in the project
+directory — self-describing, one row per tick — which you read and plot offline; see
+[the evaluation scenario README](science/reference/scenario/README.md) for a worked end-to-end
+example. Results are not served over HTTP.
 
 Closing the tab never stops a running simulation; the server keeps working until
 `sls server shutdown` or the UI's shutdown button stops it.
-
-### Monitor keys
-
-Inside `sls` (the TUI), the keys are read one line at a time followed by Enter:
-
-- `q` — close the monitor (the server and submitted jobs keep running).
-- `r` — refresh immediately (also auto-refreshes once per second).
-- `n` / `p` — next / previous result page for a sweep or timeline.
-- `c <job UUID>` — request cancellation of a queued or running job.
-- `e <job UUID>` — export that job's result as JSON, CSV, and a manifest into the project directory.
-
-### Workload kinds
-
-The server advertises eight configurable workloads (`kind` in the TOML):
-
-- `antenna.element.evaluate`, `antenna.endpoints.evaluate`, `antenna.array.evaluate`,
-  `antenna.array.sweep` — the 3GPP element/array model and angular sweeps.
-- `propagation.uma-los.evaluate` — deterministic UMa outdoor LOS path loss.
-- `link.uma-los.evaluate`, `link.uma-los.sweep` — the aggregate link budget (received power, noise,
-  SNR) and the 35 m–1 km distance sweep.
-- `link.uma-los.timeline` — a time-evolving scenario (slot-aligned ticks, streamed in and out).
-
-Runnable reference TOMLs live under `docs/science/reference/`:
-
-- `uma-los/tiny.toml`, `link-budget/tiny.toml`, `distance/tiny.toml` — the scalar LOS/budget/sweep
-  references.
-- `sweep/tiny.toml` — a three-point angular sweep.
-- `scenario/evaluation.toml` — the committed 20 000-tick evaluation scenario.
 
 ## Tests
 
@@ -137,7 +110,6 @@ mise run test:unit
 mise run test:integration
 mise run test:e2e
 mise run test:smoke     # quick real-executable readiness checks
-mise run test           # all of the above plus doc tests
 ```
 
 There are no per-test deadlines or stage-wide time budgets; tests run to completion. See
@@ -148,6 +120,6 @@ There are no per-test deadlines or stage-wide time budgets; tests run to complet
 The server listens on loopback for a single user; clients discover or start it via
 `$SLS_RUNTIME_DIR` (default `$HOME/.local/state/sls`). It also serves the SLS UI at its web root
 (`http://localhost:<port>`), with `/v1/*` remaining the public HTTP API. Run records and results
-are stored per project under `.sls/`. Closing a monitor, a browser tab, or the CLI never stops the
-server or cancels submitted work — use `sls server shutdown` (or the UI's shutdown button) for
-that. See [server-api.md](api/server-api.md) for the HTTP API and lifecycle.
+are stored per project under `.sls/`. Closing a browser tab or the CLI never stops the server or
+cancels submitted work — use `sls server shutdown` (or the UI's shutdown button) for that. See
+[server-api.md](api/server-api.md) for the HTTP API and lifecycle.
