@@ -34,7 +34,7 @@ if [ -d "$ui_report_staging" ]; then
   mkdir -p target/ui
   cp -R "$ui_report_staging/." target/ui/
 fi
-if cargo llvm-cov nextest --workspace --all-features --locked --no-report --no-tests=fail --retries 0 --flaky-result fail; then
+if cargo llvm-cov nextest --workspace --all-features --locked --no-report --no-tests=fail --retries 0 --flaky-result fail -E 'kind(lib) | kind(bin)'; then
   coverage_status=0
 else
   coverage_status=$?

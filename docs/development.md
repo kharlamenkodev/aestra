@@ -143,9 +143,10 @@ implementation or fill suites with placeholder assertions.
 - Stage measurements: `target/ci/stages.tsv`
 
 CI uploads these as downloadable artifacts without requiring a hosted coverage account or secret.
-The coverage task instruments nextest runs, including the current subprocess smoke tests. Doctests
-are tested separately but not included in coverage: stable Rust does not support the tool's doctest
-instrumentation mode. There are currently no doctest examples to omit.
+The coverage task instruments unit tests only (nextest `kind(lib) | kind(bin)`); integration, e2e,
+and smoke tests run in their own pipeline stages but do not contribute coverage. Doctests are tested
+separately and not instrumented: stable Rust does not support the tool's doctest instrumentation mode.
+There are currently no doctest examples to omit.
 
 Coverage gates require at least 85% lines, 85% functions, 85% regions, and 85% lines in each measured
 file. There are no per-test deadlines or stage-wide time budgets; tests run to completion.
