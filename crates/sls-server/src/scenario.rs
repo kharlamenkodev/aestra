@@ -1,5 +1,5 @@
 use crate::Failure;
-use crate::workload::{TickFrames, TimelineScenario};
+use crate::workload::{ScenarioParsing, ScenarioText, TickFrames, TimelineScenario};
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -138,17 +138,14 @@ impl ScenarioCatalog {
     }
 
     /// Parse each committed TOML into its resolved configuration and tick
-    /// frames. Returns an error on a malformed committed TOML so the server
-    /// fails loudly before readiness.
+    /// frames through the workload-owned parser. Returns an error on a
+    /// malformed committed TOML so the server fails loudly before readiness.
     pub(crate) fn parse(&self) -> Result<Arc<ParsedScenarios>, Failure> {
         let scenarios = self
             .definitions
             .iter()
             .map(|definition| {
-                let parsed = (ScenarioText {
-                    text: definition.text,
-                })
-                .parse()?;
+                let parsed = ScenarioText::new(definition.text).parsed()?;
                 Ok(Scenario {
                     metadata: definition.metadata(parsed.tick_count),
                     definition: parsed,
@@ -180,18 +177,6 @@ impl ParsedScenarios {
         self.scenarios
             .iter()
             .find(|scenario| scenario.metadata.id == id)
-    }
-}
-
-/// One TOML scenario document, held as text, parsed via explicit behavior.
-struct ScenarioText {
-    text: &'static str,
-}
-
-impl ScenarioText {
-    /// Parse the TOML document into its resolved configuration and tick frames.
-    fn parse(&self) -> Result<TimelineScenario, Failure> {
-        TimelineScenario::parse(self.text)
     }
 }
 

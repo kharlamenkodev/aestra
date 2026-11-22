@@ -105,7 +105,7 @@
             "$ref": "#/components/responses/Problem"
           }
         },
-        "description": "job_submission is true; cancellation is true; durable_jobs is true. The only supported workload is link.uma-los.timeline, model uma-los-link-budget, revision uma-los-timeline-v1, launched by scenario id: each committed tick is evaluated with the accepted link budget, with cooperative per-tick progress and cancellation. The ingredient models remain implemented internally and stay listed under model_revisions as scientific provenance."
+        "description": "job_submission is true; cancellation is true; durable_jobs is true. The only supported workload is link.uma-los.timeline, model uma-los-link-budget, revision uma-los-timeline-v2, launched by scenario id: each committed tick is evaluated with the accepted link budget, with cooperative per-tick progress and cancellation. The ingredient models remain implemented internally and stay listed under model_revisions as scientific provenance."
       }
     },
     "/v1/openapi.json": {
@@ -1395,7 +1395,7 @@
                 "schema_versions": {
                   "type": "array",
                   "items": {
-                    "const": 1
+                    "const": 2
                   }
                 }
               },
@@ -1427,7 +1427,7 @@
                     "tr38901-19.1.0-uma-los-v1",
                     "uma-los-budget-v1",
                     "uma-los-distance-v1",
-                    "uma-los-timeline-v1"
+                    "uma-los-timeline-v2"
                   ]
                 }
               },
@@ -3137,7 +3137,7 @@
         "type": "object",
         "properties": {
           "schema_version": {
-            "const": 1
+            "const": 2
           },
           "kind": {
             "const": "link.uma-los.timeline"
@@ -3149,7 +3149,7 @@
                 "const": "uma-los-link-budget"
               },
               "revision": {
-                "const": "uma-los-timeline-v1"
+                "const": "uma-los-timeline-v2"
               }
             },
             "required": [
@@ -3195,22 +3195,11 @@
           "nodes"
         ],
         "additionalProperties": false,
-        "description": "Deterministic frozen snapshot of the validated static scenario; identical bytes on re-resolution so persisted replay matches. Defaults are filled in for element parameters and radio; the model revision and polarization are pinned; nodes are preserved verbatim. The ordered tick frames come from the shared parsed catalog scenario and are read one at a time during execution; no per-job tick store is materialized."
+        "description": "Deterministic frozen snapshot of the validated scenario; identical bytes on re-resolution so persisted replay matches. Defaults are filled in for element parameters and radio; the model revision and polarization are pinned; nodes keep antenna configuration only, with no poses. The ordered tick frames come from the shared parsed catalog scenario and carry the complete position and orientation of every node in every frame; they are read one at a time during execution; no per-job tick store is materialized."
       },
       "TimelineResolvedNode": {
         "type": "object",
         "properties": {
-          "position_m": {
-            "type": "array",
-            "items": {
-              "type": "number"
-            },
-            "minItems": 3,
-            "maxItems": 3
-          },
-          "orientation": {
-            "$ref": "#/components/schemas/Orientation"
-          },
           "panel": {
             "$ref": "#/components/schemas/ArrayPanel"
           },
@@ -3222,7 +3211,7 @@
           "element_parameters"
         ],
         "additionalProperties": false,
-        "description": "A static node keeps its position_m and orientation; a dynamic node keeps neither and appears in every tick frame."
+        "description": "Static node configuration with antenna parameters only; every node's pose is authored explicitly in every tick frame."
       },
       "TimelineProvenance": {
         "type": "object",
@@ -3234,7 +3223,7 @@
             "const": "uma-los-link-budget"
           },
           "model_revision": {
-            "const": "uma-los-timeline-v1"
+            "const": "uma-los-timeline-v2"
           },
           "antenna": {
             "$ref": "#/components/schemas/ModelProvenance"

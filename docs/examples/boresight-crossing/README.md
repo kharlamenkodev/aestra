@@ -11,6 +11,9 @@ symmetric about the crossing. The result is a **parabola**: SNR peaks at the clo
 - Radio: 46 dBm / 20 MHz / 290 K / 7 dB NF.
 - Trajectory: `y = -150 → +150 m` at fixed `x = 100 m` (10 m/s) — 30 s total, **30 000 ticks**.
   Closest approach is `y = 0` (100 m from the gNodeB).
+- Every tick frame carries the complete pose of both nodes: the stationary
+  gNodeB repeats `[0, 0, 25]` with identity orientation while the UE pose
+  follows the trajectory.
 
 ## Files
 

@@ -45,8 +45,9 @@ class Tick:
         return Y_START_M + (Y_END_M - Y_START_M) * (self._index / (self._total - 1))
 
     def frame(self) -> dict:
-        return {"ue": {"position_m": [X_M, self.y_m(), 1.5],
-                       "orientation": {"bearing_deg": 0, "downtilt_deg": 0, "slant_deg": 0}}}
+        identity = {"bearing_deg": 0, "downtilt_deg": 0, "slant_deg": 0}
+        return {"gnb": {"position_m": [0, 0, 25], "orientation": dict(identity)},
+                "ue": {"position_m": [X_M, self.y_m(), 1.5], "orientation": dict(identity)}}
 
 
 class Scenario:
@@ -57,23 +58,25 @@ class Scenario:
 
     def lines(self) -> list[str]:
         header = [
-            "schema_version = 1", 'kind = "link.uma-los.timeline"',
+            "schema_version = 2", 'kind = "link.uma-los.timeline"',
             "carrier_hz = 3500000000", 'polarization = "matched-single"', "",
-            "[model]", 'id = "uma-los-link-budget"', 'revision = "uma-los-timeline-v1"', "",
+            "[model]", 'id = "uma-los-link-budget"', 'revision = "uma-los-timeline-v2"', "",
             "[radio]", f"subcarrier_spacing_hz = {SCS_HZ}", "channel_bandwidth_hz = 20000000",
             "total_conducted_power_dbm = 46", "source_temperature_k = 290",
             "ue_noise_figure_db = 7", "",
-            "[nodes.gnb]", "position_m = [0, 0, 25]",
-            "orientation = { bearing_deg = 0, downtilt_deg = 0, slant_deg = 0 }",
-            "[nodes.gnb.panel]", "rows = 4", "columns = 4",
+            "[nodes.gnb]", "[nodes.gnb.panel]", "rows = 4", "columns = 4",
             "horizontal_spacing_wavelengths = 0.5", "vertical_spacing_wavelengths = 0.5", "",
             "[nodes.ue]", "[nodes.ue.panel]", "rows = 1", "columns = 1",
             "horizontal_spacing_wavelengths = 0.5", "vertical_spacing_wavelengths = 0.5", "",
         ]
         for index in range(self._total):
-            position = ", ".join(repr(c) for c in Tick(index, self._total).frame()["ue"]["position_m"])
-            header += ["[[ticks]]", "[ticks.ue]", f"position_m = [{position}]",
-                       "orientation = { bearing_deg = 0, downtilt_deg = 0, slant_deg = 0 }", ""]
+            frame = Tick(index, self._total).frame()
+            for node in ["gnb", "ue"]:
+                position = ", ".join(repr(c) for c in frame[node]["position_m"])
+                header += ["[[ticks]]" if node == "gnb" else "", f"[ticks.{node}]",
+                           f"position_m = [{position}]",
+                           "orientation = { bearing_deg = 0, downtilt_deg = 0, slant_deg = 0 }"]
+            header.append("")
         return header
 
     def write(self) -> None:

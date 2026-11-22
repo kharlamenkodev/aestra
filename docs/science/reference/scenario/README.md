@@ -4,10 +4,12 @@ The committed acceptance scenario for the initial SLS milestone: one gNodeB at
 `[0,0,25]` m (4×4 panel, geometric steering) and one UE (1×1 panel, identity
 orientation) moving 100 m along +x from `[100,0,1.5]` to `[200,0,1.5]` m at a
 constant 10 m/s over 10 s — 20 000 slot-aligned ticks (0.5 ms slots at 30 kHz
-SCS). Carrier 3.5 GHz; radio 46 dBm / 20 MHz / 290 K / 7 dB NF. The gNodeB is a
-static node; the UE is a dynamic node with per-tick `position_m` and identity
-`orientation`; each tick `i` places the UE at `x = 100 + 100·(i/19999)`, so the
-first tick is exactly `[100,0,1.5]` and the last exactly `[200,0,1.5]`.
+SCS). Carrier 3.5 GHz; radio 46 dBm / 20 MHz / 290 K / 7 dB NF. Every tick
+frame carries the complete pose of both nodes — the stationary gNodeB repeats
+`[0,0,25]` with identity `orientation` and the UE carries its per-tick
+`position_m` with identity `orientation`; each tick `i` places the UE at
+`x = 100 + 100·(i/19999)`, so the first tick is exactly `[100,0,1.5]` and the
+last exactly `[200,0,1.5]`.
 
 [evaluation.toml](evaluation.toml) is the canonical committed scenario and the
 server-owned definition: the running server parses it at startup and serves it
@@ -32,7 +34,7 @@ logarithms and exact SI noise arithmetic are independent of the runtime
 endpoint summation/hypot/binary64 calculations; string decimal quantities
 retain the full 70-digit precision and the Rust test rounds them to binary64
 only for comparison. Both endpoint configurations, including the pinned model
-revision `uma-los-timeline-v1`, are recorded verbatim in the artifact.
+revision `uma-los-timeline-v2`, are recorded verbatim in the artifact.
 
 | Quantity              | Observed error (E2E, debug) | Fixed budget |
 | --------------------- | --------------------------- | ------------ |

@@ -3,8 +3,8 @@ use super::array::{
     SteeringInput,
 };
 use super::{
-    AdmissionError, ElementParameters, Endpoint, EndpointPattern, EndpointPatternResponse,
-    Evaluation, EvaluationFailure, Model, Orientation, Pattern, PatternResponse,
+    AdmissionError, ElementParameters, Evaluation, EvaluationFailure, Model, Orientation, Pattern,
+    PatternResponse,
 };
 use crate::Failure;
 use crate::result_writer::{Column, Reading, ResultWriter};
@@ -33,11 +33,11 @@ pub(crate) struct TimelineInput {
     #[serde(default)]
     tick_count: Option<u64>,
 }
+/// Static per-node configuration: antenna parameters only. Node poses belong
+/// exclusively to tick frames; authored pose fields are rejected here.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NodeConfig {
-    position_m: Option<[f64; 3]>,
-    orientation: Option<Orientation>,
     panel: Option<PanelInput>,
     element_parameters: Option<ElementParameters>,
 }
@@ -98,15 +98,15 @@ impl NodeLimits {
 impl Evaluation for TimelineWorkload<'_> {
     fn resolved(&self) -> Result<Value, AdmissionError> {
         let input = self.input;
-        if input.schema_version != 1 {
-            return Err(AdmissionError::Unsupported("supported schema_version: 1"));
+        if input.schema_version != 2 {
+            return Err(AdmissionError::Unsupported("supported schema_version: 2"));
         }
         if input.model.id != "uma-los-link-budget"
             || input
                 .model
                 .revision
                 .as_deref()
-                .is_some_and(|revision| revision != "uma-los-timeline-v1")
+                .is_some_and(|revision| revision != "uma-los-timeline-v2")
         {
             return Err(AdmissionError::Unsupported(
                 "unsupported model/revision for the timeline workload",
@@ -153,27 +153,15 @@ impl Evaluation for TimelineWorkload<'_> {
                 "tick_count is recorded by the server at scenario admission",
             ));
         }
-        let limits = NodeLimits::accepted();
-        for node in input.nodes.values() {
-            if let (Some(position), Some(orientation)) = (&node.position_m, &node.orientation) {
-                limits
-                    .check(position, orientation)
-                    .map_err(AdmissionError::Unsupported)?;
-            } else if node.position_m.is_some() || node.orientation.is_some() {
-                return Err(AdmissionError::Unsupported(
-                    "each node must declare both position_m and orientation or neither",
-                ));
-            }
-        }
-        Ok(json!({"schema_version":1,"kind":"link.uma-los.timeline",
-            "model":{"id":"uma-los-link-budget","revision":"uma-los-timeline-v1"},
+        Ok(json!({"schema_version":2,"kind":"link.uma-los.timeline",
+            "model":{"id":"uma-los-link-budget","revision":"uma-los-timeline-v2"},
             "carrier_hz":input.carrier_hz,"polarization":"matched-single",
             "radio":serde_json::to_value(&radio).map_err(AdmissionError::Configuration)?,
             "nodes":self.nodes()?}))
     }
 
     fn provenance(&self) -> Value {
-        let mut provenance = BudgetReference::new("uma-los-timeline-v1").provenance();
+        let mut provenance = BudgetReference::new("uma-los-timeline-v2").provenance();
         provenance["time_convention"] = json!("slot-aligned-ticks-v1");
         provenance
     }
@@ -182,19 +170,7 @@ impl TimelineWorkload<'_> {
     fn nodes(&self) -> Result<Value, AdmissionError> {
         let mut nodes = serde_json::Map::new();
         for (name, node) in &self.input.nodes {
-            let mut entry = if let (Some(position), orientation) =
-                (&node.position_m, &node.orientation)
-            {
-                let mut entry = EndpointPattern::new(&Endpoint {
-                    orientation: orientation.clone(),
-                    element_parameters: node.element_parameters.clone(),
-                })
-                .resolved();
-                entry["position_m"] = json!(position);
-                entry
-            } else {
-                json!({"element_parameters":Pattern::new(node.element_parameters.as_ref()).resolved()})
-            };
+            let mut entry = json!({"element_parameters":Pattern::new(node.element_parameters.as_ref()).resolved()});
             if let Some(panel) = &node.panel {
                 entry["panel"] =
                     serde_json::to_value(panel).map_err(AdmissionError::Configuration)?;
@@ -213,29 +189,18 @@ impl TimelineWorkload<'_> {
                 format!("timeline node {name} missing from the validated scenario").into(),
             )
         })?;
-        if let (Some(position), Some(orientation)) = (&node.position_m, &node.orientation) {
-            Ok(EndpointState::new(
-                position,
-                orientation,
-                &node.element_parameters,
-                &node.panel,
-            ))
-        } else {
-            let tick = frame.get(name).ok_or_else(|| {
-                EvaluationFailure::Runtime(
-                    format!(
-                        "timeline frame for dynamic node {name} missing from the validated scenario"
-                    )
+        let tick = frame.get(name).ok_or_else(|| {
+            EvaluationFailure::Runtime(
+                format!("timeline frame for node {name} missing from the validated scenario")
                     .into(),
-                )
-            })?;
-            Ok(EndpointState::new(
-                &tick.position_m,
-                &tick.orientation,
-                &node.element_parameters,
-                &node.panel,
-            ))
-        }
+            )
+        })?;
+        Ok(EndpointState::new(
+            &tick.position_m,
+            &tick.orientation,
+            &node.element_parameters,
+            &node.panel,
+        ))
     }
     fn table(
         &self,
@@ -433,33 +398,32 @@ impl BudgetReport for TimelineReport<'_> {
     }
 }
 
-/// The frame admission contract derived from a parsed scenario's nodes.
-pub(crate) struct FrameContract {
-    dynamic: Vec<String>,
+/// The frame admission contract derived from a parsed scenario's resolved
+/// node roster: every tick frame must carry the complete pose of every
+/// declared node. The constructor only binds the resolved nodes.
+pub(crate) struct FrameContract<'a> {
+    nodes: &'a Value,
 }
-impl FrameContract {
-    /// Bind the dynamic node names of a resolved scenario without validating frames.
-    pub(crate) fn new(nodes: &Value) -> Self {
-        Self {
-            dynamic: nodes
-                .as_object()
-                .map(|nodes| {
-                    nodes
-                        .iter()
-                        .filter(|(_, node)| node.get("position_m").is_none())
-                        .map(|(name, _)| name.clone())
-                        .collect()
-                })
-                .unwrap_or_default(),
-        }
+impl<'a> FrameContract<'a> {
+    /// Bind the declared node names of a resolved scenario without validating frames.
+    pub(crate) fn new(nodes: &'a Value) -> Self {
+        Self { nodes }
     }
+}
+/// Validation of one scenario tick frame against the declared node roster.
+pub(crate) trait FrameValidation {
     /// Validate one scenario tick frame and return its canonical storage form.
-    pub(crate) fn frame(&self, line: Value) -> Result<Value, crate::Failure> {
+    fn frame(&self, input: Value) -> Result<Value, crate::Failure>;
+}
+impl FrameValidation for FrameContract<'_> {
+    fn frame(&self, line: Value) -> Result<Value, crate::Failure> {
         let frame: BTreeMap<String, TickState> = serde_json::from_value(line)?;
-        if frame.len() != self.dynamic.len()
-            || self.dynamic.iter().any(|name| !frame.contains_key(name))
-        {
-            return Err("each tick must contain exactly the dynamic nodes".into());
+        let nodes = self
+            .nodes
+            .as_object()
+            .ok_or("scenario nodes must be a resolved object")?;
+        if frame.len() != nodes.len() || nodes.keys().any(|name| !frame.contains_key(name)) {
+            return Err("each tick frame must contain exactly the declared nodes".into());
         }
         let limits = NodeLimits::accepted();
         for state in frame.values() {
@@ -475,6 +439,7 @@ impl FrameContract {
 /// at the parse boundary — the resolved static configuration, the ordered
 /// tick frames, the tick count and the provenance, ready for server-side
 /// admission and evaluation.
+#[derive(Debug)]
 pub(crate) struct TimelineScenario {
     pub(crate) configuration: Value,
     pub(crate) frames: Vec<Value>,
@@ -490,10 +455,26 @@ struct ScenarioDocument {
     input: TimelineInput,
 }
 
-impl TimelineScenario {
-    /// Parse a TOML scenario document into its resolved configuration and tick frames.
-    pub(crate) fn parse(text: &str) -> Result<Self, crate::Failure> {
-        let document: ScenarioDocument = toml::from_str(text)?;
+/// One TOML scenario document, held as text; parsing is explicit behavior
+/// owned by the workload module, where `TimelineInput` is visible.
+pub(crate) struct ScenarioText<'a> {
+    text: &'a str,
+}
+impl<'a> ScenarioText<'a> {
+    /// Bind the document text without parsing it.
+    pub(crate) fn new(text: &'a str) -> Self {
+        Self { text }
+    }
+}
+/// Parsing of one bound scenario document into its resolved boundary record.
+pub(crate) trait ScenarioParsing {
+    /// Parse the TOML document into its resolved configuration, provenance
+    /// and validated tick frames.
+    fn parsed(&self) -> Result<TimelineScenario, crate::Failure>;
+}
+impl ScenarioParsing for ScenarioText<'_> {
+    fn parsed(&self) -> Result<TimelineScenario, crate::Failure> {
+        let document: ScenarioDocument = toml::from_str(self.text)?;
         if document.kind != "link.uma-los.timeline" {
             return Err(format!("unsupported scenario kind: {}", document.kind).into());
         }
@@ -516,8 +497,9 @@ impl TimelineScenario {
             let frame = serde_json::to_value(tick)?;
             frames.push(contract.frame(frame)?);
         }
-        let tick_count = frames.len() as u64;
-        Ok(Self {
+        let tick_count = u64::try_from(frames.len())
+            .map_err(|cause| -> crate::Failure { cause.to_string().into() })?;
+        Ok(TimelineScenario {
             configuration,
             frames,
             tick_count,

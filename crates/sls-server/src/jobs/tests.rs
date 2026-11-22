@@ -1,7 +1,7 @@
 use super::{JobLifecycle, JobRecords, JobRecovery, JobState, Jobs, ScenarioAdmission};
 use crate::Failure;
 use crate::result_writer::{Column, ResultWriter};
-use crate::workload::TimelineScenario;
+use crate::workload::ScenarioParsing;
 use serde_json::{Value, json};
 
 #[derive(Clone, Copy)]
@@ -154,7 +154,7 @@ fn preserves_a_committed_failure_on_late_cancel() {
     );
 }
 const SCENARIO_TOML: &str = r#"
-schema_version = 1
+schema_version = 2
 kind = "link.uma-los.timeline"
 carrier_hz = 3500000000
 
@@ -162,17 +162,21 @@ carrier_hz = 3500000000
 id = "uma-los-link-budget"
 
 [nodes.gnb]
-position_m = [0, 0, 25]
-orientation = { bearing_deg = 0, downtilt_deg = 0, slant_deg = 0 }
 
 [nodes.ue]
 
 [[ticks]]
+[ticks.gnb]
+position_m = [0.0, 0.0, 25.0]
+orientation = { bearing_deg = 0, downtilt_deg = 0, slant_deg = 0 }
 [ticks.ue]
 position_m = [100.0, 0.0, 1.5]
 orientation = { bearing_deg = 0, downtilt_deg = 0, slant_deg = 0 }
 
 [[ticks]]
+[ticks.gnb]
+position_m = [0.0, 0.0, 25.0]
+orientation = { bearing_deg = 0, downtilt_deg = 0, slant_deg = 0 }
 [ticks.ue]
 position_m = [100.005, 0.0, 1.5]
 orientation = { bearing_deg = 0, downtilt_deg = 0, slant_deg = 0 }
@@ -181,7 +185,9 @@ orientation = { bearing_deg = 0, downtilt_deg = 0, slant_deg = 0 }
 /// The resolved scenario admission of the parsed fixture, exactly as the
 /// launch route groups it from the parsed catalog definition.
 fn fixture_admission() -> ScenarioAdmission {
-    let definition = TimelineScenario::parse(SCENARIO_TOML).expect("parse fixture scenario");
+    let definition = crate::workload::ScenarioText::new(SCENARIO_TOML)
+        .parsed()
+        .expect("parse fixture scenario");
     ScenarioAdmission::new("fixture-scenario", "Fixture Scenario", &definition)
 }
 

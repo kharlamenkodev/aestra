@@ -1,12 +1,12 @@
 {
   "configuration": {
-    "schema_version": 1,
+    "schema_version": 2,
     "kind": "link.uma-los.timeline",
     "carrier_hz": 3500000000,
     "polarization": "matched-single",
     "model": {
       "id": "uma-los-link-budget",
-      "revision": "uma-los-timeline-v1"
+      "revision": "uma-los-timeline-v2"
     },
     "radio": {
       "subcarrier_spacing_hz": 30000,
@@ -17,16 +17,6 @@
     },
     "nodes": {
       "gnb": {
-        "position_m": [
-          0,
-          0,
-          25
-        ],
-        "orientation": {
-          "bearing_deg": 0,
-          "downtilt_deg": 0,
-          "slant_deg": 0
-        },
         "panel": {
           "rows": 4,
           "columns": 4,
@@ -59,13 +49,13 @@
         1.5
       ],
       "configuration": {
-        "schema_version": 1,
+        "schema_version": 2,
         "kind": "link.uma-los.timeline",
         "carrier_hz": 3500000000,
         "polarization": "matched-single",
         "model": {
           "id": "uma-los-link-budget",
-          "revision": "uma-los-timeline-v1"
+          "revision": "uma-los-timeline-v2"
         },
         "radio": {
           "subcarrier_spacing_hz": 30000,
@@ -76,16 +66,6 @@
         },
         "nodes": {
           "gnb": {
-            "position_m": [
-              0,
-              0,
-              25
-            ],
-            "orientation": {
-              "bearing_deg": 0,
-              "downtilt_deg": 0,
-              "slant_deg": 0
-            },
             "panel": {
               "rows": 4,
               "columns": 4,
@@ -103,6 +83,12 @@
           }
         },
         "gnb": {
+          "panel": {
+            "rows": 4,
+            "columns": 4,
+            "horizontal_spacing_wavelengths": 0.5,
+            "vertical_spacing_wavelengths": 0.5
+          },
           "position_m": [
             0,
             0,
@@ -112,12 +98,6 @@
             "bearing_deg": 0,
             "downtilt_deg": 0,
             "slant_deg": 0
-          },
-          "panel": {
-            "rows": 4,
-            "columns": 4,
-            "horizontal_spacing_wavelengths": 0.5,
-            "vertical_spacing_wavelengths": 0.5
           }
         },
         "ue": {
@@ -167,13 +147,13 @@
         1.5
       ],
       "configuration": {
-        "schema_version": 1,
+        "schema_version": 2,
         "kind": "link.uma-los.timeline",
         "carrier_hz": 3500000000,
         "polarization": "matched-single",
         "model": {
           "id": "uma-los-link-budget",
-          "revision": "uma-los-timeline-v1"
+          "revision": "uma-los-timeline-v2"
         },
         "radio": {
           "subcarrier_spacing_hz": 30000,
@@ -184,16 +164,6 @@
         },
         "nodes": {
           "gnb": {
-            "position_m": [
-              0,
-              0,
-              25
-            ],
-            "orientation": {
-              "bearing_deg": 0,
-              "downtilt_deg": 0,
-              "slant_deg": 0
-            },
             "panel": {
               "rows": 4,
               "columns": 4,
@@ -211,6 +181,12 @@
           }
         },
         "gnb": {
+          "panel": {
+            "rows": 4,
+            "columns": 4,
+            "horizontal_spacing_wavelengths": 0.5,
+            "vertical_spacing_wavelengths": 0.5
+          },
           "position_m": [
             0,
             0,
@@ -220,12 +196,6 @@
             "bearing_deg": 0,
             "downtilt_deg": 0,
             "slant_deg": 0
-          },
-          "panel": {
-            "rows": 4,
-            "columns": 4,
-            "horizontal_spacing_wavelengths": 0.5,
-            "vertical_spacing_wavelengths": 0.5
           }
         },
         "ue": {

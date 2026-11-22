@@ -73,8 +73,8 @@ Unknown/unopened project IDs return 404 `project_not_found`.
 ### Server identity and capabilities
 
 `GET /v1/server` advertises `job_submission`, `cancellation` and `durable_jobs`
-as true. The only supported workload is `link.uma-los.timeline`, schema 1, model
-`uma-los-link-budget`, revision `uma-los-timeline-v1`, launched by scenario id:
+as true. The only supported workload is `link.uma-los.timeline`, schema 2, model
+`uma-los-link-budget`, revision `uma-los-timeline-v2`, launched by scenario id:
 each committed tick is evaluated with the accepted link budget, with cooperative
 per-tick progress and cancellation. The ingredient models (element, array, UMa
 LOS, budget, distance revisions) remain implemented inside the numerical engine
@@ -165,9 +165,10 @@ publishes the terminal record with the `{"rows": N}` summary and N/N progress.
 An admitted scenario runs on the shared worker. The timeline workload reads the
 parsed catalog tick frames one at a time (held in memory, parsed once, shared
 and immutable) and evaluates each tick with the accepted UMa LOS link-budget
-model, resolving both endpoints' antenna/panel state from the effective per-tick
-node state — static node values from `nodes`, dynamic node values from the tick
-frame — and running the accepted `ArrayLink` + `LinkBudget` + `BudgetRadio`
+model, resolving both endpoints' antenna/panel state from the scenario nodes and
+both endpoints' poses from the tick frame — every frame carries the complete
+position and orientation of every declared node, stationary nodes included — and
+running the accepted `ArrayLink` + `LinkBudget` + `BudgetRadio`
 composition. Each evaluated row is appended immediately to the job-owned CSV
 result (buffered and synchronized at the final checkpoint), never accumulated
 as an in-memory table. gNodeB steering is automatic geometric tracking toward

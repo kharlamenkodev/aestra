@@ -1,5 +1,6 @@
 use super::{
-    FrameContract, NodeLimits, Orientation, TimelineEvaluation, TimelineInput, TimelineWorkload,
+    FrameContract, FrameValidation, NodeLimits, Orientation, TimelineEvaluation, TimelineInput,
+    TimelineWorkload,
 };
 use crate::result_writer::CsvResultWriter;
 use crate::workload::array::{BudgetInput, BudgetWorkload};
@@ -122,13 +123,11 @@ impl Scenario {
     fn valid() -> Self {
         Self {
             configuration: json!({
-                "schema_version":1,
+                "schema_version":2,
                 "carrier_hz":3.5e9,
                 "model":{"id":"uma-los-link-budget"},
                 "nodes":{
-                    "gnb":{"position_m":[0,0,25],
-                        "orientation":{"bearing_deg":0,"downtilt_deg":0,"slant_deg":0},
-                        "panel":{"rows":4,"columns":4,"horizontal_spacing_wavelengths":0.5,
+                    "gnb":{"panel":{"rows":4,"columns":4,"horizontal_spacing_wavelengths":0.5,
                             "vertical_spacing_wavelengths":0.5}},
                     "ue":{"panel":{"rows":1,"columns":1,"horizontal_spacing_wavelengths":0.5,
                             "vertical_spacing_wavelengths":0.5}}}}),
@@ -137,6 +136,13 @@ impl Scenario {
     }
     fn decoded(&self) -> TimelineInput {
         serde_json::from_value(self.configuration.clone()).expect("valid scenario wire")
+    }
+    /// Decode the configuration expecting rejection, reporting the message.
+    fn decoded_err(&self) -> Result<String, String> {
+        match serde_json::from_value::<TimelineInput>(self.configuration.clone()) {
+            Ok(_) => Ok(String::new()),
+            Err(cause) => Err(cause.to_string()),
+        }
     }
     fn moving() -> Self {
         let mut scenario = Self::valid();
@@ -227,28 +233,31 @@ impl Scenario {
             .resolved()
             .map_err(|error| error.to_string())
     }
-    fn contract() -> FrameContract {
+    /// Validate one frame against this scenario's resolved node roster.
+    fn frame_verdict(frame: Value) -> Result<Value, String> {
         let resolved = Self::valid().resolved().expect("resolved scenario");
         FrameContract::new(&resolved["nodes"])
+            .frame(frame)
+            .map_err(|cause| cause.to_string())
     }
     fn verbatim_ticks() -> Value {
+        let identity = json!({"bearing_deg":0.0,"downtilt_deg":0.0,"slant_deg":0.0});
+        let gnb = json!({"position_m":[0.0,0.0,25.0],"orientation":identity});
         json!([
-            {"ue":{"position_m":[100.0,0.0,1.5],
+            {"gnb":gnb,"ue":{"position_m":[100.0,0.0,1.5],
                 "orientation":{"bearing_deg":180.0,"downtilt_deg":0.0,"slant_deg":0.0}}},
-            {"ue":{"position_m":[100.005,0.0,1.5],
+            {"gnb":gnb,"ue":{"position_m":[100.005,0.0,1.5],
                 "orientation":{"bearing_deg":180.0,"downtilt_deg":0.0,"slant_deg":0.0}}}])
     }
     fn frozen_snapshot() -> Value {
-        json!({"schema_version":1,"kind":"link.uma-los.timeline",
-            "model":{"id":"uma-los-link-budget","revision":"uma-los-timeline-v1"},
+        json!({"schema_version":2,"kind":"link.uma-los.timeline",
+            "model":{"id":"uma-los-link-budget","revision":"uma-los-timeline-v2"},
             "carrier_hz":3.5e9,"polarization":"matched-single",
             "radio":{"total_conducted_power_dbm":46.0,"channel_bandwidth_hz":20000000.0,
                 "subcarrier_spacing_hz":30000.0,"source_temperature_k":290.0,"ue_noise_figure_db":7.0},
             "nodes":{
-                "gnb":{"orientation":{"bearing_deg":0.0,"downtilt_deg":0.0,"slant_deg":0.0},
-                    "element_parameters":{"horizontal_3db_beamwidth_deg":65.0,"vertical_3db_beamwidth_deg":65.0,
+                "gnb":{"element_parameters":{"horizontal_3db_beamwidth_deg":65.0,"vertical_3db_beamwidth_deg":65.0,
                         "peak_gain_dbi":8.0,"maximum_attenuation_db":30.0,"vertical_sidelobe_attenuation_db":30.0},
-                    "position_m":[0.0,0.0,25.0],
                     "panel":{"rows":4,"columns":4,"horizontal_spacing_wavelengths":0.5,"vertical_spacing_wavelengths":0.5}},
                 "ue":{"element_parameters":{"horizontal_3db_beamwidth_deg":65.0,"vertical_3db_beamwidth_deg":65.0,
                         "peak_gain_dbi":8.0,"maximum_attenuation_db":30.0,"vertical_sidelobe_attenuation_db":30.0},
@@ -270,11 +279,11 @@ impl Scenario {
 }
 
 #[test]
-fn resolves_a_valid_scenario_with_a_static_gnb_and_dynamic_ue() {
+fn resolves_a_valid_scenario_with_complete_frame_poses() {
     assert_eq!(
         Scenario::valid().resolved(),
         Ok(Scenario::frozen_snapshot()),
-        "a static gnb and a dynamic ue must resolve without inline ticks"
+        "a scenario whose nodes declare antenna configuration only must resolve without inline poses"
     );
 }
 
@@ -305,7 +314,7 @@ fn rejects_a_supplied_tick_count_at_admission() {
 }
 
 #[test]
-fn reresolves_the_completed_snapshot_after_tick_count_is_recorded() {
+fn reopens_a_job_with_the_explicit_pose_format() {
     let configuration =
         serde_json::from_value::<crate::workload::Configuration>(Scenario::completed_static_wire())
             .expect("frozen wire");
@@ -314,31 +323,39 @@ fn reresolves_the_completed_snapshot_after_tick_count_is_recorded() {
             .resolved()
             .map_err(|error| error.to_string()),
         Ok(Scenario::frozen_snapshot()),
-        "re-resolving the stored static snapshot after tick_count removal must yield identical bytes"
+        "re-resolving the stored snapshot after tick_count removal must yield identical bytes"
     );
 }
 
 #[test]
-fn validates_a_frame_for_the_dynamic_nodes() {
+fn validates_a_frame_for_every_declared_node() {
     let frame = Scenario::verbatim_ticks()[0].clone();
-    let accepted = Scenario::contract().frame(frame).expect("valid frame");
+    let accepted = Scenario::frame_verdict(frame.clone()).expect("valid frame");
     assert_eq!(
-        accepted,
-        Scenario::verbatim_ticks()[0].clone(),
-        "a frame carrying exactly the dynamic nodes must validate"
+        accepted, frame,
+        "a frame carrying the complete pose of every declared node must validate"
     );
 }
 
 #[test]
-fn rejects_a_frame_missing_a_dynamic_node() {
+fn requires_every_declared_node_in_each_frame() {
+    let mut frame = Scenario::verbatim_ticks()[0].clone();
+    frame.as_object_mut().expect("frame object").remove("gnb");
+    assert_eq!(
+        Scenario::frame_verdict(frame),
+        Err("each tick frame must contain exactly the declared nodes".to_owned()),
+        "omitting the stationary gnb must be rejected by the frame contract"
+    );
+}
+
+#[test]
+fn rejects_a_frame_missing_a_declared_node() {
     let mut frame = Scenario::verbatim_ticks()[0].clone();
     frame.as_object_mut().expect("frame object").remove("ue");
     assert_eq!(
-        Scenario::contract()
-            .frame(frame)
-            .map_err(|cause| cause.to_string()),
-        Err("each tick must contain exactly the dynamic nodes".to_owned()),
-        "a frame missing a dynamic node must be rejected by the frame contract"
+        Scenario::frame_verdict(frame),
+        Err("each tick frame must contain exactly the declared nodes".to_owned()),
+        "a frame missing a declared node must be rejected by the frame contract"
     );
 }
 
@@ -348,11 +365,9 @@ fn rejects_a_frame_with_an_extra_node() {
     frame["relay"] = json!({"position_m":[50,0,1.5],
         "orientation":{"bearing_deg":0,"downtilt_deg":0,"slant_deg":0}});
     assert_eq!(
-        Scenario::contract()
-            .frame(frame)
-            .map_err(|cause| cause.to_string()),
-        Err("each tick must contain exactly the dynamic nodes".to_owned()),
-        "a frame carrying a node that is not dynamic must be rejected by the frame contract"
+        Scenario::frame_verdict(frame),
+        Err("each tick frame must contain exactly the declared nodes".to_owned()),
+        "a frame carrying a node outside the declared roster must be rejected by the frame contract"
     );
 }
 
@@ -361,9 +376,7 @@ fn rejects_an_out_of_range_frame_position() {
     let mut frame = Scenario::verbatim_ticks()[0].clone();
     frame["ue"]["position_m"] = json!([-20000, 0, 1.5]);
     assert_eq!(
-        Scenario::contract()
-            .frame(frame)
-            .map_err(|cause| cause.to_string()),
+        Scenario::frame_verdict(frame),
         Err("position_m must be finite within [-10000,10000]".to_owned()),
         "an out-of-range frame position must be rejected by the frame contract"
     );
@@ -374,9 +387,7 @@ fn rejects_an_out_of_range_frame_orientation() {
     let mut frame = Scenario::verbatim_ticks()[0].clone();
     frame["ue"]["orientation"]["bearing_deg"] = json!(300);
     assert_eq!(
-        Scenario::contract()
-            .frame(frame)
-            .map_err(|cause| cause.to_string()),
+        Scenario::frame_verdict(frame),
         Err("orientation must be finite within [-180,180]".to_owned()),
         "an out-of-range frame orientation must be rejected by the frame contract"
     );
@@ -443,13 +454,13 @@ fn rejects_an_out_of_range_carrier() {
 #[test]
 fn rejects_an_unsupported_schema_version() {
     let mut scenario = Scenario::valid();
-    scenario.configuration["schema_version"] = json!(2);
+    scenario.configuration["schema_version"] = json!(1);
     assert_eq!(
         scenario
             .resolved()
             .map_err(|message| message.contains("schema_version")),
         Err(true),
-        "an unsupported schema_version must be rejected before queueing"
+        "a schema_version other than 2 must be rejected before queueing"
     );
 }
 
@@ -467,41 +478,29 @@ fn rejects_an_unsupported_model_or_revision() {
 }
 
 #[test]
-fn rejects_a_half_static_node() {
+fn rejects_a_static_node_position_in_configuration() {
     let mut scenario = Scenario::valid();
-    scenario.configuration["nodes"]["ue"]["position_m"] = json!([100, 0, 1.5]);
+    scenario.configuration["nodes"]["gnb"]["position_m"] = json!([0, 0, 25]);
     assert_eq!(
         scenario
-            .resolved()
-            .map_err(|message| message.contains("both position_m and orientation")),
+            .decoded_err()
+            .map_err(|message| message.contains("position_m")),
         Err(true),
-        "a node with only position_m must be rejected before queueing"
+        "a position_m in static node configuration must be rejected, not ignored"
     );
 }
 
 #[test]
-fn rejects_an_out_of_range_static_node_position() {
+fn rejects_a_static_node_orientation_in_configuration() {
     let mut scenario = Scenario::valid();
-    scenario.configuration["nodes"]["gnb"]["position_m"] = json!([20000, 0, 25]);
+    scenario.configuration["nodes"]["gnb"]["orientation"] =
+        json!({"bearing_deg":0,"downtilt_deg":0,"slant_deg":0});
     assert_eq!(
         scenario
-            .resolved()
-            .map_err(|message| message.contains("[-10000,10000]")),
+            .decoded_err()
+            .map_err(|message| message.contains("orientation")),
         Err(true),
-        "a static node with an out-of-range position must be rejected before queueing"
-    );
-}
-
-#[test]
-fn rejects_an_out_of_range_static_node_orientation() {
-    let mut scenario = Scenario::valid();
-    scenario.configuration["nodes"]["gnb"]["orientation"]["bearing_deg"] = json!(300);
-    assert_eq!(
-        scenario
-            .resolved()
-            .map_err(|message| message.contains("[-180,180]")),
-        Err(true),
-        "a static node with an out-of-range orientation must be rejected before queueing"
+        "an orientation in static node configuration must be rejected, not ignored"
     );
 }
 
@@ -877,5 +876,50 @@ fn rejects_a_nonfinite_position_via_limits() {
     assert!(
         limits.check(&position, &orientation).is_err(),
         "a non-finite position must be rejected by the node limits"
+    );
+}
+
+#[test]
+fn preserves_repeated_stationary_poses() {
+    let rows = Scenario::valid().rows();
+    assert_eq!(
+        rows.iter()
+            .map(|row| row["gnb_position_m_z"].clone())
+            .collect::<Vec<_>>(),
+        vec![json!(25.0), json!(25.0)],
+        "a stationary gnb must repeat its authored pose in every row instead of a static field"
+    );
+}
+
+#[test]
+fn uses_the_current_gnb_pose_for_each_observation() {
+    let mut scenario = Scenario::valid();
+    scenario.ticks[1]["gnb"]["position_m"] = json!([0.0, 50.0, 25.0]);
+    let rows = scenario.rows();
+    assert_eq!(
+        json!([
+            rows[0]["gnb_position_m_y"],
+            rows[1]["gnb_position_m_y"],
+            rows[1]["propagation_horizontal_distance_m"]
+        ]),
+        json!([0.0, 50.0, 111.80787103330427]),
+        "the second observation must use the second frame's gnb pose, not the first tick's geometry"
+    );
+}
+
+#[test]
+fn uses_the_current_endpoint_orientation() {
+    let mut scenario = Scenario::valid();
+    scenario.ticks[1]["gnb"]["orientation"] =
+        json!({"bearing_deg":90.0,"downtilt_deg":0.0,"slant_deg":0.0});
+    let rows = scenario.rows();
+    assert_eq!(
+        json!([
+            rows[0]["gnb_orientation_bearing_deg"],
+            rows[1]["gnb_orientation_bearing_deg"],
+            rows[0]["gnb_element_gain_dbi"] == rows[1]["gnb_element_gain_dbi"]
+        ]),
+        json!([0.0, 90.0, false]),
+        "a changing gnb orientation must change the evaluated gain instead of being cached"
     );
 }

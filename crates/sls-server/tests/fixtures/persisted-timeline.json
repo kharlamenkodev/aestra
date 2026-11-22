@@ -6,7 +6,7 @@
     "kind": "link.uma-los.timeline",
     "model": {
       "id": "uma-los-link-budget",
-      "revision": "uma-los-timeline-v1"
+      "revision": "uma-los-timeline-v2"
     },
     "nodes": {
       "gnb": {
@@ -17,16 +17,12 @@
           "vertical_3db_beamwidth_deg": 65.0,
           "vertical_sidelobe_attenuation_db": 30.0
         },
-        "orientation": {
-          "bearing_deg": 0.0,
-          "downtilt_deg": 0.0,
-          "slant_deg": 0.0
-        },
-        "position_m": [
-          0.0,
-          0.0,
-          25.0
-        ]
+        "panel": {
+          "columns": 4,
+          "horizontal_spacing_wavelengths": 0.5,
+          "rows": 4,
+          "vertical_spacing_wavelengths": 0.5
+        }
       },
       "ue": {
         "element_parameters": {
@@ -46,7 +42,7 @@
       "total_conducted_power_dbm": 46.0,
       "ue_noise_figure_db": 7.0
     },
-    "schema_version": 1
+    "schema_version": 2
   },
   "created_at": "2026-11-21T18:03:30.31069166Z",
   "id": "4a5e88b1-2c47-4fd9-a6d3-9e71fb25c803",
@@ -83,7 +79,7 @@
     "boltzmann_j_per_k": 1.380649e-23,
     "engine_version": "0.0.1",
     "model_id": "uma-los-link-budget",
-    "model_revision": "uma-los-timeline-v1",
+    "model_revision": "uma-los-timeline-v2",
     "noise_convention": "source-plus-fixed-receiver-temperature-v1",
     "noise_figure_reference_temperature_k": 290,
     "power_convention": "total-conducted-unit-norm-v1",
