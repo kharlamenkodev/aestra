@@ -1,5 +1,9 @@
 import type { JobDetail } from "../api";
 
+function ueLabel(count: number): string {
+  return `${count} UE${count === 1 ? "" : "s"}`;
+}
+
 function stamp(at: string, withDate: boolean): string {
   const date = new Date(at);
   const pad = (value: number): string => String(value).padStart(2, "0");
@@ -51,6 +55,16 @@ export function MetaGrid(
       value: `${stamp(detail.finished_at, false)} · +${
         deltaSeconds(detail.finished_at, detail.created_at)
       } s later`,
+    });
+  }
+  if (
+    detail.configuration.kind === "link.uma-los.timeline"
+    && typeof detail.configuration.ue_count === "number"
+  ) {
+    cards.push({
+      key: "ue-count",
+      label: "UE COUNT",
+      value: ueLabel(detail.configuration.ue_count),
     });
   }
   cards.push({ key: "project", label: "PROJECT", value: projectRoot });

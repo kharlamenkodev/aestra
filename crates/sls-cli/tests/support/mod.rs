@@ -13,12 +13,16 @@ pub trait Observation {
 }
 
 pub struct Workflow<'a> {
-    scenario: &'a str,
+    pub scenario: &'a str,
+    pub scenario_id: &'a str,
 }
 
 impl<'a> Workflow<'a> {
     pub fn new(scenario: &'a str) -> Self {
-        Self { scenario }
+        Self {
+            scenario,
+            scenario_id: "move-away",
+        }
     }
 }
 
@@ -88,12 +92,18 @@ impl Observation for Workflow<'_> {
                 &project,
                 &client,
                 record.pid,
-                self.scenario == "evaluation-csv",
+                self.scenario_id,
+                self.scenario.ends_with("-csv"),
             )
             .observe();
             #[cfg(not(target_os = "linux"))]
-            return EvaluationWorkflow::new(&project, &client, self.scenario == "evaluation-csv")
-                .observe();
+            return EvaluationWorkflow::new(
+                &project,
+                &client,
+                self.scenario_id,
+                self.scenario.ends_with("-csv"),
+            )
+            .observe();
         }
         Err("unknown workflow".into())
     }

@@ -14,6 +14,7 @@ const PROJECT_ROOT = "/home/kharlamenko/projects/radio-study";
 const CONFIGURATION: ResolvedConfiguration = {
   kind: "link.uma-los.timeline",
   radio: { subcarrier_spacing_hz: 15000 },
+  ue_count: 2,
 };
 
 const PROVENANCE = { engine_version: "sls/0.1" };
@@ -138,6 +139,7 @@ describe("Dashboard", () => {
         shortId: dash.querySelector(".dash-copy")?.textContent,
         created: metaValue(dash, "CREATED"),
         started: metaValue(dash, "STARTED"),
+        ueCount: metaValue(dash, "UE COUNT"),
         project: metaValue(dash, "PROJECT"),
       },
     ).toEqual({
@@ -146,8 +148,17 @@ describe("Dashboard", () => {
       shortId: "a1f9…77e2 ⧉ Copy Job ID",
       created: "Nov 18, 2026 · 09:14:02",
       started: "09:14:03 · +1 s later",
+      ueCount: "2 UEs",
       project: PROJECT_ROOT,
     });
+  });
+
+  it("omits_the_ue_card_when_the_snapshot_carries_no_frozen_count", async () => {
+    serve(snapshot({ configuration: { kind: "link.uma-los.timeline" } }));
+    render(<Dashboard projectId="project-1" jobId={JOB_ID} projectRoot={PROJECT_ROOT} />);
+    await screen.findByText(PROJECT_ROOT);
+
+    expect(screen.queryByText("UE COUNT")).toBeNull();
   });
 
   it("omits_optional_timestamps_that_the_snapshot_does_not_carry", async () => {

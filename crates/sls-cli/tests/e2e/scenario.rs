@@ -5,7 +5,9 @@ use serde_json::json;
 
 const INDEPENDENT: &str =
     include_str!("../../../../docs/science/reference/scenario/independent.json");
-const EXPECTED_CSV_HEADER: &str = "tick [1],t_s [s],gnb_position_m_x [m],gnb_position_m_y [m],gnb_position_m_z [m],ue_position_m_x [m],ue_position_m_y [m],ue_position_m_z [m],gnb_orientation_bearing_deg [deg],gnb_orientation_downtilt_deg [deg],gnb_orientation_slant_deg [deg],ue_orientation_bearing_deg [deg],ue_orientation_downtilt_deg [deg],ue_orientation_slant_deg [deg],gnb_element_gain_dbi [dBi],gnb_array_power_gain_linear [1],gnb_total_gain_dbi [dBi],ue_element_gain_dbi [dBi],ue_array_power_gain_linear [1],ue_total_gain_dbi [dBi],propagation_path_loss_db [dB],propagation_horizontal_distance_m [m],propagation_spatial_distance_m [m],propagation_breakpoint_m [m],propagation_branch,received_signal_w [W],received_signal_dbm [dBm],noise_w [W],noise_dbm [dBm],snr_db [dB],signal_integration_bandwidth_hz [Hz],noise_equivalent_bandwidth_hz [Hz]";
+const TWO_UE_INDEPENDENT: &str =
+    include_str!("../../../../docs/science/reference/two-ue/independent.json");
+const EXPECTED_CSV_HEADER: &str = "tick [1],t_s [s],ue_id,gnb_position_m_x [m],gnb_position_m_y [m],gnb_position_m_z [m],ue_position_m_x [m],ue_position_m_y [m],ue_position_m_z [m],gnb_orientation_bearing_deg [deg],gnb_orientation_downtilt_deg [deg],gnb_orientation_slant_deg [deg],ue_orientation_bearing_deg [deg],ue_orientation_downtilt_deg [deg],ue_orientation_slant_deg [deg],gnb_element_gain_dbi [dBi],gnb_array_power_gain_linear [1],gnb_total_gain_dbi [dBi],ue_element_gain_dbi [dBi],ue_array_power_gain_linear [1],ue_total_gain_dbi [dBi],propagation_path_loss_db [dB],propagation_horizontal_distance_m [m],propagation_spatial_distance_m [m],propagation_breakpoint_m [m],propagation_branch,received_signal_w [W],received_signal_dbm [dBm],noise_w [W],noise_dbm [dBm],snr_db [dB],signal_integration_bandwidth_hz [Hz],noise_equivalent_bandwidth_hz [Hz]";
 const EXPECTED_COLUMNS: &[&str] = &[
     "gnb_array_power_gain_linear",
     "gnb_element_gain_dbi",
@@ -32,6 +34,7 @@ const EXPECTED_COLUMNS: &[&str] = &[
     "tick",
     "ue_array_power_gain_linear",
     "ue_element_gain_dbi",
+    "ue_id",
     "ue_orientation_bearing_deg",
     "ue_orientation_downtilt_deg",
     "ue_orientation_slant_deg",
@@ -48,9 +51,9 @@ fn completes_and_reports_twenty_thousand_ticks() {
         .expect("run the committed evaluation scenario through the real executable");
     assert_eq!(
         json!({"launch_status": observed["launch_status"], "state": observed["state"],
-            "reported_ticks": observed["reported_ticks"], "total_points": observed["total_points"]}),
-        json!({"launch_status": 202, "state": "succeeded", "reported_ticks": 20000, "total_points": 20000}),
-        "the scenario route must admit the job with 202 and report exactly 20 000 ticks"
+            "reported_rows": observed["reported_rows"], "total_points": observed["total_points"]}),
+        json!({"launch_status": 202, "state": "succeeded", "reported_rows": 20000, "total_points": 20000}),
+        "the scenario route must admit the job with 202 and report exactly 20 000 ticks and rows"
     );
 }
 
@@ -62,8 +65,8 @@ fn places_the_ue_at_both_trajectory_endpoints() {
     assert_eq!(
         observed["endpoints"],
         json!({
-            "first": {"tick": 0.0, "t_s": 0.0, "ue_position_m": [100.0, 0.0, 1.5]},
-            "last": {"tick": 19999.0, "t_s": 9.9995, "ue_position_m": [200.0, 0.0, 1.5]},
+            "first": {"tick": 0.0, "t_s": 0.0, "ue_id": "ue", "ue_position_m": [100.0, 0.0, 1.5]},
+            "last": {"tick": 19999.0, "t_s": 9.9995, "ue_id": "ue", "ue_position_m": [200.0, 0.0, 1.5]},
         }),
         "the first tick must place the UE at [100,0,1.5] m and the last at [200,0,1.5] m"
     );
@@ -141,6 +144,135 @@ fn writes_the_csv_with_the_expected_columns_and_every_tick_row() {
             "csv_header": EXPECTED_CSV_HEADER,
             "columns": EXPECTED_COLUMNS,
         }),
-        "the job-owned CSV must carry the expected columns and one row per tick"
+        "the job-owned CSV must carry the expected columns and one row per (tick, ue_id) observation"
+    );
+}
+
+#[test]
+fn completes_the_two_ue_scenario_with_forty_thousand_rows_and_twenty_thousand_ticks() {
+    let observed = Workflow {
+        scenario: "evaluation-two-ue-csv",
+        scenario_id: "two-ue",
+    }
+    .observe()
+    .expect("run the committed two-UE scenario through the real executable");
+    assert_eq!(
+        json!({
+            "launch_status": observed["launch_status"],
+            "state": observed["state"],
+            "reported_rows": observed["reported_rows"],
+            "total_points": observed["total_points"],
+            "csv_rows": observed["csv"]["rows"],
+        }),
+        json!({
+            "launch_status": 202,
+            "state": "succeeded",
+            "reported_rows": 40000,
+            "total_points": 20000,
+            "csv_rows": 40000,
+        }),
+        "the two-UE scenario must complete 20 000 ticks and publish exactly 40 000 rows"
+    );
+}
+
+#[test]
+fn places_both_ue_identities_at_their_sampled_trajectory_points() {
+    let observed = Workflow {
+        scenario: "evaluation-two-ue-csv",
+        scenario_id: "two-ue",
+    }
+    .observe()
+    .expect("run the committed two-UE scenario and read its CSV result");
+    assert_eq!(
+        observed["samples"],
+        json!([
+            {"ue_id": "ue_1", "tick": 0.0, "t_s": 0.0,
+             "ue_position_m": [100.0, 0.0, 1.5], "path_loss_db": observed["samples"][0]["path_loss_db"],
+             "snr_db": observed["samples"][0]["snr_db"]},
+            {"ue_id": "ue_2", "tick": 0.0, "t_s": 0.0,
+             "ue_position_m": [150.0, 100.0, 1.5], "path_loss_db": observed["samples"][1]["path_loss_db"],
+             "snr_db": observed["samples"][1]["snr_db"]},
+            {"ue_id": "ue_1", "tick": 10000.0, "t_s": 5.0,
+             "ue_position_m": [150.0, 0.0, 1.5], "path_loss_db": observed["samples"][2]["path_loss_db"],
+             "snr_db": observed["samples"][2]["snr_db"]},
+            {"ue_id": "ue_2", "tick": 10000.0, "t_s": 5.0,
+             "ue_position_m": [150.0, 100.0, 1.5], "path_loss_db": observed["samples"][3]["path_loss_db"],
+             "snr_db": observed["samples"][3]["snr_db"]},
+            {"ue_id": "ue_1", "tick": 19999.0, "t_s": 9.9995,
+             "ue_position_m": [199.995, 0.0, 1.5], "path_loss_db": observed["samples"][4]["path_loss_db"],
+             "snr_db": observed["samples"][4]["snr_db"]},
+            {"ue_id": "ue_2", "tick": 19999.0, "t_s": 9.9995,
+             "ue_position_m": [150.0, 100.0, 1.5], "path_loss_db": observed["samples"][5]["path_loss_db"],
+             "snr_db": observed["samples"][5]["snr_db"]},
+        ]),
+        "the sampled times and UE positions must follow the explicit trajectories, \
+         ending at x = 199.995 m and t = 9.9995 s"
+    );
+}
+
+/// The per-sample maximum absolute dB errors of one real two-UE run against
+/// the committed independent reference, one entry per sampled (tick, UE).
+struct TwoUeSampleErrors {
+    errors: Vec<f64>,
+}
+impl TwoUeSampleErrors {
+    fn observed() -> Self {
+        let observed = Workflow {
+            scenario: "evaluation-two-ue-csv",
+            scenario_id: "two-ue",
+        }
+        .observe()
+        .expect("run the committed two-UE scenario and read its CSV result");
+        let reference: serde_json::Value = serde_json::from_str(TWO_UE_INDEPENDENT)
+            .expect("decode the two-UE independent reference");
+        let observations = reference["observations"]
+            .as_array()
+            .expect("reference observations");
+        let errors = observed["samples"]
+            .as_array()
+            .expect("observed samples")
+            .iter()
+            .map(|sample| {
+                let reference = observations
+                    .iter()
+                    .find(|candidate| {
+                        candidate["ue_id"] == sample["ue_id"]
+                            && candidate["tick"].as_f64() == sample["tick"].as_f64()
+                    })
+                    .expect("matching committed reference observation");
+                let observed = [
+                    sample["path_loss_db"].as_f64().expect("observed path loss"),
+                    sample["snr_db"].as_f64().expect("observed snr"),
+                ];
+                let expected = [
+                    reference["expected"]["path_loss_db"]
+                        .as_str()
+                        .expect("reference path loss")
+                        .parse::<f64>()
+                        .expect("reference path loss decimal"),
+                    reference["expected"]["snr_db"]
+                        .as_str()
+                        .expect("reference snr")
+                        .parse::<f64>()
+                        .expect("reference snr decimal"),
+                ];
+                observed
+                    .iter()
+                    .zip(expected)
+                    .map(|(actual, reference)| (actual - reference).abs())
+                    .fold(0.0, f64::max)
+            })
+            .collect();
+        Self { errors }
+    }
+}
+
+#[test]
+fn matches_the_committed_two_ue_independent_reference_samples() {
+    let errors = TwoUeSampleErrors::observed().errors;
+    assert!(
+        errors.iter().all(|error| *error <= 1e-8),
+        "all six committed two-UE reference samples must agree within 1e-8 dB; \
+         observed absolute errors {errors:?} dB"
     );
 }

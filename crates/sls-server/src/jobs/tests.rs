@@ -1,7 +1,8 @@
 use super::{JobLifecycle, JobRecords, JobRecovery, JobState, Jobs, ScenarioAdmission};
-use crate::Failure;
-use crate::result_writer::{Column, ResultWriter};
+use crate::result_writer::ResultWriter;
+use crate::workload::ObservationLayout;
 use crate::workload::ScenarioParsing;
+use crate::{Failure, RunValidity};
 use serde_json::{Value, json};
 
 #[derive(Clone, Copy)]
@@ -60,16 +61,7 @@ impl StateTrial {
             if matches!(self.moment, Moment::Succeeded) {
                 // A succeeded timeline record is validated against its job-owned
                 // CSV result; stand in the two evaluated rows it claims.
-                let path = directory.path().join(format!("{id}.csv"));
-                let mut session = crate::result_writer::CsvResultWriter.open(
-                    &path,
-                    &job["provenance"],
-                    &job["configuration"],
-                    &[Column::number("tick", "1")],
-                )?;
-                session.row(&[json!(0)])?;
-                session.row(&[json!(1)])?;
-                session.finish()?;
+                stand_in_succeeded_csv(directory.path(), &job, id)?;
             }
         }
         let (status, terminal) = lifecycle.cancel("0b017800-88d7-4bbc-9952-ea33877f80c2", id)?;
@@ -153,6 +145,50 @@ fn preserves_a_committed_failure_on_late_cancel() {
         "late cancellation must preserve the actual failed terminal outcome"
     );
 }
+/// Pad one partial row to the full column layout with inert finite cells of
+/// the contracted kind: numbers for numeric columns, text for text columns.
+fn padded_row(columns: &[crate::result_writer::Column], prefix: Vec<Value>) -> Vec<Value> {
+    let mut values = prefix;
+    while values.len() < columns.len() {
+        let column = &columns[values.len()];
+        values.push(match column.kind {
+            crate::result_writer::ColumnKind::String => json!("pl"),
+            crate::result_writer::ColumnKind::Number => json!(1.0),
+        });
+    }
+    values
+}
+
+/// Write the two-row CSV a succeeded two-tick one-UE record claims: the
+/// canonical timeline layout with the expected (tick, ue_id) identities.
+fn stand_in_succeeded_csv(
+    directory: &std::path::Path,
+    job: &Value,
+    id: &str,
+) -> Result<(), Failure> {
+    let columns = crate::workload::TimelineLayout::new().columns();
+    let path = directory.join(format!("{id}.csv"));
+    let mut session = crate::result_writer::CsvResultWriter.open(
+        &path,
+        &job["provenance"],
+        &job["configuration"],
+        &columns,
+    )?;
+    for tick in [0u64, 1] {
+        let values = padded_row(
+            &columns,
+            vec![
+                json!(tick),
+                json!(f64::from(u32::try_from(tick)?) * 0.0005),
+                json!("ue"),
+            ],
+        );
+        session.row(&values)?;
+    }
+    session.finish()?;
+    Ok(())
+}
+
 const SCENARIO_TOML: &str = r#"
 schema_version = 2
 kind = "link.uma-los.timeline"
@@ -200,6 +236,206 @@ fn submit(admission: ScenarioAdmission, records: &Jobs, project: &str) -> Value 
             &crate::archive::Projects::new(records.directory),
         )
         .expect("admit the resolved scenario atomically")
+}
+
+const TWO_UE_TOML: &str = r#"
+schema_version = 2
+kind = "link.uma-los.timeline"
+carrier_hz = 3500000000
+
+[model]
+id = "uma-los-link-budget"
+
+[nodes.gnb]
+
+[nodes.ue_1]
+
+[nodes.ue_2]
+
+[[ticks]]
+[ticks.gnb]
+position_m = [0.0, 0.0, 25.0]
+orientation = { bearing_deg = 0, downtilt_deg = 0, slant_deg = 0 }
+[ticks.ue_1]
+position_m = [100.0, 0.0, 1.5]
+orientation = { bearing_deg = 0, downtilt_deg = 0, slant_deg = 0 }
+[ticks.ue_2]
+position_m = [150.0, 100.0, 1.5]
+orientation = { bearing_deg = 0, downtilt_deg = 0, slant_deg = 0 }
+"#;
+
+fn two_ue_admission() -> ScenarioAdmission {
+    let definition = crate::workload::ScenarioText::new(TWO_UE_TOML)
+        .parsed()
+        .expect("parse two-UE fixture scenario");
+    ScenarioAdmission::new("two-ue-fixture", "Two UE Fixture", &definition)
+}
+
+/// The frozen count observation of one submitted admission: the recorded
+/// UE count and the tick-based total points of the admitted job.
+struct SubmittedCounts {
+    admission: ScenarioAdmission,
+}
+impl SubmittedCounts {
+    /// Bind the resolved admission without submitting anything.
+    fn new(admission: ScenarioAdmission) -> Self {
+        Self { admission }
+    }
+    /// Submit the bound admission and report its recorded counts.
+    fn observed(self) -> Result<Value, Failure> {
+        let (directory, schema) = scenario_records();
+        let records = Jobs::new(directory.path(), &schema);
+        let job = records.submit_scenario(
+            "0b017800-88d7-4bbc-9952-ea33877f80c2",
+            uuid::Uuid::new_v4(),
+            self.admission,
+            &crate::archive::Projects::new(records.directory),
+        )?;
+        Ok(json!({"ue_count": job["configuration"]["ue_count"],
+            "total_points": job["progress"]["total_points"]}))
+    }
+}
+
+#[test]
+fn submit_scenario_records_the_derived_ue_count() {
+    assert_eq!(
+        SubmittedCounts::new(two_ue_admission())
+            .observed()
+            .expect("admit the resolved scenario atomically"),
+        json!({"ue_count":2,"total_points":1}),
+        "the admitted job must freeze the roster-derived UE count while progress stays in ticks"
+    );
+}
+
+/// One completed one-tick two-UE record with a claimed two-row CSV, ready for
+/// record or artifact tampering; returns the job directory, schema and id.
+struct CompletedPairs {
+    _directory: tempfile::TempDir,
+    schema: crate::record_schema::ObservationSchemas,
+    id: String,
+}
+impl CompletedPairs {
+    fn admitted() -> Result<Self, Failure> {
+        let (directory, schema) = scenario_records();
+        let records = Jobs::new(directory.path(), &schema);
+        let project = "0b017800-88d7-4bbc-9952-ea33877f80c2";
+        let job = submit(two_ue_admission(), &records, project);
+        let id = job["id"].as_str().ok_or("admitted ID missing")?.to_owned();
+        let lifecycle = JobState::new(directory.path(), &schema);
+        lifecycle.start(&id)?.ok_or("start rejected")?;
+        lifecycle.checkpoint(&id, 1)?;
+        lifecycle.finish(
+            &id,
+            Ok(crate::EvaluationOutcome::Complete(json!({"rows": 2}))),
+        )?;
+        Ok(Self {
+            _directory: directory,
+            schema,
+            id,
+        })
+    }
+    fn directory(&self) -> &std::path::Path {
+        self._directory.path()
+    }
+    /// Overwrite the job-owned CSV with one row per given (tick, UE identity)
+    /// pair, framed with the current canonical header.
+    fn rewrite_csv(&self, rows: &[(u64, &str)]) -> Result<(), Failure> {
+        self.write_csv(&crate::workload::TimelineLayout::new().columns(), rows)
+    }
+    /// Overwrite the job-owned CSV with an explicit column layout, so damaged
+    /// headers can be exercised against otherwise canonical rows.
+    fn write_csv(
+        &self,
+        columns: &[crate::result_writer::Column],
+        rows: &[(u64, &str)],
+    ) -> Result<(), Failure> {
+        let record: Value =
+            serde_json::from_slice(&std::fs::read(self.directory().join(&self.id))?)?;
+        let path = self.directory().join(format!("{}.csv", self.id));
+        let mut session = crate::result_writer::CsvResultWriter.open(
+            &path,
+            &record["provenance"],
+            &record["configuration"],
+            columns,
+        )?;
+        for (tick, ue_id) in rows {
+            let mut values: Vec<Value> = Vec::with_capacity(columns.len());
+            for column in columns {
+                values.push(match column.key.as_str() {
+                    "tick" => json!(tick),
+                    "t_s" => json!(f64::from(u32::try_from(*tick)?) * 0.0005),
+                    "ue_id" => json!(ue_id),
+                    _ if column.kind == crate::result_writer::ColumnKind::String => json!("pl"),
+                    _ => json!(1.0),
+                });
+            }
+            session.row(&values)?;
+        }
+        session.finish()?;
+        Ok(())
+    }
+    /// Replace the stored server-owned UE count with the given value.
+    fn forge_ue_count(&self, replacement: &serde_json::Value) -> Result<(), Failure> {
+        let path = self.directory().join(&self.id);
+        let mut record: Value = serde_json::from_slice(&std::fs::read(&path)?)?;
+        record["configuration"]["ue_count"] = replacement.clone();
+        std::fs::write(&path, serde_json::to_vec(&record)?)?;
+        Ok(())
+    }
+    /// Validate the persisted record thoroughly and report the rejection cause.
+    fn reason(&self) -> Result<String, Failure> {
+        let bytes = std::fs::read(self.directory().join(&self.id))?;
+        match crate::run_record::StoredRun::new(&bytes, &self.schema, Some(self.directory()))
+            .validated()
+        {
+            Ok(record) => Ok(format!("unexpectedly accepted: {record}")),
+            Err(cause) => Ok(std::error::Error::source(&cause)
+                .ok_or("missing validity cause")?
+                .to_string()),
+        }
+    }
+}
+
+/// The record-validation rejection of one completed two-UE record whose
+/// stored server-owned UE count was replaced with the bound value.
+struct ForgedUeCount {
+    replacement: Value,
+}
+impl ForgedUeCount {
+    /// Bind the replacement count without tampering with anything.
+    fn new(replacement: Value) -> Self {
+        Self { replacement }
+    }
+    /// Complete a record, stand in its rows, forge the stored count and
+    /// report the thorough-validation rejection cause.
+    fn rejection(&self) -> Result<String, Failure> {
+        let completed = CompletedPairs::admitted()?;
+        completed.rewrite_csv(&[(0, "ue_1"), (0, "ue_2")])?;
+        completed.forge_ue_count(&self.replacement)?;
+        completed.reason()
+    }
+}
+
+#[test]
+fn rejects_a_forged_server_owned_ue_count() {
+    assert_eq!(
+        ForgedUeCount::new(json!(3))
+            .rejection()
+            .expect("validate the tampered record"),
+        "persisted ue_count differs from the node roster",
+        "a forged server-owned UE count must fail record validation"
+    );
+}
+
+#[test]
+fn rejects_a_missing_server_owned_ue_count() {
+    assert_eq!(
+        ForgedUeCount::new(Value::Null)
+            .rejection()
+            .expect("validate the tampered record"),
+        "invalid persisted ue_count",
+        "a removed server-owned UE count must fail record validation"
+    );
 }
 
 /// One ordering store outside the job directory, so recovery's directory scan
@@ -253,10 +489,11 @@ fn submit_scenario_records_scenario_id_label_and_tick_count() {
     );
     assert_eq!(
         json!({"scenario_id": job["scenario_id"], "scenario_label": job["scenario_label"],
-            "tick_count": job["configuration"]["tick_count"], "kind": job["configuration"]["kind"]}),
+            "tick_count": job["configuration"]["tick_count"], "ue_count": job["configuration"]["ue_count"],
+            "kind": job["configuration"]["kind"]}),
         json!({"scenario_id":"fixture-scenario","scenario_label":"Fixture Scenario",
-            "tick_count":2,"kind":"link.uma-los.timeline"}),
-        "the admitted job must record the scenario identity, the known tick count and the resolved kind"
+            "tick_count":2,"ue_count":1,"kind":"link.uma-los.timeline"}),
+        "the admitted job must record the scenario identity, the server-derived counts and the resolved kind"
     );
 }
 
@@ -448,6 +685,136 @@ fn lists_a_seeded_historical_failed_ingredient_record() {
         jobs[0]["state"],
         json!("failed"),
         "the seeded failed ingredient record must list under its project"
+    );
+}
+
+struct CorruptedPairs {
+    rows: &'static [(u64, &'static str)],
+}
+impl CorruptedPairs {
+    fn observation(&self) -> Result<String, Failure> {
+        let completed = CompletedPairs::admitted()?;
+        completed.rewrite_csv(self.rows)?;
+        completed.reason()
+    }
+}
+
+#[test]
+fn rejects_a_duplicate_ue_observation() {
+    assert_eq!(
+        CorruptedPairs {
+            rows: &[(0, "ue_1"), (0, "ue_1")]
+        }
+        .observation()
+        .expect("validate the corrupted pair sequence"),
+        "stored result row ue_id mismatch",
+        "a duplicated UE observation must be rejected by identity, not pass on row count"
+    );
+}
+
+#[test]
+fn rejects_a_missing_ue_observation() {
+    assert_eq!(
+        CorruptedPairs {
+            rows: &[(0, "ue_1")]
+        }
+        .observation()
+        .expect("validate the corrupted pair sequence"),
+        "stored result row count differs from the persisted summary",
+        "an incomplete pair coverage must be rejected against the checked summary"
+    );
+}
+
+#[test]
+fn rejects_an_unknown_ue_observation() {
+    assert_eq!(
+        CorruptedPairs {
+            rows: &[(0, "ue_1"), (0, "ue_3")]
+        }
+        .observation()
+        .expect("validate the corrupted pair sequence"),
+        "stored result row ue_id mismatch",
+        "an observation for a UE outside the frozen roster must be rejected"
+    );
+}
+
+#[test]
+fn rejects_reordered_observations() {
+    assert_eq!(
+        CorruptedPairs {
+            rows: &[(0, "ue_2"), (0, "ue_1")]
+        }
+        .observation()
+        .expect("validate the corrupted pair sequence"),
+        "stored result row ue_id mismatch",
+        "the correct pair set in noncanonical order must be rejected"
+    );
+}
+
+#[test]
+fn rejects_a_canonical_identity_at_an_incorrect_tick() {
+    assert_eq!(
+        CorruptedPairs {
+            rows: &[(1, "ue_1"), (0, "ue_2")]
+        }
+        .observation()
+        .expect("validate the corrupted pair sequence"),
+        "stored result row tick mismatch",
+        "a canonically identified row at the wrong tick must be rejected by the tick check"
+    );
+}
+
+/// The record-validation rejection of one completed two-UE record whose CSV
+/// header was damaged in the bound way.
+struct DamagedHeader {
+    damage: &'static str,
+}
+impl DamagedHeader {
+    /// Bind the damage kind ("missing-ue-id" or "extra-column").
+    fn new(damage: &'static str) -> Self {
+        Self { damage }
+    }
+    /// Complete a record, overwrite its CSV with canonically identified rows
+    /// framed by the damaged header, and report the validation rejection cause.
+    fn rejection(&self) -> Result<String, Failure> {
+        let completed = CompletedPairs::admitted()?;
+        let columns: Vec<crate::result_writer::Column> = match self.damage {
+            "missing-ue-id" => crate::workload::TimelineLayout::new()
+                .columns()
+                .into_iter()
+                .filter(|column| column.key != "ue_id")
+                .collect(),
+            "extra-column" => {
+                let mut columns = crate::workload::TimelineLayout::new().columns();
+                columns.push(crate::result_writer::Column::number("extra", "1"));
+                columns
+            }
+            other => return Err(format!("unknown header damage: {other}").into()),
+        };
+        completed.write_csv(&columns, &[(0, "ue_1"), (0, "ue_2")])?;
+        completed.reason()
+    }
+}
+
+#[test]
+fn rejects_a_header_missing_the_ue_id_column() {
+    assert_eq!(
+        DamagedHeader::new("missing-ue-id")
+            .rejection()
+            .expect("validate the damaged header"),
+        "stored result header is not the current timeline header",
+        "a header missing the ue_id identity column must be rejected exactly"
+    );
+}
+
+#[test]
+fn rejects_a_header_with_an_extra_column() {
+    assert_eq!(
+        DamagedHeader::new("extra-column")
+            .rejection()
+            .expect("validate the damaged header"),
+        "stored result header is not the current timeline header",
+        "a header carrying an extra column must be rejected exactly"
     );
 }
 

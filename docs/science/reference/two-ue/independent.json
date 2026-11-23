@@ -1,0 +1,699 @@
+{
+  "configuration": {
+    "schema_version": 2,
+    "kind": "link.uma-los.timeline",
+    "carrier_hz": 3500000000,
+    "polarization": "matched-single",
+    "model": {
+      "id": "uma-los-link-budget",
+      "revision": "uma-los-timeline-v3"
+    },
+    "radio": {
+      "subcarrier_spacing_hz": 30000,
+      "channel_bandwidth_hz": 20000000,
+      "total_conducted_power_dbm": 46,
+      "source_temperature_k": 290,
+      "ue_noise_figure_db": 7
+    },
+    "nodes": {
+      "gnb": {
+        "panel": {
+          "rows": 4,
+          "columns": 4,
+          "horizontal_spacing_wavelengths": 0.5,
+          "vertical_spacing_wavelengths": 0.5
+        }
+      },
+      "ue_1": {
+        "panel": {
+          "rows": 1,
+          "columns": 1,
+          "horizontal_spacing_wavelengths": 0.5,
+          "vertical_spacing_wavelengths": 0.5
+        }
+      },
+      "ue_2": {
+        "panel": {
+          "rows": 1,
+          "columns": 1,
+          "horizontal_spacing_wavelengths": 0.5,
+          "vertical_spacing_wavelengths": 0.5
+        }
+      }
+    }
+  },
+  "precision_digits": 70,
+  "tick_count": 20000,
+  "slot_duration_s": 0.0005,
+  "sample_indices": [
+    0,
+    10000,
+    19999
+  ],
+  "arithmetic": "mpmath 1.3.0 70-digit; accepted ticket08 Budget generator composed directly on each sampled (tick, UE) geometry",
+  "tolerance_db": "1e-8",
+  "observations": [
+    {
+      "ue_id": "ue_1",
+      "tick": 0,
+      "t_s": 0.0,
+      "ue_position_m": [
+        100.0,
+        0.0,
+        1.5
+      ],
+      "configuration": {
+        "schema_version": 2,
+        "kind": "link.uma-los.timeline",
+        "carrier_hz": 3500000000,
+        "polarization": "matched-single",
+        "model": {
+          "id": "uma-los-link-budget",
+          "revision": "uma-los-timeline-v3"
+        },
+        "radio": {
+          "subcarrier_spacing_hz": 30000,
+          "channel_bandwidth_hz": 20000000,
+          "total_conducted_power_dbm": 46,
+          "source_temperature_k": 290,
+          "ue_noise_figure_db": 7
+        },
+        "nodes": {
+          "gnb": {
+            "panel": {
+              "rows": 4,
+              "columns": 4,
+              "horizontal_spacing_wavelengths": 0.5,
+              "vertical_spacing_wavelengths": 0.5
+            }
+          },
+          "ue_1": {
+            "panel": {
+              "rows": 1,
+              "columns": 1,
+              "horizontal_spacing_wavelengths": 0.5,
+              "vertical_spacing_wavelengths": 0.5
+            }
+          },
+          "ue_2": {
+            "panel": {
+              "rows": 1,
+              "columns": 1,
+              "horizontal_spacing_wavelengths": 0.5,
+              "vertical_spacing_wavelengths": 0.5
+            }
+          }
+        },
+        "gnb": {
+          "panel": {
+            "rows": 4,
+            "columns": 4,
+            "horizontal_spacing_wavelengths": 0.5,
+            "vertical_spacing_wavelengths": 0.5
+          },
+          "position_m": [
+            0,
+            0,
+            25
+          ],
+          "orientation": {
+            "bearing_deg": 0,
+            "downtilt_deg": 0,
+            "slant_deg": 0
+          }
+        },
+        "ue": {
+          "panel": {
+            "rows": 1,
+            "columns": 1,
+            "horizontal_spacing_wavelengths": 0.5,
+            "vertical_spacing_wavelengths": 0.5
+          },
+          "position_m": [
+            100.0,
+            0.0,
+            1.5
+          ],
+          "orientation": {
+            "bearing_deg": 0,
+            "downtilt_deg": 0,
+            "slant_deg": 0
+          }
+        }
+      },
+      "expected": {
+        "path_loss_db": "83.13815667685237943571043703086333041573136988078804465111376939885048",
+        "gnb": {
+          "element_gain_dbi": "7.503274544183262735666164881795952174022731041481667068357717654939449",
+          "array_power_gain_linear": "16.0",
+          "total_gain_dbi": "19.54447437074251054421572067077567324475032629996600872077481610002378"
+        },
+        "ue": {
+          "element_gain_dbi": "-22.0",
+          "array_power_gain_linear": "1.0",
+          "total_gain_dbi": "-22.0"
+        },
+        "received_signal_dbm": "-39.5936823061098688914947163600876571709810435808220359303389532988267",
+        "received_signal_w": "0.0000001098074406744931284279137401926152208844775904172942206923626245088823",
+        "noise_dbm": "-93.96488723758829246468366678614536994442140564534137280264056766659683",
+        "noise_w": "0.0000000000004013389186937507147487642562097378240416151035286014086766582604099103",
+        "snr_db": "54.37120493147842357318895042605771277344036206451933687230161436777012"
+      }
+    },
+    {
+      "ue_id": "ue_1",
+      "tick": 10000,
+      "t_s": 5.0,
+      "ue_position_m": [
+        150.0,
+        0.0,
+        1.5
+      ],
+      "configuration": {
+        "schema_version": 2,
+        "kind": "link.uma-los.timeline",
+        "carrier_hz": 3500000000,
+        "polarization": "matched-single",
+        "model": {
+          "id": "uma-los-link-budget",
+          "revision": "uma-los-timeline-v3"
+        },
+        "radio": {
+          "subcarrier_spacing_hz": 30000,
+          "channel_bandwidth_hz": 20000000,
+          "total_conducted_power_dbm": 46,
+          "source_temperature_k": 290,
+          "ue_noise_figure_db": 7
+        },
+        "nodes": {
+          "gnb": {
+            "panel": {
+              "rows": 4,
+              "columns": 4,
+              "horizontal_spacing_wavelengths": 0.5,
+              "vertical_spacing_wavelengths": 0.5
+            }
+          },
+          "ue_1": {
+            "panel": {
+              "rows": 1,
+              "columns": 1,
+              "horizontal_spacing_wavelengths": 0.5,
+              "vertical_spacing_wavelengths": 0.5
+            }
+          },
+          "ue_2": {
+            "panel": {
+              "rows": 1,
+              "columns": 1,
+              "horizontal_spacing_wavelengths": 0.5,
+              "vertical_spacing_wavelengths": 0.5
+            }
+          }
+        },
+        "gnb": {
+          "panel": {
+            "rows": 4,
+            "columns": 4,
+            "horizontal_spacing_wavelengths": 0.5,
+            "vertical_spacing_wavelengths": 0.5
+          },
+          "position_m": [
+            0,
+            0,
+            25
+          ],
+          "orientation": {
+            "bearing_deg": 0,
+            "downtilt_deg": 0,
+            "slant_deg": 0
+          }
+        },
+        "ue": {
+          "panel": {
+            "rows": 1,
+            "columns": 1,
+            "horizontal_spacing_wavelengths": 0.5,
+            "vertical_spacing_wavelengths": 0.5
+          },
+          "position_m": [
+            150.0,
+            0.0,
+            1.5
+          ],
+          "orientation": {
+            "bearing_deg": 0,
+            "downtilt_deg": 0,
+            "slant_deg": 0
+          }
+        }
+      },
+      "expected": {
+        "path_loss_db": "86.87120741610697087630821152678274304496865990998325146331638759193936",
+        "gnb": {
+          "element_gain_dbi": "7.774824505926495521692042669901679992278217220578814785876303286734846",
+          "array_power_gain_linear": "16.0",
+          "total_gain_dbi": "19.81602433248574333024159845888140106300581247906315643829340173181917"
+        },
+        "ue": {
+          "element_gain_dbi": "-22.0",
+          "array_power_gain_linear": "1.0",
+          "total_gain_dbi": "-22.0"
+        },
+        "received_signal_dbm": "-43.05518308362122754606661306790134198196284743092009502502298586012019",
+        "received_signal_w": "0.00000004948592489160936370833784679467769379280957354762285056401275365977791",
+        "noise_dbm": "-93.96488723758829246468366678614536994442140564534137280264056766659683",
+        "noise_w": "0.0000000000004013389186937507147487642562097378240416151035286014086766582604099103",
+        "snr_db": "50.90970415396706491861705371824402796245855821442127777761758180647664"
+      }
+    },
+    {
+      "ue_id": "ue_1",
+      "tick": 19999,
+      "t_s": 9.9995,
+      "ue_position_m": [
+        199.995,
+        0.0,
+        1.5
+      ],
+      "configuration": {
+        "schema_version": 2,
+        "kind": "link.uma-los.timeline",
+        "carrier_hz": 3500000000,
+        "polarization": "matched-single",
+        "model": {
+          "id": "uma-los-link-budget",
+          "revision": "uma-los-timeline-v3"
+        },
+        "radio": {
+          "subcarrier_spacing_hz": 30000,
+          "channel_bandwidth_hz": 20000000,
+          "total_conducted_power_dbm": 46,
+          "source_temperature_k": 290,
+          "ue_noise_figure_db": 7
+        },
+        "nodes": {
+          "gnb": {
+            "panel": {
+              "rows": 4,
+              "columns": 4,
+              "horizontal_spacing_wavelengths": 0.5,
+              "vertical_spacing_wavelengths": 0.5
+            }
+          },
+          "ue_1": {
+            "panel": {
+              "rows": 1,
+              "columns": 1,
+              "horizontal_spacing_wavelengths": 0.5,
+              "vertical_spacing_wavelengths": 0.5
+            }
+          },
+          "ue_2": {
+            "panel": {
+              "rows": 1,
+              "columns": 1,
+              "horizontal_spacing_wavelengths": 0.5,
+              "vertical_spacing_wavelengths": 0.5
+            }
+          }
+        },
+        "gnb": {
+          "panel": {
+            "rows": 4,
+            "columns": 4,
+            "horizontal_spacing_wavelengths": 0.5,
+            "vertical_spacing_wavelengths": 0.5
+          },
+          "position_m": [
+            0,
+            0,
+            25
+          ],
+          "orientation": {
+            "bearing_deg": 0,
+            "downtilt_deg": 0,
+            "slant_deg": 0
+          }
+        },
+        "ue": {
+          "panel": {
+            "rows": 1,
+            "columns": 1,
+            "horizontal_spacing_wavelengths": 0.5,
+            "vertical_spacing_wavelengths": 0.5
+          },
+          "position_m": [
+            199.995,
+            0.0,
+            1.5
+          ],
+          "orientation": {
+            "bearing_deg": 0,
+            "downtilt_deg": 0,
+            "slant_deg": 0
+          }
+        }
+      },
+      "expected": {
+        "path_loss_db": "89.56928978664894657050492079354215269571546703823949415389202097937329",
+        "gnb": {
+          "element_gain_dbi": "7.872437376108446138139159319954339765112832885146647766858740957480639",
+          "array_power_gain_linear": "16.0",
+          "total_gain_dbi": "19.91363720266769394668871510893406083584042814363098941927583940256497"
+        },
+        "ue": {
+          "element_gain_dbi": "-22.0",
+          "array_power_gain_linear": "1.0",
+          "total_gain_dbi": "-22.0"
+        },
+        "received_signal_dbm": "-45.65565258398125262381620568460809185987503889460850473461618157680832",
+        "received_signal_w": "0.00000002719159866240468354543325298870579968442500017665682185470282452487722",
+        "noise_dbm": "-93.96488723758829246468366678614536994442140564534137280264056766659683",
+        "noise_w": "0.0000000000004013389186937507147487642562097378240416151035286014086766582604099103",
+        "snr_db": "48.3092346536070398408674611015372780845463667507328680680243860897885"
+      }
+    },
+    {
+      "ue_id": "ue_2",
+      "tick": 0,
+      "t_s": 0.0,
+      "ue_position_m": [
+        150.0,
+        100.0,
+        1.5
+      ],
+      "configuration": {
+        "schema_version": 2,
+        "kind": "link.uma-los.timeline",
+        "carrier_hz": 3500000000,
+        "polarization": "matched-single",
+        "model": {
+          "id": "uma-los-link-budget",
+          "revision": "uma-los-timeline-v3"
+        },
+        "radio": {
+          "subcarrier_spacing_hz": 30000,
+          "channel_bandwidth_hz": 20000000,
+          "total_conducted_power_dbm": 46,
+          "source_temperature_k": 290,
+          "ue_noise_figure_db": 7
+        },
+        "nodes": {
+          "gnb": {
+            "panel": {
+              "rows": 4,
+              "columns": 4,
+              "horizontal_spacing_wavelengths": 0.5,
+              "vertical_spacing_wavelengths": 0.5
+            }
+          },
+          "ue_1": {
+            "panel": {
+              "rows": 1,
+              "columns": 1,
+              "horizontal_spacing_wavelengths": 0.5,
+              "vertical_spacing_wavelengths": 0.5
+            }
+          },
+          "ue_2": {
+            "panel": {
+              "rows": 1,
+              "columns": 1,
+              "horizontal_spacing_wavelengths": 0.5,
+              "vertical_spacing_wavelengths": 0.5
+            }
+          }
+        },
+        "gnb": {
+          "panel": {
+            "rows": 4,
+            "columns": 4,
+            "horizontal_spacing_wavelengths": 0.5,
+            "vertical_spacing_wavelengths": 0.5
+          },
+          "position_m": [
+            0,
+            0,
+            25
+          ],
+          "orientation": {
+            "bearing_deg": 0,
+            "downtilt_deg": 0,
+            "slant_deg": 0
+          }
+        },
+        "ue": {
+          "panel": {
+            "rows": 1,
+            "columns": 1,
+            "horizontal_spacing_wavelengths": 0.5,
+            "vertical_spacing_wavelengths": 0.5
+          },
+          "position_m": [
+            150.0,
+            100.0,
+            1.5
+          ],
+          "orientation": {
+            "bearing_deg": 0,
+            "downtilt_deg": 0,
+            "slant_deg": 0
+          }
+        }
+      },
+      "expected": {
+        "path_loss_db": "88.59257220606530853232280891968030590799591742971184178378471771562916",
+        "gnb": {
+          "element_gain_dbi": "4.619609061540347544443021866954396310404327662362374803226322157393053",
+          "array_power_gain_linear": "16.0",
+          "total_gain_dbi": "16.66080888809959535299257765593411738113192292084671645564342060247738"
+        },
+        "ue": {
+          "element_gain_dbi": "-22.0",
+          "array_power_gain_linear": "1.0",
+          "total_gain_dbi": "-22.0"
+        },
+        "received_signal_dbm": "-47.93176331796571317933023126374618852686399450886512532814129711315178",
+        "received_signal_w": "0.00000001609991815243180158255510871520711516356195315936813443810645900501712",
+        "noise_dbm": "-93.96488723758829246468366678614536994442140564534137280264056766659683",
+        "noise_w": "0.0000000000004013389186937507147487642562097378240416151035286014086766582604099103",
+        "snr_db": "46.03312391962257928535343552239918141755741113647624747449927055344505"
+      }
+    },
+    {
+      "ue_id": "ue_2",
+      "tick": 10000,
+      "t_s": 5.0,
+      "ue_position_m": [
+        150.0,
+        100.0,
+        1.5
+      ],
+      "configuration": {
+        "schema_version": 2,
+        "kind": "link.uma-los.timeline",
+        "carrier_hz": 3500000000,
+        "polarization": "matched-single",
+        "model": {
+          "id": "uma-los-link-budget",
+          "revision": "uma-los-timeline-v3"
+        },
+        "radio": {
+          "subcarrier_spacing_hz": 30000,
+          "channel_bandwidth_hz": 20000000,
+          "total_conducted_power_dbm": 46,
+          "source_temperature_k": 290,
+          "ue_noise_figure_db": 7
+        },
+        "nodes": {
+          "gnb": {
+            "panel": {
+              "rows": 4,
+              "columns": 4,
+              "horizontal_spacing_wavelengths": 0.5,
+              "vertical_spacing_wavelengths": 0.5
+            }
+          },
+          "ue_1": {
+            "panel": {
+              "rows": 1,
+              "columns": 1,
+              "horizontal_spacing_wavelengths": 0.5,
+              "vertical_spacing_wavelengths": 0.5
+            }
+          },
+          "ue_2": {
+            "panel": {
+              "rows": 1,
+              "columns": 1,
+              "horizontal_spacing_wavelengths": 0.5,
+              "vertical_spacing_wavelengths": 0.5
+            }
+          }
+        },
+        "gnb": {
+          "panel": {
+            "rows": 4,
+            "columns": 4,
+            "horizontal_spacing_wavelengths": 0.5,
+            "vertical_spacing_wavelengths": 0.5
+          },
+          "position_m": [
+            0,
+            0,
+            25
+          ],
+          "orientation": {
+            "bearing_deg": 0,
+            "downtilt_deg": 0,
+            "slant_deg": 0
+          }
+        },
+        "ue": {
+          "panel": {
+            "rows": 1,
+            "columns": 1,
+            "horizontal_spacing_wavelengths": 0.5,
+            "vertical_spacing_wavelengths": 0.5
+          },
+          "position_m": [
+            150.0,
+            100.0,
+            1.5
+          ],
+          "orientation": {
+            "bearing_deg": 0,
+            "downtilt_deg": 0,
+            "slant_deg": 0
+          }
+        }
+      },
+      "expected": {
+        "path_loss_db": "88.59257220606530853232280891968030590799591742971184178378471771562916",
+        "gnb": {
+          "element_gain_dbi": "4.619609061540347544443021866954396310404327662362374803226322157393053",
+          "array_power_gain_linear": "16.0",
+          "total_gain_dbi": "16.66080888809959535299257765593411738113192292084671645564342060247738"
+        },
+        "ue": {
+          "element_gain_dbi": "-22.0",
+          "array_power_gain_linear": "1.0",
+          "total_gain_dbi": "-22.0"
+        },
+        "received_signal_dbm": "-47.93176331796571317933023126374618852686399450886512532814129711315178",
+        "received_signal_w": "0.00000001609991815243180158255510871520711516356195315936813443810645900501712",
+        "noise_dbm": "-93.96488723758829246468366678614536994442140564534137280264056766659683",
+        "noise_w": "0.0000000000004013389186937507147487642562097378240416151035286014086766582604099103",
+        "snr_db": "46.03312391962257928535343552239918141755741113647624747449927055344505"
+      }
+    },
+    {
+      "ue_id": "ue_2",
+      "tick": 19999,
+      "t_s": 9.9995,
+      "ue_position_m": [
+        150.0,
+        100.0,
+        1.5
+      ],
+      "configuration": {
+        "schema_version": 2,
+        "kind": "link.uma-los.timeline",
+        "carrier_hz": 3500000000,
+        "polarization": "matched-single",
+        "model": {
+          "id": "uma-los-link-budget",
+          "revision": "uma-los-timeline-v3"
+        },
+        "radio": {
+          "subcarrier_spacing_hz": 30000,
+          "channel_bandwidth_hz": 20000000,
+          "total_conducted_power_dbm": 46,
+          "source_temperature_k": 290,
+          "ue_noise_figure_db": 7
+        },
+        "nodes": {
+          "gnb": {
+            "panel": {
+              "rows": 4,
+              "columns": 4,
+              "horizontal_spacing_wavelengths": 0.5,
+              "vertical_spacing_wavelengths": 0.5
+            }
+          },
+          "ue_1": {
+            "panel": {
+              "rows": 1,
+              "columns": 1,
+              "horizontal_spacing_wavelengths": 0.5,
+              "vertical_spacing_wavelengths": 0.5
+            }
+          },
+          "ue_2": {
+            "panel": {
+              "rows": 1,
+              "columns": 1,
+              "horizontal_spacing_wavelengths": 0.5,
+              "vertical_spacing_wavelengths": 0.5
+            }
+          }
+        },
+        "gnb": {
+          "panel": {
+            "rows": 4,
+            "columns": 4,
+            "horizontal_spacing_wavelengths": 0.5,
+            "vertical_spacing_wavelengths": 0.5
+          },
+          "position_m": [
+            0,
+            0,
+            25
+          ],
+          "orientation": {
+            "bearing_deg": 0,
+            "downtilt_deg": 0,
+            "slant_deg": 0
+          }
+        },
+        "ue": {
+          "panel": {
+            "rows": 1,
+            "columns": 1,
+            "horizontal_spacing_wavelengths": 0.5,
+            "vertical_spacing_wavelengths": 0.5
+          },
+          "position_m": [
+            150.0,
+            100.0,
+            1.5
+          ],
+          "orientation": {
+            "bearing_deg": 0,
+            "downtilt_deg": 0,
+            "slant_deg": 0
+          }
+        }
+      },
+      "expected": {
+        "path_loss_db": "88.59257220606530853232280891968030590799591742971184178378471771562916",
+        "gnb": {
+          "element_gain_dbi": "4.619609061540347544443021866954396310404327662362374803226322157393053",
+          "array_power_gain_linear": "16.0",
+          "total_gain_dbi": "16.66080888809959535299257765593411738113192292084671645564342060247738"
+        },
+        "ue": {
+          "element_gain_dbi": "-22.0",
+          "array_power_gain_linear": "1.0",
+          "total_gain_dbi": "-22.0"
+        },
+        "received_signal_dbm": "-47.93176331796571317933023126374618852686399450886512532814129711315178",
+        "received_signal_w": "0.00000001609991815243180158255510871520711516356195315936813443810645900501712",
+        "noise_dbm": "-93.96488723758829246468366678614536994442140564534137280264056766659683",
+        "noise_w": "0.0000000000004013389186937507147487642562097378240416151035286014086766582604099103",
+        "snr_db": "46.03312391962257928535343552239918141755741113647624747449927055344505"
+      }
+    }
+  ]
+}

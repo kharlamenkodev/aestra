@@ -12,6 +12,7 @@ const CATALOG: Scenario[] = [
     tags: ["timeline", "uma-los", "move-away"],
     trajectory: "linear-x",
     tick_count: 20_000,
+    ue_count: 1,
   },
   {
     id: "perpendicular-crossing",
@@ -20,6 +21,16 @@ const CATALOG: Scenario[] = [
     tags: ["timeline", "uma-los", "boresight-crossing"],
     trajectory: "linear-y",
     tick_count: 30_000,
+    ue_count: 1,
+  },
+  {
+    id: "two-ue",
+    label: "Two UEs",
+    description: "One UE moves away while a second UE stays stationary.",
+    tags: ["timeline", "uma-los", "multi-ue"],
+    trajectory: "linear-x-plus-static",
+    tick_count: 20_000,
+    ue_count: 2,
   },
 ];
 
@@ -82,12 +93,14 @@ describe("NewSimulationModal", () => {
     expect({
       moveAway: cardText("Move Away"),
       crossing: cardText("Perpendicular Crossing"),
+      twoUe: cardText("Two UEs"),
     }).toEqual({
       moveAway: [
         "timeline",
         "uma-los",
         "move-away",
         "20 000 ticks",
+        "1 UE",
         "A UE moves away from a fixed gNodeB along the x-axis.",
         "linear-x",
         "Start simulation",
@@ -97,8 +110,19 @@ describe("NewSimulationModal", () => {
         "uma-los",
         "boresight-crossing",
         "30 000 ticks",
+        "1 UE",
         "A UE crosses the gNodeB boresight perpendicularly.",
         "linear-y",
+        "Start simulation",
+      ],
+      twoUe: [
+        "timeline",
+        "uma-los",
+        "multi-ue",
+        "20 000 ticks",
+        "2 UEs",
+        "One UE moves away while a second UE stays stationary.",
+        "linear-x-plus-static",
         "Start simulation",
       ],
     });

@@ -85,6 +85,7 @@ export type Scenario = {
   tags: string[];
   trajectory: string;
   tick_count: number;
+  ue_count: number;
 };
 
 export function listScenarios(): Promise<Scenario[]> {
@@ -122,6 +123,7 @@ export type JobError = {
 export type ResolvedConfiguration = {
   kind?: string;
   radio?: { subcarrier_spacing_hz?: number };
+  ue_count?: number;
 };
 
 export type JobDetail = {

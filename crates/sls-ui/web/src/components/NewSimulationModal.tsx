@@ -9,6 +9,10 @@ function grouped(value: number): string {
   return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 }
 
+function ueLabel(count: number): string {
+  return `${grouped(count)} UE${count === 1 ? "" : "s"}`;
+}
+
 function ScenarioCard(
   { scenario, submitting, onStart }: {
     scenario: Scenario;
@@ -21,6 +25,7 @@ function ScenarioCard(
       <div className="preset-tags">
         {scenario.tags.map((tag) => <span key={tag} className="tag">{tag}</span>)}
         <span className="tag">{grouped(scenario.tick_count)} ticks</span>
+        <span className="tag">{ueLabel(scenario.ue_count)}</span>
       </div>
       <div className="preset-name">{scenario.label}</div>
       <p className="preset-desc muted">{scenario.description}</p>

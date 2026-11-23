@@ -150,6 +150,7 @@ describe("api", () => {
       tags: ["timeline"],
       trajectory: "linear-x",
       tick_count: 20_000,
+      ue_count: 1,
     }];
     fetchMock.mockResolvedValueOnce(jsonResponse(served));
 

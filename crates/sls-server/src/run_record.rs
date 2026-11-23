@@ -1,6 +1,6 @@
 use crate::Failure;
 use crate::record_schema::{ObservationSchemas, ObservationValidity};
-use crate::workload::{Configuration, Evaluation, Workload};
+use crate::workload::{Configuration, Evaluation, ObservationLayout, Workload};
 use serde::Deserialize;
 use serde_json::Value;
 use std::path::Path;
@@ -90,19 +90,42 @@ impl StoredRun<'_> {
             OffsetDateTime::parse(timestamp, &Rfc3339)?;
         }
         let mut admitted = record.configuration.clone();
-        let tick_count = if timeline {
-            admitted
+        let (tick_count, ue_count) = if timeline {
+            let object = admitted
                 .as_object_mut()
-                .ok_or("persisted configuration must be an object")?
-                .remove("tick_count")
+                .ok_or("persisted configuration must be an object")?;
+            (object.remove("tick_count"), object.remove("ue_count"))
         } else {
-            None
+            (None, None)
         };
         let input = Configuration::deserialize(&admitted)?;
         let workload = Workload::new(input);
         let resolved = workload.resolved()?;
         if resolved != admitted {
             return Err("persisted configuration must contain complete resolved inputs".into());
+        }
+        if timeline {
+            if tick_count
+                .as_ref()
+                .and_then(Value::as_u64)
+                .is_none_or(|count| count == 0)
+            {
+                return Err("invalid persisted tick_count".into());
+            }
+            let ue_count = ue_count
+                .as_ref()
+                .and_then(Value::as_u64)
+                .filter(|count| *count > 0)
+                .ok_or("invalid persisted ue_count")?;
+            let roster = record.configuration["nodes"]
+                .as_object()
+                .ok_or("persisted timeline has no node roster")?
+                .keys()
+                .filter(|name| *name != "gnb")
+                .count();
+            if u64::try_from(roster)? != ue_count {
+                return Err("persisted ue_count differs from the node roster".into());
+            }
         }
         let mut expected = workload.provenance();
         expected
@@ -316,8 +339,9 @@ impl<'a> StoredResult<'a> {
         }
     }
     /// Validate one persisted result. Thorough validation additionally reads the
-    /// timeline result CSV, checking readability, row count and tick order; listing
-    /// validation checks the summary and CSV existence.
+    /// timeline result CSV, checking readability, the checked observation-count
+    /// summary and the complete ordered `(tick, ue_id)` identity sequence;
+    /// listing validation checks the summary and CSV existence.
     fn validate(&self, thorough: bool) -> Result<(), Failure> {
         let kind = self.configuration["kind"]
             .as_str()
@@ -341,7 +365,15 @@ impl<'a> StoredResult<'a> {
             let ticks = self.configuration["tick_count"]
                 .as_u64()
                 .ok_or("persisted timeline has no tick_count")?;
-            if summary != ticks {
+            let ue_count = self.configuration["ue_count"]
+                .as_u64()
+                .ok_or("persisted timeline has no ue_count")?;
+            // The result summary is the number of link observations: the tick
+            // count times the UE count, distinct from either dimension alone.
+            let expected = ticks
+                .checked_mul(ue_count)
+                .ok_or("persisted timeline counts overflow")?;
+            if summary != expected {
                 return Err("persisted result row count differs from snapshot".into());
             }
             if let Some(directory) = self.directory {
@@ -362,20 +394,48 @@ impl<'a> StoredResult<'a> {
                                 .into(),
                         );
                     }
-                    if csv.header.first().map(String::as_str) != Some("tick [1]") {
-                        return Err("stored result header is not the timeline header".into());
+                    let layout: Vec<String> = crate::workload::TimelineLayout::new()
+                        .columns()
+                        .iter()
+                        .map(|column| column.label())
+                        .collect();
+                    if csv.header != layout {
+                        return Err(
+                            "stored result header is not the current timeline header".into()
+                        );
                     }
                     if csv.rows.len() as u64 != summary {
                         return Err(
                             "stored result row count differs from the persisted summary".into()
                         );
                     }
-                    // The leading `tick` column must be strictly increasing from 0.
-                    for (index, row) in csv.rows.iter().enumerate() {
+                    // Row ordinal r describes tick r / M and UE ids[r % M]:
+                    // every (tick, ue_id) pair exactly once, in canonical
+                    // tick-major, lexicographic-UE order.
+                    let mut ids: Vec<&str> = self.configuration["nodes"]
+                        .as_object()
+                        .ok_or("persisted timeline has no node roster")?
+                        .keys()
+                        .map(String::as_str)
+                        .filter(|name| *name != "gnb")
+                        .collect();
+                    ids.sort_unstable();
+                    let width = layout.len();
+                    for (ordinal, row) in csv.rows.iter().enumerate() {
+                        let ordinal = u64::try_from(ordinal)?;
+                        if row.len() != width {
+                            return Err(
+                                "stored result row width differs from the timeline header".into()
+                            );
+                        }
+                        let ue = usize::try_from(ordinal % ue_count)?;
                         if row.first().and_then(|cell| cell.parse::<u64>().ok())
-                            != Some(index as u64)
+                            != Some(ordinal / ue_count)
                         {
                             return Err("stored result row tick mismatch".into());
+                        }
+                        if row.get(2).map(String::as_str) != ids.get(ue).copied() {
+                            return Err("stored result row ue_id mismatch".into());
                         }
                     }
                 }

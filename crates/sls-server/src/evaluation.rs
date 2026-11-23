@@ -30,9 +30,10 @@ pub trait JobEvaluation: Send + Sync {
     /// Evaluate the immutable admitted snapshot, cooperating at each point boundary.
     /// `directory` is the project-local job storage holding the admitted job record and,
     /// for a timeline job, receiving the one job-owned `.csv` result written one row per
-    /// evaluated tick. A timeline job is evaluated from the shared parsed in-memory
-    /// frames selected by its recorded `scenario_id`; a record without a resolvable
-    /// scenario identity is a damaged record and fails without opening any file.
+    /// evaluated (tick, ue_id) observation in canonical order. A timeline job is evaluated
+    /// from the shared parsed in-memory frames selected by its recorded `scenario_id`; a
+    /// record without a resolvable scenario identity is a damaged record and fails without
+    /// opening any file.
     /// Complete requires every point and final progress; cancelled exposes no partial table.
     /// Runtime failures terminate the boot. Other failures terminate this job and release the queue.
     /// An unwinding evaluator must release its owned resources and remain usable for the next job;

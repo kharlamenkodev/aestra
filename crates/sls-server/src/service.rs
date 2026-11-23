@@ -416,7 +416,7 @@ impl Routing for Routes<'_> {
                 json!({"server_id":self.record.server_id,
                 "server_version":env!("CARGO_PKG_VERSION"),"api_major":1,"state":"ready",
                 "features":{"job_submission":true,"cancellation":true,"durable_jobs":true},
-                "supported_workloads":[{"kind":"link.uma-los.timeline","schema_versions":[2]}],"model_revisions":[{"model_id":"uma-los-link-budget","revision":"uma-los-budget-v1"},{"model_id":"3gpp-element","revision":"tr38901-19.1.0-v1"},{"model_id":"3gpp-element","revision":"tr38901-19.1.0-orientation-v1"},{"model_id":"3gpp-array","revision":"tr38901-19.1.0-array-v1"},{"model_id":"3gpp-uma-los","revision":"tr38901-19.1.0-uma-los-v1"},{"model_id":"uma-los-link-budget","revision":"uma-los-distance-v1"},{"model_id":"uma-los-link-budget","revision":"uma-los-timeline-v2"}]}),
+                "supported_workloads":[{"kind":"link.uma-los.timeline","schema_versions":[2]}],"model_revisions":[{"model_id":"uma-los-link-budget","revision":"uma-los-budget-v1"},{"model_id":"3gpp-element","revision":"tr38901-19.1.0-v1"},{"model_id":"3gpp-element","revision":"tr38901-19.1.0-orientation-v1"},{"model_id":"3gpp-array","revision":"tr38901-19.1.0-array-v1"},{"model_id":"3gpp-uma-los","revision":"tr38901-19.1.0-uma-los-v1"},{"model_id":"uma-los-link-budget","revision":"uma-los-distance-v1"},{"model_id":"uma-los-link-budget","revision":"uma-los-timeline-v3"}]}),
                 false,
             ),
             ("GET", "/v1/openapi.json") => match serde_json::from_str(include_str!(

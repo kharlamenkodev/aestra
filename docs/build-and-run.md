@@ -61,7 +61,7 @@ is no crates.io release).
 ## Run
 
 All commands share one loopback server per user, discovered or started automatically. The server
-owns the two bundled scenarios and stores each project's run records and results under that
+owns the three bundled scenarios and stores each project's run records and results under that
 project's `.sls/` directory.
 
 | Command                        | What it does                                                                    |
@@ -88,15 +88,17 @@ The UI offers:
 - a project picker that browses this machine's directories (recents are remembered and
   auto-reopened);
 - a simulation list with state filters, live progress, and cancel;
-- the two bundled server-owned scenarios under "New Simulation": **Move Away** (the committed
-  20 000-tick evaluation scenario) and **Perpendicular Crossing** (the 30 000-tick
-  boresight-crossing template) — parameters are fixed in this version;
+- the three bundled server-owned scenarios under "New Simulation": **Move Away** (the committed
+  20 000-tick evaluation scenario), **Perpendicular Crossing** (the 30 000-tick
+  boresight-crossing template) and **Two UEs** (20 000 ticks, one moving and one stationary UE,
+  40 000 independent observations) — parameters are fixed in this version;
 - a per-simulation dashboard with timestamps, the frozen resolved configuration and provenance,
   and a Copy Job ID button;
 - a Shutdown button (refused while jobs are active) and a connection banner with Retry.
 
 A succeeded run's result is the job-owned CSV file `.sls/jobs/<job-id>.csv` in the project
-directory — self-describing, one row per tick — which you read and plot offline; see
+directory — self-describing, one row per (tick, ue_id) observation with the ue_id identity
+column — which you read and plot offline; see
 [the evaluation scenario README](science/reference/scenario/README.md) for a worked end-to-end
 example. Results are not served over HTTP.
 

@@ -17,8 +17,8 @@ use sls_core::{
     Parameters, Response,
 };
 pub(crate) use timeline::{
-    ScenarioParsing, ScenarioText, TickFrames, TimelineEvaluation, TimelineInput, TimelineScenario,
-    TimelineWorkload,
+    ObservationLayout, ScenarioParsing, ScenarioText, TickFrames, TimelineEvaluation,
+    TimelineInput, TimelineLayout, TimelineScenario, TimelineWorkload,
 };
 
 #[derive(Deserialize)]
@@ -164,7 +164,7 @@ impl Workload {
                 &input.model,
                 input.schema_version,
                 "uma-los-link-budget",
-                "uma-los-timeline-v2",
+                "uma-los-timeline-v3",
             ),
         }
     }

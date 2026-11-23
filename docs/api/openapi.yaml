@@ -10,7 +10,8 @@ info:
     never served over HTTP. Reopening a project after restart fails unfinished prior-boot jobs with
     server_interrupted without resuming computation. Complete terminal snapshots remain immutable. A
     succeeded job's result is one job-owned CSV file in the project's job store, written incrementally
-    per tick; the persisted record holds only a row-count summary. Mutations require application/json
+    per (tick, ue_id) observation with the ue_id identity column; the persisted record holds only the
+    checked tick-times-UE row-count summary. Mutations require application/json
     and Content-Length <=65536. Responses include X-Request-Id and Cache-Control: no-store."
 servers:
   - url: http://127.0.0.1:{port}
@@ -74,9 +75,10 @@ paths:
         default:
           $ref: "#/components/responses/Problem"
       description: "job_submission is true; cancellation is true; durable_jobs is true.
-        The only supported workload is link.uma-los.timeline, model uma-los-link-budget, revision uma-los-timeline-v2,
-        launched by scenario id: each committed tick is evaluated with the accepted link budget, with
-        cooperative per-tick progress and cancellation. The ingredient models remain implemented internally
+        The only supported workload is link.uma-los.timeline, model uma-los-link-budget, revision uma-los-timeline-v3,
+        launched by scenario id: each committed tick is evaluated for every rostered UE with the accepted
+        link budget at the full configured conducted power, with cooperative per-tick progress and
+        cancellation. The ingredient models remain implemented internally
         and stay listed under model_revisions as scientific provenance."
   /v1/openapi.json:
     get:
@@ -111,7 +113,7 @@ paths:
       responses:
         "200":
           description: "Metadata for each bundled scenario: id, label, description, tags, trajectory,
-            and tick_count. No configuration or tick content is ever returned."
+            tick_count and the roster-derived ue_count. No configuration or tick content is ever returned."
           content:
             application/json:
               schema:
@@ -311,8 +313,9 @@ paths:
       responses:
         "202":
           description: The scenario configuration and provenance were resolved from the parsed catalog
-            definition, the known tick count was recorded under configuration.tick_count and progress.total_points,
-            and the job was enqueued immediately; no per-job .ticks store is materialized.
+            definition, the known tick count and the roster-derived UE count were recorded under
+            configuration.tick_count, configuration.ue_count and progress.total_points (ticks), and the
+            job was enqueued immediately; no per-job .ticks store is materialized.
           content:
             application/json:
               schema:
@@ -328,9 +331,10 @@ paths:
           $ref: "#/components/responses/Problem"
       description: "Atomic scenario launch — the only public job admission. The server owns the scenario
         TOML: it parses the definition once at startup, admits the resolved configuration with scenario_id
-        and scenario_label recorded on the job, sets the known tick count, and enqueues immediately. Evaluation
-        reads the shared parsed in-memory tick frames; the succeeded result is served by the existing
-        /result path."
+        and scenario_label recorded on the job, sets the known tick count and the roster-derived UE count,
+        and enqueues immediately. Evaluation reads the shared parsed in-memory tick frames and evaluates
+        every rostered UE independently at full configured power; the succeeded result is served by the
+        existing /result path."
   /v1/projects/{project_id}/jobs/{job_id}/cancel:
     post:
       operationId: cancelJob
@@ -772,6 +776,11 @@ components:
         tick_count:
           type: integer
           minimum: 1
+        ue_count:
+          type: integer
+          minimum: 1
+          description: Number of UEs derived from the validated node roster (every node
+            except the reserved gnb identity); computed at catalog load, never authored.
       required:
         - id
         - label
@@ -779,6 +788,7 @@ components:
         - tags
         - trajectory
         - tick_count
+        - ue_count
       additionalProperties: false
     Problem:
       type: object
@@ -981,7 +991,7 @@ components:
                   - tr38901-19.1.0-uma-los-v1
                   - uma-los-budget-v1
                   - uma-los-distance-v1
-                  - uma-los-timeline-v2
+                  - uma-los-timeline-v3
             required:
               - model_id
               - revision
@@ -2161,8 +2171,9 @@ components:
       required:
         - rows
       additionalProperties: false
-      description: Complete per-tick time series in tick order; no partial success, no row pagination
-        and no fabricated row. Ticks failing the accepted link budget fail the job without a result; cancellations
+      description: Complete per-(tick, ue_id) observation series in canonical tick-major,
+        lexicographic-UE order; no partial success, no row pagination and no fabricated row.
+        Observations failing the accepted link budget fail the job without a result; cancellations
         expose no partial table. Job-list cursors are separate.
     TimelineResultSummary:
       type: object
@@ -2170,14 +2181,16 @@ components:
         rows:
           type: integer
           minimum: 1
-          description: The number of evaluated ticks; the ordered rows themselves live in the job-owned
-            CSV result store beside the job record.
+          description: The number of evaluated link observations, tick_count times ue_count;
+            the ordered rows themselves live in the job-owned CSV result store beside the job
+            record, one row per (tick, ue_id) with the ue_id identity column.
       required:
         - rows
       additionalProperties: false
       description: The persisted result of a succeeded timeline job. A succeeded record whose result store
-        is missing, shorter than the summary, or corrupt is rejected as an invalid_run_record, so a terminal
-        record can never silently point at an absent table.
+        is missing, shorter than the checked tick times UE summary, carries a noncanonical
+        (tick, ue_id) sequence, or is corrupt is rejected as an invalid_run_record, so a terminal
+        record can never silently point at an absent or incomplete table.
     TimelineRow:
       type: object
       properties:
@@ -2187,6 +2200,9 @@ components:
         t_s:
           type: number
           minimum: 0
+        ue_id:
+          type: string
+          minLength: 1
         gnb_position_m:
           $ref: "#/components/schemas/PositionMeters"
         ue_position_m:
@@ -2222,6 +2238,7 @@ components:
       required:
         - tick
         - t_s
+        - ue_id
         - gnb_position_m
         - ue_position_m
         - gnb_orientation
@@ -2239,10 +2256,11 @@ components:
         - bandwidth_convention
         - noise_convention
       additionalProperties: false
-      description: One ordered slot-aligned tick evaluated with the accepted UMa LOS link budget. gNodeB
-        steering is automatic geometric tracking toward the effective UE position; the UE stays local-boresight.
-        t_s is the tick index times the slot duration derived from radio.subcarrier_spacing_hz; no timestamp
-        is stored.
+      description: One ordered (tick, ue_id) observation evaluated with the accepted UMa LOS link
+        budget at the full configured conducted power, independent of every other UE. gNodeB
+        steering is automatic geometric tracking toward this UE's effective position; the UE stays
+        local-boresight with its own antenna configuration. t_s is the tick index times the slot
+        duration derived from radio.subcarrier_spacing_hz; no timestamp is stored.
     TimelineResolvedConfiguration:
       type: object
       properties:
@@ -2256,7 +2274,7 @@ components:
             id:
               const: uma-los-link-budget
             revision:
-              const: uma-los-timeline-v2
+              const: uma-los-timeline-v3
           required:
             - id
             - revision
@@ -2272,13 +2290,19 @@ components:
           properties:
             gnb:
               $ref: "#/components/schemas/TimelineResolvedNode"
-            ue:
-              $ref: "#/components/schemas/TimelineResolvedNode"
-          additionalProperties: false
+          additionalProperties:
+            $ref: "#/components/schemas/TimelineResolvedNode"
+          description: The fixed node roster: the reserved gnb identity plus one UE entry per
+              remaining key, each with its own antenna configuration and stable string identity.
         tick_count:
           type: integer
           minimum: 1
           description: Number of tick frames, recorded at admission from the server-owned catalog scenario.
+        ue_count:
+          type: integer
+          minimum: 1
+          description: Number of UEs, recorded at admission from the validated roster; the
+            roster itself remains authoritative and ue_count is rejected when client-authored.
       required:
         - schema_version
         - kind
@@ -2293,7 +2317,8 @@ components:
         the model revision and polarization are pinned; nodes keep antenna configuration only, with no
         poses. The ordered tick frames come from the shared parsed catalog scenario and carry the complete
         position and orientation of every node in every frame; they are read one at a time during execution;
-        no per-job tick store is materialized.
+        no per-job tick store is materialized. At admission the server records the known tick_count and
+        the roster-derived ue_count under configuration.
     TimelineResolvedNode:
       type: object
       properties:
@@ -2314,7 +2339,7 @@ components:
         model_id:
           const: uma-los-link-budget
         model_revision:
-          const: uma-los-timeline-v2
+          const: uma-los-timeline-v3
         antenna:
           $ref: "#/components/schemas/ModelProvenance"
         propagation:
@@ -2337,6 +2362,8 @@ components:
             type: string
         time_convention:
           const: slot-aligned-ticks-v1
+        link_interpretation:
+          const: independent-full-power-links-v1
       required:
         - engine_version
         - model_id
@@ -2351,10 +2378,11 @@ components:
         - subcarrier_spacing_role
         - references
         - time_convention
+        - link_interpretation
       additionalProperties: false
-      description: Accepted link-budget provenance plus the slot-aligned tick time convention; tick time
-        derives from the tick index and the slot duration implied by subcarrier_spacing_hz, and no timestamp
-        is stored.
+      description: Accepted link-budget provenance plus the slot-aligned tick time convention and the
+        independent-full-power-link interpretation; tick time derives from the tick index and the slot
+        duration implied by subcarrier_spacing_hz, and no timestamp is stored.
   responses:
     Problem:
       description: Request or operation failed; inspect the stable code, not human-readable wording.

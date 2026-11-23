@@ -75,6 +75,7 @@ impl<'a> CsvObservation<'a> {
 pub(super) struct EvaluationWorkflow<'a> {
     project: &'a Path,
     client: &'a HttpClient,
+    scenario_id: &'a str,
     // The peak-RSS observation reads procfs, which exists only on Linux; other
     // platforms neither run the memory test nor carry the service PID.
     #[cfg(target_os = "linux")]
@@ -87,20 +88,28 @@ impl<'a> EvaluationWorkflow<'a> {
         project: &'a Path,
         client: &'a HttpClient,
         server_pid: Option<u32>,
+        scenario_id: &'a str,
         result_table: bool,
     ) -> Self {
         Self {
             project,
             client,
+            scenario_id,
             server_pid,
             result_table,
         }
     }
     #[cfg(not(target_os = "linux"))]
-    pub(super) fn new(project: &'a Path, client: &'a HttpClient, result_table: bool) -> Self {
+    pub(super) fn new(
+        project: &'a Path,
+        client: &'a HttpClient,
+        scenario_id: &'a str,
+        result_table: bool,
+    ) -> Self {
         Self {
             project,
             client,
+            scenario_id,
             result_table,
         }
     }
@@ -112,7 +121,10 @@ impl<'a> EvaluationWorkflow<'a> {
             .as_str()
             .ok_or("project ID missing")?
             .to_owned();
-        let path = format!("/v1/projects/{project_id}/scenarios/move-away/jobs");
+        let path = format!(
+            "/v1/projects/{project_id}/scenarios/{}/jobs",
+            self.scenario_id
+        );
         let (status, admitted) = self.client.exchange("POST", &path, Some(&json!({})))?;
         let identifier = admitted["id"]
             .as_str()
@@ -177,7 +189,7 @@ impl Observation for EvaluationWorkflow<'_> {
             "launch_status": launch_status,
             "identifier": identifier,
             "state": job["state"],
-            "reported_ticks": job["result"]["rows"],
+            "reported_rows": job["result"]["rows"],
             "total_points": job["progress"]["total_points"],
         });
         #[cfg(target_os = "linux")]
@@ -200,6 +212,7 @@ impl Observation for EvaluationWorkflow<'_> {
                 json!({
                     "tick": row["tick"],
                     "t_s": row["t_s"],
+                    "ue_id": row["ue_id"],
                     "ue_position_m": [
                         row["ue_position_m_x"],
                         row["ue_position_m_y"],
@@ -225,6 +238,33 @@ impl Observation for EvaluationWorkflow<'_> {
                 "rows": rows.len(),
                 "columns": columns,
             });
+            if self.scenario_id == "two-ue" {
+                // One sample per committed reference (tick, UE): ordinals are
+                // tick-major with the two UEs in lexicographic order.
+                let sample = |ordinal: usize| -> Result<Value, Failure> {
+                    let row = rows.get(ordinal).ok_or("sample row missing")?;
+                    Ok(json!({
+                        "ue_id": row["ue_id"],
+                        "tick": row["tick"],
+                        "t_s": row["t_s"],
+                        "ue_position_m": [
+                            row["ue_position_m_x"],
+                            row["ue_position_m_y"],
+                            row["ue_position_m_z"],
+                        ],
+                        "path_loss_db": row["propagation_path_loss_db"],
+                        "snr_db": row["snr_db"],
+                    }))
+                };
+                observation["samples"] = json!([
+                    sample(0)?,
+                    sample(1)?,
+                    sample(20_000)?,
+                    sample(20_001)?,
+                    sample(39_998)?,
+                    sample(39_999)?,
+                ]);
+            }
         }
         Ok(observation)
     }

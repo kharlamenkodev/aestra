@@ -9,10 +9,15 @@ type ScenarioMetadata = {
   tags: string[];
   trajectory: string;
   tick_count: number;
+  ue_count: number;
 };
 
 function tickChip(tickCount: number): string {
   return `${String(tickCount).replace(/\B(?=(\d{3})+(?!\d))/g, " ")} ticks`;
+}
+
+function ueChip(ueCount: number): string {
+  return `${ueCount} UE${ueCount === 1 ? "" : "s"}`;
 }
 
 test("D15: the New Simulation modal lists exactly the scenarios served by the catalog", async ({ page }) => {
@@ -33,6 +38,7 @@ test("D15: the New Simulation modal lists exactly the scenarios served by the ca
         await expect(card.locator(".tag")).toHaveText([
           ...scenario.tags,
           tickChip(scenario.tick_count),
+          ueChip(scenario.ue_count),
         ]);
         await expect(card.locator(".preset-desc")).toHaveText(scenario.description);
         await expect(card.locator(".preset-path")).toHaveText(scenario.trajectory);

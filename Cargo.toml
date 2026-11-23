@@ -29,6 +29,14 @@ all = { level = "warn", priority = -1 }
 [profile.dev.package.toml]
 opt-level = 3
 
+# The server owns the committed catalog: every boot parses tens of thousands
+# of typed tick frames, so the server library is optimized in development
+# builds exactly like the TOML/serde dependencies above whenever it is built
+# as a dependency unit (the CLI/server binaries and integration tests); the
+# in-library unit-test targets keep the default development profile.
+[profile.dev.package.sls-server]
+opt-level = 1
+
 [profile.dev.package.toml_parser]
 opt-level = 3
 

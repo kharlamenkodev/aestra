@@ -6,7 +6,7 @@
     "polarization": "matched-single",
     "model": {
       "id": "uma-los-link-budget",
-      "revision": "uma-los-timeline-v2"
+      "revision": "uma-los-timeline-v3"
     },
     "radio": {
       "subcarrier_spacing_hz": 30000,
@@ -55,7 +55,7 @@
         "polarization": "matched-single",
         "model": {
           "id": "uma-los-link-budget",
-          "revision": "uma-los-timeline-v2"
+          "revision": "uma-los-timeline-v3"
         },
         "radio": {
           "subcarrier_spacing_hz": 30000,
@@ -153,7 +153,7 @@
         "polarization": "matched-single",
         "model": {
           "id": "uma-los-link-budget",
-          "revision": "uma-los-timeline-v2"
+          "revision": "uma-los-timeline-v3"
         },
         "radio": {
           "subcarrier_spacing_hz": 30000,

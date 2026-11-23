@@ -1,16 +1,17 @@
 //! HTTP contract for the scenario catalog listing, the atomic launch route
 //! and the job lifecycle around a launched scenario: listing, detail,
 //! cross-project isolation, cancellation and project reopening. Also the
-//! deep numerical spot-check of the committed perpendicular-crossing
-//! scenario's promised SNR parabola, launched by its catalog ID.
+//! deep numerical spot-checks of the committed perpendicular-crossing
+//! scenario's promised SNR parabola and of the two-UE scenario's independent
+//! reference samples, each launched by its catalog ID.
 //!
 //! Deep suite: the launch tests below run the committed 20 000-tick
-//! move-away and 30 000-tick perpendicular-crossing scenarios through the
-//! real service code (the independence test launches move-away twice, the
-//! parity test additionally reads the full result table, and the crossing
-//! test reads the full result table), so they are classified deep (a full
-//! process/resource check), not fast isolated checks; the catalog listing
-//! and lifecycle-shape tests are fast.
+//! move-away, 30 000-tick perpendicular-crossing and 20 000-tick two-UE
+//! scenarios through the real service code (the independence test launches
+//! move-away twice, the parity test additionally reads the full result table,
+//! the crossing and two-UE tests read the full result tables), so they are
+//! classified deep (a full process/resource check), not fast isolated checks;
+//! the catalog listing and lifecycle-shape tests are fast.
 
 use serde_json::{Value, json};
 use sls_server::{Exchange, Failure, HttpClient, HttpService, Service};
@@ -78,14 +79,14 @@ impl CatalogService {
 }
 
 #[test]
-fn lists_exactly_two_scenarios() {
+fn lists_exactly_three_scenarios() {
     let service = CatalogService::launch().expect("launch catalog service");
     let body = service.list().expect("list scenarios");
     let items = body.as_array().expect("scenario list array");
     assert_eq!(
         items.len(),
-        2,
-        "the catalog must list exactly two scenarios"
+        3,
+        "the catalog must list exactly three scenarios"
     );
 }
 
@@ -102,13 +103,14 @@ fn carries_every_required_metadata_field() {
             "tags",
             "trajectory",
             "tick_count",
+            "ue_count",
         ]
         .iter()
         .all(|key| item.get(key).is_some())
     });
     assert!(
         all_fields_present,
-        "every scenario must carry id, label, description, tags, trajectory and tick_count"
+        "every scenario must carry id, label, description, tags, trajectory, tick_count and ue_count"
     );
 }
 
@@ -127,7 +129,7 @@ fn never_exposes_configuration_or_tick_content() {
 }
 
 #[test]
-fn lists_both_bundled_scenario_ids() {
+fn lists_every_bundled_scenario_id() {
     let service = CatalogService::launch().expect("launch catalog service");
     let body = service.list().expect("list scenarios");
     let items = body.as_array().expect("scenario list array");
@@ -136,24 +138,36 @@ fn lists_both_bundled_scenario_ids() {
         .filter_map(|item| item["id"].as_str())
         .collect();
     assert!(
-        ids.contains(&"move-away") && ids.contains(&"perpendicular-crossing"),
-        "both bundled scenario ids must be present; observed {ids:?}"
+        ids.contains(&"move-away")
+            && ids.contains(&"perpendicular-crossing")
+            && ids.contains(&"two-ue"),
+        "every bundled scenario id must be present; observed {ids:?}"
     );
 }
 
 #[test]
-fn reports_the_committed_tick_counts() {
+fn reports_the_committed_tick_and_ue_counts() {
     let service = CatalogService::launch().expect("launch catalog service");
     let body = service.list().expect("list scenarios");
     let items = body.as_array().expect("scenario list array");
-    let id_count_pairs: Vec<(&str, u64)> = items
+    let id_count_triples: Vec<(&str, u64, u64)> = items
         .iter()
-        .filter_map(|item| Some((item["id"].as_str()?, item["tick_count"].as_u64()?)))
+        .filter_map(|item| {
+            Some((
+                item["id"].as_str()?,
+                item["tick_count"].as_u64()?,
+                item["ue_count"].as_u64()?,
+            ))
+        })
         .collect();
     assert_eq!(
-        id_count_pairs,
-        vec![("move-away", 20_000), ("perpendicular-crossing", 30_000)],
-        "each bundled id must report its own committed tick count"
+        id_count_triples,
+        vec![
+            ("move-away", 20_000, 1),
+            ("perpendicular-crossing", 30_000, 1),
+            ("two-ue", 20_000, 2),
+        ],
+        "each bundled id must report its own committed tick count and roster-derived UE count"
     );
 }
 
@@ -293,7 +307,7 @@ fn publishes_one_self_describing_csv_result() {
             "provenance": evidence["terminal_provenance"],
             "configuration": evidence["terminal_configuration"],
             "header": [
-                "tick [1]", "t_s [s]",
+                "tick [1]", "t_s [s]", "ue_id",
                 "gnb_position_m_x [m]", "gnb_position_m_y [m]", "gnb_position_m_z [m]",
                 "ue_position_m_x [m]", "ue_position_m_y [m]", "ue_position_m_z [m]",
                 "gnb_orientation_bearing_deg [deg]", "gnb_orientation_downtilt_deg [deg]",
@@ -337,6 +351,7 @@ fn records_scenario_id_and_label_on_the_job() {
             "admitted_scenario_id": admitted["scenario_id"],
             "admitted_scenario_label": admitted["scenario_label"],
             "admitted_tick_count": admitted["configuration"]["tick_count"],
+            "admitted_ue_count": admitted["configuration"]["ue_count"],
             "admitted_total_points": admitted["progress"]["total_points"],
             "persisted_scenario_id": persisted["scenario_id"],
             "persisted_scenario_label": persisted["scenario_label"]
@@ -345,6 +360,7 @@ fn records_scenario_id_and_label_on_the_job() {
             "admitted_scenario_id": "move-away",
             "admitted_scenario_label": "Move Away",
             "admitted_tick_count": MOVE_AWAY_TICKS,
+            "admitted_ue_count": 1,
             "admitted_total_points": MOVE_AWAY_TICKS,
             "persisted_scenario_id": "move-away",
             "persisted_scenario_label": "Move Away"
@@ -591,6 +607,185 @@ fn peaks_snr_at_the_crossing_and_matches_at_the_symmetric_ends() {
         snr.crossing_db,
         snr.end_db,
         snr.header
+    );
+}
+
+const TWO_UE_TICKS: u64 = 20_000;
+const TWO_UE_COUNT: u64 = 2;
+
+/// The complete identity/count evidence of one launched two-UE run: terminal
+/// progress stays in ticks while the result and CSV carry tick times UE
+/// observations in canonical (tick, lexicographic UE) order.
+struct TwoUeRun {
+    evidence: Value,
+}
+impl TwoUeRun {
+    fn observed() -> Result<Self, Failure> {
+        let mut service = ServiceBoot::new("sls two-ue scenario").start()?;
+        let project = service.open_project()?;
+        let job = project.launch("two-ue")?;
+        let terminal = job.terminal()?;
+        if terminal["state"] != json!("succeeded") {
+            return Err(format!("launched two-ue scenario did not succeed: {terminal}").into());
+        }
+        let csv = job.csv().observed()?;
+        let rows = csv.rows();
+        let canonical = rows.iter().enumerate().all(|(ordinal, row)| {
+            let ordinal = ordinal as u64;
+            row["tick"].as_f64() == Some((ordinal / TWO_UE_COUNT) as f64)
+                && row["ue_id"].as_str()
+                    == Some(if ordinal.is_multiple_of(TWO_UE_COUNT) {
+                        "ue_1"
+                    } else {
+                        "ue_2"
+                    })
+        });
+        Ok(Self {
+            evidence: json!({
+                "state": terminal["state"],
+                "progress": terminal["progress"],
+                "result_rows": terminal["result"]["rows"],
+                "csv_rows": rows.len(),
+                "header_has_ue_id": csv.header().contains(&"ue_id".to_owned()),
+                "canonical_pair_order": canonical,
+            }),
+        })
+    }
+}
+
+#[test]
+fn completes_the_two_ue_scenario_with_forty_thousand_canonically_ordered_rows() {
+    let run = TwoUeRun::observed().expect("launch two-ue and read its CSV result");
+    assert_eq!(
+        run.evidence,
+        json!({
+            "state": "succeeded",
+            "progress": {"completed_points": TWO_UE_TICKS, "total_points": TWO_UE_TICKS},
+            "result_rows": TWO_UE_TICKS*TWO_UE_COUNT,
+            "csv_rows": (TWO_UE_TICKS*TWO_UE_COUNT) as usize,
+            "header_has_ue_id": true,
+            "canonical_pair_order": true,
+        }),
+        "the two-UE job must complete 20 000 ticks, publish 40 000 canonically ordered \
+         identifiable rows, and keep progress in ticks"
+    );
+}
+
+/// The committed two-UE independent reference observations at ticks 0, 10000
+/// and 19999 for both UEs, decoded from docs/science/reference/two-ue.
+struct TwoUeReference {
+    observations: Vec<Value>,
+}
+impl TwoUeReference {
+    fn committed() -> Self {
+        let reference: Value = serde_json::from_slice(
+            &std::fs::read(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../docs/science/reference/two-ue/independent.json"),
+            )
+            .expect("read the committed two-UE independent reference"),
+        )
+        .expect("decode the committed two-UE independent reference");
+        Self {
+            observations: reference["observations"]
+                .as_array()
+                .expect("reference observations")
+                .clone(),
+        }
+    }
+}
+
+/// One launched two-UE run with its decoded CSV rows: a failed launch or a
+/// non-succeeded terminal state is a fixture error, never a test assertion.
+struct LaunchedTwoUeRun {
+    rows: Vec<Value>,
+}
+impl LaunchedTwoUeRun {
+    fn observed() -> Result<Self, Failure> {
+        let mut service = ServiceBoot::new("sls two-ue deep observation").start()?;
+        let project = service.open_project()?;
+        let job = project.launch("two-ue")?;
+        let terminal = job.terminal()?;
+        if terminal["state"] != json!("succeeded") {
+            return Err(format!("launched two-ue scenario did not succeed: {terminal}").into());
+        }
+        Ok(Self {
+            rows: job.csv().observed()?.rows().to_vec(),
+        })
+    }
+    /// The per-sample maximum absolute dB error of this run against the
+    /// committed independent reference, one entry per reference observation.
+    fn reference_errors(&self, reference: &TwoUeReference) -> Result<Vec<f64>, Failure> {
+        reference
+            .observations
+            .iter()
+            .map(|sample| {
+                let ordinal = sample["tick"].as_u64().ok_or("reference tick missing")?
+                    * TWO_UE_COUNT
+                    + u64::from(sample["ue_id"].as_str() == Some("ue_2"));
+                let row = self
+                    .rows
+                    .get(usize::try_from(ordinal)?)
+                    .ok_or("reference sample row missing")?;
+                let observed_snr = row["snr_db"].as_f64().ok_or("observed snr_db missing")?;
+                let observed_loss = row["propagation_path_loss_db"]
+                    .as_f64()
+                    .ok_or("observed path loss missing")?;
+                let reference_snr = sample["expected"]["snr_db"]
+                    .as_str()
+                    .ok_or("reference snr_db missing")?
+                    .parse::<f64>()
+                    .map_err(|_| "reference snr_db must be decimal".to_owned())?;
+                let reference_loss = sample["expected"]["path_loss_db"]
+                    .as_str()
+                    .ok_or("reference path loss missing")?
+                    .parse::<f64>()
+                    .map_err(|_| "reference path loss must be decimal".to_owned())?;
+                Ok((observed_snr - reference_snr)
+                    .abs()
+                    .max((observed_loss - reference_loss).abs()))
+            })
+            .collect()
+    }
+    /// The stationary UE's SNR observations in canonical row order.
+    fn stationary_snr_db(&self) -> Result<Vec<f64>, Failure> {
+        self.rows
+            .iter()
+            .filter(|row| row["ue_id"] == json!("ue_2"))
+            .map(|row| {
+                row["snr_db"]
+                    .as_f64()
+                    .ok_or("stationary snr_db missing".into())
+            })
+            .collect()
+    }
+}
+
+#[test]
+fn matches_the_committed_two_ue_independent_reference_samples() {
+    let errors = LaunchedTwoUeRun::observed()
+        .expect("launch two-ue and decode its CSV result")
+        .reference_errors(&TwoUeReference::committed())
+        .expect("compare every sample with the committed reference");
+    assert!(
+        errors.iter().all(|error| *error <= REFERENCE_TOLERANCE_DB),
+        "all six committed reference samples must agree within {REFERENCE_TOLERANCE_DB} dB; \
+         observed absolute errors {errors:?} dB"
+    );
+}
+
+#[test]
+fn keeps_the_stationary_ue_observations_constant_over_the_run() {
+    let stationary = LaunchedTwoUeRun::observed()
+        .expect("launch two-ue and decode its CSV result")
+        .stationary_snr_db()
+        .expect("extract the stationary UE observations");
+    assert!(
+        stationary.iter().all(|snr| *snr == stationary[0]),
+        "the stationary UE's SNR must stay constant while the other UE moves; \
+         observed first {:.12} dB, last {:.12} dB",
+        stationary[0],
+        stationary.last().copied().unwrap_or(f64::NAN)
     );
 }
 

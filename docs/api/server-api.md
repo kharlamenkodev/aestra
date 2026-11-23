@@ -1,7 +1,7 @@
 # SLS local server API v1
 
 Status: current build. The server-owned timeline scenario is the only public job
-admission: a client launches one of the two bundled scenarios by id through the
+admission: a client launches one of the three bundled scenarios by id through the
 scenario route, follows the job to a terminal state, and reads the result as the
 job-owned CSV file in the project's job store. Results are never served over
 HTTP. The browser is the sole interactive user surface; the CLI is `sls ui` plus
@@ -20,7 +20,7 @@ submission (`POST /v1/projects/{project_id}/jobs`), tick upload
 | GET    | `/v1/health`                                             | 200 `{status: "ready", server_id: UUID}`                                           |
 | GET    | `/v1/server`                                             | Boot UUID, build version, API major 1, ready state, capability flags               |
 | GET    | `/v1/openapi.json`                                       | This build's OpenAPI 3.1 document as JSON                                          |
-| GET    | `/v1/scenarios`                                          | Metadata-only catalog of the two bundled timeline scenarios                        |
+| GET    | `/v1/scenarios`                                          | Metadata-only catalog of the three bundled timeline scenarios                      |
 | GET    | `/v1/fs`                                                 | Read-only directory listing for the project picker; defaults to the user's home    |
 | POST   | `/v1/projects`                                           | `{root: "/absolute/existing/directory"}`; 201 on first registration, 200 on reopen |
 | GET    | `/v1/projects/{project_id}`                              | Project UUID, canonical root, UTC RFC 3339 created_at                              |
@@ -74,9 +74,10 @@ Unknown/unopened project IDs return 404 `project_not_found`.
 
 `GET /v1/server` advertises `job_submission`, `cancellation` and `durable_jobs`
 as true. The only supported workload is `link.uma-los.timeline`, schema 2, model
-`uma-los-link-budget`, revision `uma-los-timeline-v2`, launched by scenario id:
-each committed tick is evaluated with the accepted link budget, with cooperative
-per-tick progress and cancellation. The ingredient models (element, array, UMa
+`uma-los-link-budget`, revision `uma-los-timeline-v3`, launched by scenario id:
+each committed tick is evaluated for every rostered UE with the accepted link
+budget at the full configured conducted power, with cooperative per-tick
+progress and cancellation. The ingredient models (element, array, UMa
 LOS, budget, distance revisions) remain implemented inside the numerical engine
 and stay listed under `model_revisions` as scientific provenance; they are not
 publicly admissible.
@@ -84,20 +85,25 @@ publicly admissible.
 ### Scenario catalog
 
 `GET /v1/scenarios` returns metadata for each bundled scenario, in catalog
-order: `id` (`move-away`, `perpendicular-crossing`), human-readable `label`,
-`description`, `tags`, a `trajectory` identifier and the committed `tick_count`.
-No configuration or tick content is ever returned. The server owns the scenario
-TOML: it parses the two committed definitions once at startup and fails startup
-loudly if either committed document is malformed, before readiness.
+order: `id` (`move-away`, `perpendicular-crossing`, `two-ue`), human-readable
+`label`, `description`, `tags`, a `trajectory` identifier, the committed
+`tick_count` and the roster-derived `ue_count` (1, 1 and 2). No configuration
+or tick content is ever returned. The server owns the scenario TOML: it parses
+the committed definitions once at startup and fails startup loudly if any
+committed document is malformed, before readiness.
 
 ### Atomic scenario launch
 
 `POST /v1/projects/{project_id}/scenarios/{scenario_id}/jobs` with an empty JSON
 object (`{}`) is the only job admission. The server resolves the configuration
 and provenance from the parsed catalog definition, records the optional
-`scenario_id` and `scenario_label` fields on the job, sets the known tick count
-under `configuration.tick_count` and `progress.total_points`, and enqueues the
-job immediately: there is no awaiting-upload state and no per-job tick store.
+`scenario_id` and `scenario_label` fields on the job, and sets the known tick
+count and the roster-derived UE count under `configuration.tick_count`,
+`configuration.ue_count` and `progress.total_points` (ticks), enqueuing the job
+immediately: there is no awaiting-upload state and no per-job tick store.
+Both count fields are server-owned: a client-authored value is rejected at
+resolution, and persisted counts are re-checked against the immutable roster on
+every read.
 The response is 202 with the queued job snapshot (UUID, admission_sequence,
 progress 0/N). A nonempty request body returns 400 `invalid_action`; an unknown
 scenario id returns 404 `scenario_not_found`; an unknown or unopened project
@@ -149,7 +155,7 @@ disconnection never requests cancellation.
 
 Timeline evaluation checks cooperative cancellation before each tick and once
 after the final tick; a tick already in flight finishes before cooperation, and
-progress counts successfully evaluated ticks. A cancellation at any tick
+progress counts successfully evaluated ticks, never observations. A cancellation at any tick
 boundary publishes no partial result (the partial CSV is discarded) and the
 terminal record carries no result. A tick whose geometry or radio fails the
 accepted model fails the job with the link-budget error codes
@@ -158,37 +164,48 @@ accepted model fails the job with the link-budget error codes
 `unrepresentable_link_budget`) and no result. A runtime or collaborator fault
 completes the admitted job as failed with `worker_evaluation_failed`; a caught
 evaluator panic becomes failed with `worker_panicked`. Only success atomically
-publishes the terminal record with the `{"rows": N}` summary and N/N progress.
+publishes the terminal record: the `{"rows": N}` summary counts link
+observations (the admitted tick count times the frozen UE count), while
+progress reports completed ticks and reaches its own total/total independently.
 
 ### Timeline execution
 
 An admitted scenario runs on the shared worker. The timeline workload reads the
 parsed catalog tick frames one at a time (held in memory, parsed once, shared
-and immutable) and evaluates each tick with the accepted UMa LOS link-budget
-model, resolving both endpoints' antenna/panel state from the scenario nodes and
-both endpoints' poses from the tick frame — every frame carries the complete
-position and orientation of every declared node, stationary nodes included — and
-running the accepted `ArrayLink` + `LinkBudget` + `BudgetRadio`
-composition. Each evaluated row is appended immediately to the job-owned CSV
-result (buffered and synchronized at the final checkpoint), never accumulated
-as an in-memory table. gNodeB steering is automatic geometric tracking toward
-the effective UE position; the UE stays `local-boresight`.
+and immutable) and evaluates each tick for every rostered UE with the accepted UMa LOS
+link-budget model, resolving both endpoints' antenna/panel state from the
+scenario nodes and both endpoints' poses from the tick frame — every frame
+carries the complete position and orientation of every declared node,
+stationary nodes included — and running the accepted `ArrayLink` +
+`LinkBudget` + `BudgetRadio` composition once per UE. A fresh link is
+positioned and steered for every observation: gNodeB steering is automatic
+geometric tracking toward the selected UE, the UE stays `local-boresight` with
+its own antenna configuration, and the full configured conducted power is used
+for every link — no steering state, power division or mutable per-UE state is
+shared. Each evaluated row is appended immediately to the job-owned CSV result
+(buffered and synchronized at the final checkpoint), never accumulated as an
+in-memory table.
 
-Each row is one tick: `tick` (zero-based), `t_s` (tick index times the slot
+Each row is one (tick, UE) observation: `tick` (zero-based), `t_s` (tick index
+times the slot
 duration: 15/30/60/120/240 kHz SCS give 1/0.5/0.25/0.125/0.0625 ms), the
-effective `gnb_position_m`/`ue_position_m` centres metres and
+observation's `ue_id` identity, the effective `gnb_position_m`/`ue_position_m`
+centres metres and
 `gnb_orientation`/`ue_orientation` angle triples degrees, then the complete
 budget observation (endpoint element/array/total gains, propagation
 loss/distances/breakpoint/branch, received signal/noise in W and dBm, SNR dB,
 common bandwidths and conventions). Tick time derives from the tick index and
 the slot duration implied by `radio.subcarrier_spacing_hz`; no timestamp is
 stored. Provenance reuses the accepted link-budget provenance and adds
-`time_convention: "slot-aligned-ticks-v1"`.
+`time_convention: "slot-aligned-ticks-v1"` and the explicit interpretation
+`link_interpretation: "independent-full-power-links-v1"`: every UE is evaluated
+as if served alone. Rows are ordered by increasing tick and then lexicographic
+UE identity, independent of node declaration order.
 
 ### The job-owned CSV result
 
 A succeeded job's result is exactly one file, `.sls/jobs/<job_id>.csv` in the
-opened project's store, written incrementally one row per tick and read back by
+opened project's store, written incrementally one row per (tick, ue_id) observation and read back by
 out-of-band consumers (including the milestone E2E and the offline plotting
 scripts). It is never served over HTTP. The file is self-describing:
 
@@ -196,28 +213,34 @@ scripts). It is never served over HTTP. The file is self-describing:
    `configuration` — carrying the immutable resolved snapshot;
 2. one RFC 4180 header record of unit-bearing `key [unit]` column names
    (`propagation_branch` has no unit), CRLF-terminated;
-3. one CRLF-terminated record per tick, in tick order, numbers rendered with
-   round-trip binary64 precision and text cells quoted per RFC 4180.
+3. one CRLF-terminated record per observation, in canonical (tick, then
+   lexicographic UE identity) order, numbers rendered with round-trip binary64
+   precision and text cells quoted per RFC 4180, including UE identities that
+   contain commas, quotes or embedded line endings.
 
 The same column table flattens positions to `_x`/`_y`/`_z` and orientation
 angles to `_bearing_deg`/`_downtilt_deg`/`_slant_deg` per endpoint. The reader
 contract mirrors the writer: a missing metadata record, a missing header, an
-unterminated quote or a row wider than its header is invalid.
+unterminated quote or a row wider than its header is invalid; record framing is
+quote-aware, so a quoted line ending never splits a record.
 
 Failed, cancelled or unfinished jobs publish no CSV. A succeeded record whose
-CSV is missing, shorter than the recorded row count, or corrupt is rejected as
-an invalid run record, so a terminal record can never silently point at an
-absent table.
+CSV is missing, whose row count differs from the checked tick-times-UE summary,
+whose header is not the current layout, or whose rows do not reproduce the
+complete ordered (tick, ue_id) identity sequence is rejected as an invalid run
+record, so a terminal record can never silently point at an absent or
+incomplete table.
 
 ### Persisted run schema and recovery
 
 `.sls/jobs/<job UUID>` stores one schema-1 complete JSON record: original
 job/project/submitting-boot IDs, admission sequence, lifecycle metadata, the
 complete resolved configuration and model/spec/reference provenance. A timeline
-job persists only a row-count summary `{"rows": N}` as its result, because its
-rows are appended per tick to the job-owned `.sls/jobs/<job UUID>.csv` during
-execution; `finish` stores the summary in the record and the full table lives
-only in the CSV. Scenario-launched records additionally carry the optional
+job persists only the checked observation-count summary `{"rows": N}` as its
+result, where N is the admitted tick count times the frozen UE count, because
+its rows are appended per (tick, ue_id) observation to the job-owned
+`.sls/jobs/<job UUID>.csv` during execution; `finish` stores the summary in the
+record and the full table lives only in the CSV. Scenario-launched records additionally carry the optional
 top-level `scenario_id` and `scenario_label` fields.
 
 The job store recognizes the record, the `.csv` result and the transient

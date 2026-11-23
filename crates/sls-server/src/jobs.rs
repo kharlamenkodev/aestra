@@ -11,9 +11,9 @@ use uuid::Uuid;
 
 pub(crate) trait JobRecords {
     /// Admit one catalog-resolved scenario atomically: the configuration and
-    /// provenance come from the parsed scenario, the tick count is known, and
-    /// the job is recorded queued. The inputs are server-resolved, so the only
-    /// failure mode is storage.
+    /// provenance come from the parsed scenario, the tick and UE counts are
+    /// known, and the job is recorded queued. The inputs are server-resolved,
+    /// so the only failure mode is storage.
     fn submit_scenario(
         &self,
         project: &str,
@@ -46,6 +46,7 @@ impl JobRecords for Jobs<'_> {
         let id = Uuid::new_v4();
         let mut configuration = scenario.configuration;
         configuration["tick_count"] = json!(scenario.tick_count);
+        configuration["ue_count"] = json!(scenario.ue_count);
         let job = json!({"id":id,"project_id":project,"submitted_server_id":boot,
             "record_version":1,"state":"queued","cancellation_requested":false,"admission_sequence":sequence,"progress":{"completed_points":0,"total_points":scenario.tick_count},
             "created_at":now,"configuration":configuration,"provenance":scenario.provenance,

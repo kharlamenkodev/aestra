@@ -34,7 +34,7 @@ logarithms and exact SI noise arithmetic are independent of the runtime
 endpoint summation/hypot/binary64 calculations; string decimal quantities
 retain the full 70-digit precision and the Rust test rounds them to binary64
 only for comparison. Both endpoint configurations, including the pinned model
-revision `uma-los-timeline-v2`, are recorded verbatim in the artifact.
+revision `uma-los-timeline-v3`, are recorded verbatim in the artifact.
 
 | Quantity              | Observed error (E2E, debug) | Fixed budget |
 | --------------------- | --------------------------- | ------------ |

@@ -85,10 +85,10 @@ fn serves_the_ui_index_at_the_web_root() {
 #[test]
 fn serves_a_hashed_asset_with_its_content_type() {
     assert_eq!(
-        WebAsset::new("/assets/index-Dq1r_XkU.js")
+        WebAsset::new("/assets/index-CBQvOsp_.js")
             .observe()
             .expect("read the hashed script"),
-        json!({"status":200,"media":"application/javascript","cache":"no-store","declared":245004,"bytes":245004,"detail":null,"shell":true}),
+        json!({"status":200,"media":"application/javascript","cache":"no-store","declared":245324,"bytes":245324,"detail":null,"shell":true}),
         "a committed hashed build file must be served with its media type and exact length"
     );
 }

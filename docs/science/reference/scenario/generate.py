@@ -58,7 +58,7 @@ class StaticIdentity(Configuration):
     def configuration(self) -> dict:
         return {"schema_version": 2, "kind": "link.uma-los.timeline",
                 "carrier_hz": 3500000000, "polarization": "matched-single",
-                "model": {"id": "uma-los-link-budget", "revision": "uma-los-timeline-v2"},
+                "model": {"id": "uma-los-link-budget", "revision": "uma-los-timeline-v3"},
                 "radio": {"subcarrier_spacing_hz": 30000, "channel_bandwidth_hz": 20000000,
                           "total_conducted_power_dbm": 46, "source_temperature_k": 290,
                           "ue_noise_figure_db": 7},
@@ -76,7 +76,7 @@ class TimelineArtifact(Publication):
     def write(self) -> None:
         lines = ["schema_version = 2", 'kind = "link.uma-los.timeline"',
                  "carrier_hz = 3500000000", 'polarization = "matched-single"', "",
-                 "[model]", 'id = "uma-los-link-budget"', 'revision = "uma-los-timeline-v2"', "",
+                 "[model]", 'id = "uma-los-link-budget"', 'revision = "uma-los-timeline-v3"', "",
                  "[radio]", "subcarrier_spacing_hz = 30000", "channel_bandwidth_hz = 20000000",
                  "total_conducted_power_dbm = 46", "source_temperature_k = 290",
                  "ue_noise_figure_db = 7", "",

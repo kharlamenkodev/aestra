@@ -365,6 +365,65 @@ impl ReadsBackAWrittenCsvCase {
     }
 }
 
+/// One written-then-read identity cell through the real writer and reader.
+struct IdentityRoundTrip<'a> {
+    ue_id: &'a str,
+}
+impl IdentityRoundTrip<'_> {
+    fn observation(&self) -> (serde_json::Value, serde_json::Value) {
+        let space = tempfile::tempdir().expect("owned result space");
+        let path = space.path().join("result.csv");
+        let provenance = Sample::new().provenance().clone();
+        let configuration = Sample::new().configuration().clone();
+        let columns = vec![Column::number("tick", "1"), Column::string("ue_id")];
+        let mut session = CsvResultWriter
+            .open(&path, &provenance, &configuration, &columns)
+            .expect("open a CSV session");
+        session
+            .row(&[json!(0), json!(self.ue_id)])
+            .expect("append the identity row");
+        session.finish().expect("finish the result");
+        let csv = read(&path).expect("read the written CSV back");
+        (json!(csv.rows), json!([["0", self.ue_id]]))
+    }
+}
+
+#[test]
+fn round_trips_an_ordinary_ue_identity() {
+    assert_eq!(
+        IdentityRoundTrip { ue_id: "ue_1" }.observation(),
+        (json!([["0", "ue_1"]]), json!([["0", "ue_1"]])),
+        "an ordinary identity must round-trip through the writer and the reader"
+    );
+}
+
+#[test]
+fn round_trips_a_comma_delimited_ue_identity() {
+    assert_eq!(
+        IdentityRoundTrip { ue_id: "ue,1" }.observation(),
+        (json!([["0", "ue,1"]]), json!([["0", "ue,1"]])),
+        "a comma-bearing identity must survive RFC 4180 quoting and framing"
+    );
+}
+
+#[test]
+fn round_trips_a_quote_delimited_ue_identity() {
+    assert_eq!(
+        IdentityRoundTrip { ue_id: "ue\"1" }.observation(),
+        (json!([["0", "ue\"1"]]), json!([["0", "ue\"1"]])),
+        "a quote-bearing identity must survive doubled-quote encoding and decoding"
+    );
+}
+
+#[test]
+fn round_trips_a_newline_ue_identity() {
+    assert_eq!(
+        IdentityRoundTrip { ue_id: "ue\n1" }.observation(),
+        (json!([["0", "ue\n1"]]), json!([["0", "ue\n1"]])),
+        "an embedded line ending must not split the identity record during framing"
+    );
+}
+
 #[test]
 fn read_round_trips_a_written_csv() {
     let (observed, expected) = ReadsBackAWrittenCsvCase.observation();

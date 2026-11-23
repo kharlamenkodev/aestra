@@ -12,7 +12,7 @@ fn tiny_scenario_text() -> &'static str {
 
         [model]
         id = "uma-los-link-budget"
-        revision = "uma-los-timeline-v2"
+        revision = "uma-los-timeline-v3"
 
         [nodes.gnb]
         panel = { rows = 4, columns = 4, horizontal_spacing_wavelengths = 0.5, vertical_spacing_wavelengths = 0.5 }
@@ -89,7 +89,7 @@ fn resolves_an_identical_configuration_to_admission() {
             "schema_version": 2,
             "carrier_hz": 3.5e9,
             "polarization": "matched-single",
-            "model": {"id": "uma-los-link-budget", "revision": "uma-los-timeline-v2"},
+            "model": {"id": "uma-los-link-budget", "revision": "uma-los-timeline-v3"},
             "nodes": {
                 "gnb": {"panel": {"rows": 4, "columns": 4,
                     "horizontal_spacing_wavelengths": 0.5, "vertical_spacing_wavelengths": 0.5}},
@@ -217,7 +217,7 @@ fn rejects_a_scenario_without_ticks() {
 
         [model]
         id = "uma-los-link-budget"
-        revision = "uma-los-timeline-v2"
+        revision = "uma-los-timeline-v3"
 
         [nodes.gnb]
 

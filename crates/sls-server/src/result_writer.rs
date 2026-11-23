@@ -33,7 +33,7 @@ pub(crate) trait ResultWriter: Send + Sync {
     ) -> Result<Box<dyn ResultSession>, Failure>;
 }
 
-/// The self-describing CSV result: metadata section, unit-bearing header, one row per tick.
+/// The self-describing CSV result: metadata section, unit-bearing header, one row per observation.
 pub(crate) struct CsvResultWriter;
 
 impl ResultWriter for CsvResultWriter {
@@ -70,38 +70,41 @@ pub(crate) struct CsvResult {
     pub(crate) configuration: Value,
     /// The unit-bearing column names, in order (RFC 4180 unquoted).
     pub(crate) header: Vec<String>,
-    /// One row per tick, each cell an unquoted string.
+    /// One row per observation, each cell an unquoted string.
     pub(crate) rows: Vec<Vec<String>>,
 }
 
-/// Read one CSV result back: metadata section, header, then one row per tick.
+/// Read one CSV result back: metadata section, header, then one record per row.
 ///
 /// This is the single read path mirroring the writer exactly: leading
 /// `# key: <json>` lines become the two metadata values, the first non-`#`
-/// line is the header, and every remaining non-empty line is one row.
+/// line is the header, and every remaining record is one row. Record framing
+/// is quote-aware: a CRLF inside a quoted field (a textual identity carrying
+/// an embedded line ending) never splits the record, and doubled quotes are
+/// consumed by the field decoder, exactly as the writer produced them.
 pub(crate) fn read(path: &Path) -> Result<CsvResult, Failure> {
     let text = std::fs::read_to_string(path)?;
     let mut provenance = None;
     let mut configuration = None;
     let mut header = None;
     let mut rows = Vec::new();
-    for line in text.split("\r\n") {
-        if line.is_empty() {
+    for record in Framing::new(&text).records()? {
+        if record.is_empty() {
             continue;
         }
-        if let Some(entry) = line.strip_prefix("# ") {
-            let (key, value) = entry
+        if header.is_none() && record.starts_with("# ") {
+            let entry = record[2..]
                 .split_once(": ")
                 .ok_or("result metadata line lacks its key separator")?;
-            let value = serde_json::from_str(value)?;
-            match key {
+            let value = serde_json::from_str(entry.1)?;
+            match entry.0 {
                 "provenance" => provenance = Some(value),
                 "configuration" => configuration = Some(value),
                 other => return Err(format!("unknown result metadata key: {other}").into()),
             }
             continue;
         }
-        let record = CsvRecord::new(line).fields()?;
+        let record = CsvRecord::new(&record).fields()?;
         if header.is_none() {
             header = Some(record);
         } else {
@@ -114,6 +117,51 @@ pub(crate) fn read(path: &Path) -> Result<CsvResult, Failure> {
         header: header.ok_or("result header missing")?,
         rows,
     })
+}
+
+/// Quote-aware RFC 4180 record framing over the whole result text: records
+/// end at CRLF outside quoted fields, so quoted delimiters and embedded line
+/// endings stay inside their record.
+struct Framing<'a> {
+    text: &'a str,
+}
+impl<'a> Framing<'a> {
+    /// Bind the complete result text without scanning it.
+    fn new(text: &'a str) -> Self {
+        Self { text }
+    }
+    /// The framed records with their CRLF terminators removed.
+    fn records(&self) -> Result<Vec<String>, Failure> {
+        let mut framed = Vec::new();
+        let mut record = String::new();
+        let mut characters = self.text.chars().peekable();
+        let mut quoted = false;
+        while let Some(character) = characters.next() {
+            match character {
+                '"' if quoted && characters.peek() == Some(&'"') => {
+                    characters.next();
+                    record.push('"');
+                    record.push('"');
+                }
+                '"' => {
+                    quoted = !quoted;
+                    record.push('"');
+                }
+                '\r' if characters.peek() == Some(&'\n') && !quoted => {
+                    characters.next();
+                    framed.push(std::mem::take(&mut record));
+                }
+                _ => record.push(character),
+            }
+        }
+        if quoted {
+            return Err("unterminated quoted CSV record".into());
+        }
+        if !record.is_empty() {
+            framed.push(record);
+        }
+        Ok(framed)
+    }
 }
 
 /// One `# key: <compact JSON>\r\n` metadata line of the self-describing header.
@@ -166,6 +214,16 @@ impl Column {
             kind: ColumnKind::String,
         }
     }
+    /// The unit-bearing header cell: `key [unit]`, or the bare key when the
+    /// column carries no unit. The writer and every read-back validation of
+    /// the header share this rendering.
+    pub(crate) fn label(&self) -> String {
+        if self.unit.is_empty() {
+            self.key.clone()
+        } else {
+            format!("{} [{}]", self.key, self.unit)
+        }
+    }
 }
 
 /// RFC 4180 encoding over one canonical flattened table.
@@ -182,11 +240,7 @@ impl Csv {
             if index > 0 {
                 encoded.push(',');
             }
-            if column.unit.is_empty() {
-                encoded.push_str(&column.key);
-            } else {
-                encoded.push_str(&format!("{} [{}]", column.key, column.unit));
-            }
+            encoded.push_str(&column.label());
         }
         encoded.push_str("\r\n");
         encoded.into_bytes()

@@ -12,6 +12,7 @@ pub(crate) struct ScenarioMetadata {
     tags: Vec<&'static str>,
     trajectory: &'static str,
     tick_count: u64,
+    ue_count: u64,
 }
 
 /// One cataloged scenario: its metadata and its parsed definition. The only
@@ -52,6 +53,8 @@ pub(crate) struct ScenarioAdmission {
     pub(crate) provenance: Value,
     /// The known number of validated tick frames.
     pub(crate) tick_count: u64,
+    /// The number of UEs derived from the validated node roster.
+    pub(crate) ue_count: u64,
 }
 impl ScenarioAdmission {
     /// Bind the resolved admission inputs without re-validating them; they
@@ -67,6 +70,7 @@ impl ScenarioAdmission {
             configuration: definition.configuration.clone(),
             provenance: definition.provenance.clone(),
             tick_count: definition.tick_count,
+            ue_count: definition.ue_count,
         }
     }
 }
@@ -83,15 +87,16 @@ struct ScenarioDefinition {
 }
 
 impl ScenarioDefinition {
-    /// Bind the static catalog fields with the parsed tick count.
-    fn metadata(&self, tick_count: u64) -> ScenarioMetadata {
+    /// Bind the static catalog fields with the parsed tick and UE counts.
+    fn metadata(&self, definition: &TimelineScenario) -> ScenarioMetadata {
         ScenarioMetadata {
             id: self.id,
             label: self.label,
             description: self.description,
             tags: self.tags.clone(),
             trajectory: self.trajectory,
-            tick_count,
+            tick_count: definition.tick_count,
+            ue_count: definition.ue_count,
         }
     }
 }
@@ -133,6 +138,16 @@ impl ScenarioCatalog {
                         "../../../docs/examples/boresight-crossing/boresight-crossing.toml"
                     ),
                 },
+                ScenarioDefinition {
+                    id: "two-ue",
+                    label: "Two UEs",
+                    description: "One UE moves away from a fixed gNodeB while a second UE \
+                                   stays stationary; each link is evaluated independently \
+                                   at full configured power.",
+                    tags: vec!["timeline", "uma-los", "multi-ue"],
+                    trajectory: "linear-x-plus-static",
+                    text: include_str!("../../../docs/science/reference/two-ue/evaluation.toml"),
+                },
             ],
         }
     }
@@ -147,7 +162,7 @@ impl ScenarioCatalog {
             .map(|definition| {
                 let parsed = ScenarioText::new(definition.text).parsed()?;
                 Ok(Scenario {
-                    metadata: definition.metadata(parsed.tick_count),
+                    metadata: definition.metadata(&parsed),
                     definition: parsed,
                 })
             })
@@ -168,6 +183,7 @@ impl ParsedScenarios {
                 tags: scenario.metadata.tags.clone(),
                 trajectory: scenario.metadata.trajectory,
                 tick_count: scenario.metadata.tick_count,
+                ue_count: scenario.metadata.ue_count,
             })
             .collect()
     }

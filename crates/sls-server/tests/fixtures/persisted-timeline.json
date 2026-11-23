@@ -6,7 +6,7 @@
     "kind": "link.uma-los.timeline",
     "model": {
       "id": "uma-los-link-budget",
-      "revision": "uma-los-timeline-v2"
+      "revision": "uma-los-timeline-v3"
     },
     "nodes": {
       "gnb": {
@@ -42,13 +42,15 @@
       "total_conducted_power_dbm": 46.0,
       "ue_noise_figure_db": 7.0
     },
-    "schema_version": 2
+    "schema_version": 2,
+    "tick_count": 20000,
+    "ue_count": 1
   },
   "created_at": "2026-11-21T18:03:30.31069166Z",
   "id": "4a5e88b1-2c47-4fd9-a6d3-9e71fb25c803",
   "progress": {
     "completed_points": 0,
-    "total_points": 0
+    "total_points": 20000
   },
   "project_id": "de7a0c1d-910c-4c9c-9015-f333d01d9e45",
   "provenance": {
@@ -78,8 +80,9 @@
     "bandwidth_convention": "matched-rectangular-channel-v1",
     "boltzmann_j_per_k": 1.380649e-23,
     "engine_version": "0.0.1",
+    "link_interpretation": "independent-full-power-links-v1",
     "model_id": "uma-los-link-budget",
-    "model_revision": "uma-los-timeline-v2",
+    "model_revision": "uma-los-timeline-v3",
     "noise_convention": "source-plus-fixed-receiver-temperature-v1",
     "noise_figure_reference_temperature_k": 290,
     "power_convention": "total-conducted-unit-norm-v1",
