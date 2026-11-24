@@ -13,6 +13,12 @@ _Avoid_: preset, template.
 **Catalog**:
 The server's fixed set of scenarios, exposed by id.
 
+**Scenario preview**:
+The animated, server-derived plan view of a scenario's geometry — a fixed gNodeB and the
+per-tick UE positions, downsampled to a bounded frame set — shown above a scenario card so a user
+can grasp what the scenario does before launching it.
+_Avoid_: thumbnail, illustration, diagram.
+
 **Job**:
 One admitted execution of a scenario within a project; at most one result per job. The browser
 presents jobs as "simulations".
