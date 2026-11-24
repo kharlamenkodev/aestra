@@ -155,7 +155,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Metadata for each bundled scenario: id, label, description, tags, trajectory, tick_count and the roster-derived ue_count. No configuration or tick content is ever returned.",
+            "description": "Metadata for each bundled scenario: id, label, description, tags, trajectory, tick_count, the roster-derived ue_count and the server-derived geometry preview. No configuration or tick content is ever returned.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1140,6 +1140,9 @@
             "type": "integer",
             "minimum": 1,
             "description": "Number of UEs derived from the validated node roster (every node except the reserved gnb identity); computed at catalog load, never authored."
+          },
+          "preview": {
+            "$ref": "#/components/schemas/ScenarioPreview"
           }
         },
         "required": [
@@ -1149,7 +1152,103 @@
           "tags",
           "trajectory",
           "tick_count",
-          "ue_count"
+          "ue_count",
+          "preview"
+        ],
+        "additionalProperties": false
+      },
+      "ScenarioPreview": {
+        "type": "object",
+        "description": "Server-derived preview of the scenario geometry: the fixed node roster, the plan-view bounds and up to 120 uniformly downsampled frames with every roster node's [x, y, z] position per frame. Derived at catalog parse time from the same parsed scenario the server runs.",
+        "properties": {
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PreviewNode"
+            }
+          },
+          "bounds": {
+            "$ref": "#/components/schemas/PreviewBounds"
+          },
+          "frames": {
+            "type": "array",
+            "maxItems": 120,
+            "items": {
+              "$ref": "#/components/schemas/PreviewFrame"
+            }
+          }
+        },
+        "required": [
+          "nodes",
+          "bounds",
+          "frames"
+        ],
+        "additionalProperties": false
+      },
+      "PreviewNode": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "gnb",
+              "ue"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind"
+        ],
+        "additionalProperties": false
+      },
+      "PreviewBounds": {
+        "type": "object",
+        "properties": {
+          "x": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "number"
+            }
+          },
+          "y": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ],
+        "additionalProperties": false
+      },
+      "PreviewFrame": {
+        "type": "object",
+        "properties": {
+          "nodes": {
+            "type": "object",
+            "description": "Every roster node's [x, y, z] position in this sampled frame, keyed by node id.",
+            "additionalProperties": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "required": [
+          "nodes"
         ],
         "additionalProperties": false
       },

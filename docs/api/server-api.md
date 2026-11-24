@@ -87,7 +87,11 @@ publicly admissible.
 `GET /v1/scenarios` returns metadata for each bundled scenario, in catalog
 order: `id` (`move-away`, `perpendicular-crossing`, `two-ue`), human-readable
 `label`, `description`, `tags`, a `trajectory` identifier, the committed
-`tick_count` and the roster-derived `ue_count` (1, 1 and 2). No configuration
+`tick_count`, the roster-derived `ue_count` (1, 1 and 2) and a server-derived
+`preview` of the scenario geometry: the fixed node roster (one `gnb`, then the
+UEs in catalog order), the plan-view `bounds` rectangle spanning the sampled
+positions, and at most 120 uniformly downsampled `frames` with every roster
+node's `[x, y, z]` position per frame. No configuration
 or tick content is ever returned. The server owns the scenario TOML: it parses
 the committed definitions once at startup and fails startup loudly if any
 committed document is malformed, before readiness; the startup error names the

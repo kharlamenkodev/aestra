@@ -3,6 +3,10 @@ use crate::workload::{ScenarioParsing, ScenarioText, TickFrames, TimelineScenari
 use serde_json::Value;
 use std::sync::Arc;
 
+/// The fixed frame budget of one scenario preview: derivation downsamples
+/// the tick axis to at most this many uniformly spaced frames.
+const PREVIEW_FRAME_BUDGET: usize = 120;
+
 /// Metadata for one cataloged scenario, served by `GET /v1/scenarios`.
 #[derive(serde::Serialize)]
 pub(crate) struct ScenarioMetadata {
@@ -13,6 +17,128 @@ pub(crate) struct ScenarioMetadata {
     trajectory: &'static str,
     tick_count: u64,
     ue_count: u64,
+    preview: ScenarioPreview,
+}
+
+/// The server-derived, bounded preview of one scenario's geometry: the fixed
+/// node roster, the plan-view bounds and the uniformly downsampled frames
+/// with every roster node's `[x, y, z]` position per frame.
+#[derive(Clone, serde::Serialize)]
+pub(crate) struct ScenarioPreview {
+    nodes: Vec<PreviewNode>,
+    bounds: PreviewBounds,
+    frames: Vec<PreviewFrame>,
+}
+
+/// One roster entry of a scenario preview: the node id as declared in the
+/// scenario and its plan-view role.
+#[derive(Clone, serde::Serialize)]
+struct PreviewNode {
+    id: String,
+    kind: &'static str,
+}
+
+/// The plan-view bounds of one scenario preview: the true minimum and
+/// maximum over all sampled positions on each horizontal axis.
+#[derive(Clone, serde::Serialize)]
+struct PreviewBounds {
+    x: [f64; 2],
+    y: [f64; 2],
+}
+
+/// One sampled frame of a scenario preview: every roster node's position,
+/// keyed by node id.
+#[derive(Clone, serde::Serialize)]
+struct PreviewFrame {
+    nodes: serde_json::Map<String, Value>,
+}
+
+impl ScenarioPreview {
+    /// Derive the bounded preview from one parsed scenario: the gnb-first
+    /// node roster, the plan-view bounds and the uniformly downsampled
+    /// frames, each carrying every roster node. The derivation runs once at
+    /// catalog parse time from the same parsed scenario the server runs.
+    fn derived(definition: &TimelineScenario) -> Result<Self, Failure> {
+        let roster = Self::roster(definition)?;
+        let indices = Self::sampled_indices(definition.frames.len(), PREVIEW_FRAME_BUDGET);
+        let mut frames = Vec::with_capacity(indices.len());
+        let mut bounds = PreviewBounds {
+            x: [f64::INFINITY, f64::NEG_INFINITY],
+            y: [f64::INFINITY, f64::NEG_INFINITY],
+        };
+        for index in indices {
+            let tick = definition.frames.get(index).ok_or_else(|| -> Failure {
+                format!("tick {index} missing from parsed scenario").into()
+            })?;
+            let table = tick
+                .as_object()
+                .ok_or_else(|| -> Failure { "parsed tick frame must be a node table".into() })?;
+            let mut nodes = serde_json::Map::new();
+            for node in &roster {
+                let position = table
+                    .get(&node.id)
+                    .and_then(|pose| pose.get("position_m"))
+                    .and_then(Value::as_array)
+                    .filter(|coordinates| coordinates.len() == 3)
+                    .ok_or_else(|| -> Failure {
+                        format!("node '{}' misses its position in a sampled tick", node.id).into()
+                    })?;
+                let mut point = [0.0; 3];
+                for (axis, coordinate) in position.iter().enumerate() {
+                    point[axis] = coordinate.as_f64().ok_or_else(|| -> Failure {
+                        format!("node '{}' has a non-numeric position coordinate", node.id).into()
+                    })?;
+                }
+                bounds.x[0] = bounds.x[0].min(point[0]);
+                bounds.x[1] = bounds.x[1].max(point[0]);
+                bounds.y[0] = bounds.y[0].min(point[1]);
+                bounds.y[1] = bounds.y[1].max(point[1]);
+                nodes.insert(node.id.clone(), Value::Array(position.clone()));
+            }
+            frames.push(PreviewFrame { nodes });
+        }
+        Ok(Self {
+            nodes: roster,
+            bounds,
+            frames,
+        })
+    }
+
+    /// The fixed preview roster of one parsed scenario: the gnb node first,
+    /// then the UE nodes in catalog order.
+    fn roster(definition: &TimelineScenario) -> Result<Vec<PreviewNode>, Failure> {
+        let first = definition
+            .frames
+            .first()
+            .and_then(Value::as_object)
+            .ok_or_else(|| -> Failure { "parsed scenario has no tick frames".into() })?;
+        let mut ids: Vec<&String> = first.keys().collect();
+        ids.sort_by_key(|id| id.as_str() != "gnb");
+        Ok(ids
+            .into_iter()
+            .map(|id| PreviewNode {
+                id: id.clone(),
+                kind: if id == "gnb" { "gnb" } else { "ue" },
+            })
+            .collect())
+    }
+
+    /// The sampled tick indices: a uniform stride over the tick axis with
+    /// the first and last ticks always included; every tick when the count
+    /// is within the frame budget.
+    fn sampled_indices(tick_count: usize, budget: usize) -> Vec<usize> {
+        let frame_count = tick_count.min(budget);
+        let last = tick_count.saturating_sub(1);
+        (0..frame_count)
+            .map(|frame| {
+                if frame_count <= 1 {
+                    0
+                } else {
+                    ((frame * last) as f64 / (frame_count - 1) as f64).round() as usize
+                }
+            })
+            .collect()
+    }
 }
 
 /// One cataloged scenario: its metadata and its parsed definition. The only
@@ -87,8 +213,13 @@ struct ScenarioDefinition {
 }
 
 impl ScenarioDefinition {
-    /// Bind the static catalog fields with the parsed tick and UE counts.
-    fn metadata(&self, definition: &TimelineScenario) -> ScenarioMetadata {
+    /// Bind the static catalog fields with the parsed tick and UE counts and
+    /// the derived geometry preview.
+    fn metadata(
+        &self,
+        definition: &TimelineScenario,
+        preview: ScenarioPreview,
+    ) -> ScenarioMetadata {
         ScenarioMetadata {
             id: self.id,
             label: self.label,
@@ -97,6 +228,7 @@ impl ScenarioDefinition {
             trajectory: self.trajectory,
             tick_count: definition.tick_count,
             ue_count: definition.ue_count,
+            preview,
         }
     }
 }
@@ -182,8 +314,9 @@ impl ScenarioCatalog {
                             CatalogScenarioError::new(definition.id, cause).into()
                         },
                     )?;
+                    let preview = ScenarioPreview::derived(&parsed)?;
                     Ok(Scenario {
-                        metadata: definition.metadata(&parsed),
+                        metadata: definition.metadata(&parsed, preview),
                         definition: parsed,
                     })
                 })
@@ -233,6 +366,7 @@ impl ParsedScenarios {
                 trajectory: scenario.metadata.trajectory,
                 tick_count: scenario.metadata.tick_count,
                 ue_count: scenario.metadata.ue_count,
+                preview: scenario.metadata.preview.clone(),
             })
             .collect()
     }

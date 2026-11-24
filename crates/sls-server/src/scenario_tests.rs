@@ -480,3 +480,216 @@ fn reports_the_original_cause_in_a_catalog_parse_failure() {
         "the original parse cause must survive the scenario identity"
     );
 }
+
+/// One authored scenario document with the named number of ticks, each tick
+/// moving its UE one meter along the x-axis so tick identity is readable
+/// from the sampled positions.
+struct LinearDocument {
+    ticks: usize,
+}
+impl LinearDocument {
+    /// Author the document text without parsing it.
+    fn text(&self) -> String {
+        let mut text = String::from(
+            r#"
+            schema_version = 2
+            kind = "link.uma-los.timeline"
+            carrier_hz = 3500000000
+
+            [model]
+            id = "uma-los-link-budget"
+
+            [nodes.gnb]
+
+            [nodes.ue]
+            "#,
+        );
+        for index in 0..self.ticks {
+            text.push_str(&format!(
+                "\n[[ticks]]\n[ticks.gnb]\nposition_m = [0.0, 0.0, 25.0]\norientation = {{ bearing_deg = 0, downtilt_deg = 0, slant_deg = 0 }}\n[ticks.ue]\nposition_m = [{index}.0, 5.0, 1.5]\norientation = {{ bearing_deg = 0, downtilt_deg = 0, slant_deg = 0 }}\n"
+            ));
+        }
+        text
+    }
+    /// The derived preview of the authored document, as its served JSON.
+    fn preview(&self) -> Value {
+        let scenario = ScenarioText::new(&self.text())
+            .parsed()
+            .expect("parse the linear document");
+        serde_json::to_value(crate::scenario::ScenarioPreview::derived(&scenario).expect("derive"))
+            .expect("serialize the derived preview")
+    }
+}
+
+#[test]
+fn previews_both_ticks_of_a_two_tick_scenario() {
+    let frames = LinearDocument { ticks: 2 }.preview()["frames"]
+        .as_array()
+        .expect("preview frames")
+        .clone();
+    assert_eq!(
+        frames.len(),
+        2,
+        "a two-tick scenario must preview both ticks"
+    );
+}
+
+#[test]
+fn opens_the_preview_at_the_first_tick_positions() {
+    let frames = LinearDocument { ticks: 2 }.preview()["frames"]
+        .as_array()
+        .expect("preview frames")
+        .clone();
+    assert_eq!(
+        frames[0]["nodes"]["ue"],
+        json!([0.0, 5.0, 1.5]),
+        "the first frame must match the first tick's positions"
+    );
+}
+
+#[test]
+fn closes_the_preview_at_the_last_tick_positions() {
+    let frames = LinearDocument { ticks: 2 }.preview()["frames"]
+        .as_array()
+        .expect("preview frames")
+        .clone();
+    assert_eq!(
+        frames[1]["nodes"]["ue"],
+        json!([1.0, 5.0, 1.5]),
+        "the last frame must match the last tick's positions"
+    );
+}
+
+#[test]
+fn carries_every_roster_node_in_every_frame() {
+    let frames = LinearDocument { ticks: 2 }.preview()["frames"]
+        .as_array()
+        .expect("preview frames")
+        .clone();
+    assert!(
+        frames
+            .iter()
+            .all(|frame| frame["nodes"].get("gnb").is_some() && frame["nodes"].get("ue").is_some()),
+        "every roster node must be present in every frame"
+    );
+}
+
+#[test]
+fn downsamples_to_the_120_frame_budget() {
+    let frames = LinearDocument { ticks: 200 }.preview()["frames"]
+        .as_array()
+        .expect("preview frames")
+        .clone();
+    assert_eq!(
+        frames.len(),
+        120,
+        "a 200-tick scenario must downsample to the 120-frame budget"
+    );
+}
+
+#[test]
+fn opens_the_downsampled_preview_at_the_first_tick() {
+    let frames = LinearDocument { ticks: 200 }.preview()["frames"]
+        .as_array()
+        .expect("preview frames")
+        .clone();
+    assert_eq!(
+        frames
+            .first()
+            .and_then(|frame| frame["nodes"]["ue"][0].as_f64()),
+        Some(0.0),
+        "the first sampled frame must be the first tick"
+    );
+}
+
+#[test]
+fn closes_the_downsampled_preview_at_the_last_tick() {
+    let frames = LinearDocument { ticks: 200 }.preview()["frames"]
+        .as_array()
+        .expect("preview frames")
+        .clone();
+    assert_eq!(
+        frames
+            .last()
+            .and_then(|frame| frame["nodes"]["ue"][0].as_f64()),
+        Some(199.0),
+        "the last sampled frame must be the last tick"
+    );
+}
+
+#[test]
+fn samples_the_preview_with_a_uniform_stride() {
+    let frames = LinearDocument { ticks: 200 }.preview()["frames"]
+        .as_array()
+        .expect("preview frames")
+        .clone();
+    let sampled_ticks = frames
+        .iter()
+        .map(|frame| frame["nodes"]["ue"][0].as_f64().expect("sampled ue x"))
+        .collect::<Vec<f64>>();
+    let strides = sampled_ticks
+        .windows(2)
+        .map(|pair| pair[1] - pair[0])
+        .collect::<Vec<f64>>();
+    assert!(
+        strides
+            .iter()
+            .all(|stride| (*stride - strides[0]).abs() <= 1.0),
+        "the sampling stride must be uniform; observed {strides:?}"
+    );
+}
+
+#[test]
+fn bounds_span_the_sampled_minimum_and_maximum() {
+    let preview = LinearDocument { ticks: 200 }.preview();
+    assert_eq!(
+        preview["bounds"],
+        json!({"x": [0.0, 199.0], "y": [0.0, 5.0]}),
+        "bounds must span the true minimum and maximum over all sampled positions, gnb included"
+    );
+}
+
+/// The served catalog of the bundled scenarios, as JSON items.
+fn bundled_catalog() -> Value {
+    let parsed = crate::scenario::ScenarioCatalog::bundled()
+        .parse()
+        .expect("parse the bundled catalog");
+    serde_json::to_value(parsed.list()).expect("serialize the catalog listing")
+}
+
+/// The served catalog item of the bundled two-ue scenario.
+fn two_ue_item() -> Value {
+    bundled_catalog()
+        .as_array()
+        .expect("catalog items")
+        .iter()
+        .find(|item| item["id"] == "two-ue")
+        .expect("the two-ue scenario")
+        .clone()
+}
+
+#[test]
+fn heads_the_preview_roster_with_the_gnb() {
+    let roster = two_ue_item()["preview"]["nodes"]
+        .as_array()
+        .expect("preview roster")
+        .clone();
+    assert_eq!(
+        roster[0],
+        json!({"id": "gnb", "kind": "gnb"}),
+        "the gnb must head the roster"
+    );
+}
+
+#[test]
+fn previews_the_two_ue_scenario_with_exactly_two_ue_nodes() {
+    let roster = two_ue_item()["preview"]["nodes"]
+        .as_array()
+        .expect("preview roster")
+        .clone();
+    let ue_nodes = roster.iter().filter(|node| node["kind"] == "ue").count();
+    assert_eq!(
+        ue_nodes, 2,
+        "the two-ue scenario must preview exactly two UE nodes"
+    );
+}

@@ -104,13 +104,61 @@ fn carries_every_required_metadata_field() {
             "trajectory",
             "tick_count",
             "ue_count",
+            "preview",
         ]
         .iter()
         .all(|key| item.get(key).is_some())
     });
     assert!(
         all_fields_present,
-        "every scenario must carry id, label, description, tags, trajectory, tick_count and ue_count"
+        "every scenario must carry id, label, description, tags, trajectory, tick_count, ue_count and preview"
+    );
+}
+
+#[test]
+fn carries_a_well_shaped_preview() {
+    let service = CatalogService::launch().expect("launch catalog service");
+    let body = service.list().expect("list scenarios");
+    let items = body.as_array().expect("scenario list array");
+    let well_shaped = items.iter().all(|item| {
+        let Some(preview) = item.get("preview") else {
+            return false;
+        };
+        let Some(roster) = preview["nodes"].as_array() else {
+            return false;
+        };
+        let Some(bounds_x) = preview["bounds"]["x"].as_array() else {
+            return false;
+        };
+        let Some(bounds_y) = preview["bounds"]["y"].as_array() else {
+            return false;
+        };
+        if bounds_x.len() != 2 || bounds_y.len() != 2 {
+            return false;
+        }
+        if !roster
+            .iter()
+            .all(|node| node.get("id").is_some() && node.get("kind").is_some())
+        {
+            return false;
+        }
+        let roster_ids = roster
+            .iter()
+            .filter_map(|node| node["id"].as_str())
+            .collect::<Vec<&str>>();
+        let Some(frames) = preview["frames"].as_array() else {
+            return false;
+        };
+        !frames.is_empty()
+            && frames.iter().all(|frame| {
+                roster_ids
+                    .iter()
+                    .all(|id| frame["nodes"][id].as_array().is_some_and(|p| p.len() == 3))
+            })
+    });
+    assert!(
+        well_shaped,
+        "every scenario must carry a preview with a roster, bounds and sampled frames holding every roster node"
     );
 }
 
