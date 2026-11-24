@@ -1,3 +1,6 @@
+// This fixture is included whole by several test binaries, each using a
+// different subset of its collaborators; no single binary reads them all.
+#![allow(dead_code)]
 #[path = "../support/session.rs"]
 mod session;
 use serde_json::{Value, json};
@@ -59,7 +62,7 @@ impl Drop for Visit {
         let _ = self.permit.send(Decision::Continue);
     }
 }
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 struct BoundaryEvent {
     job: String,
     completed: u64,
@@ -166,12 +169,14 @@ impl CoreScenarioFailure<'_> {
 struct ControlledEvaluation {
     visits: mpsc::Sender<Visit>,
     numerical: Option<NumericalEvaluation<'static>>,
+    final_gate: bool,
 }
 impl ControlledEvaluation {
     fn new(visits: mpsc::Sender<Visit>) -> Self {
         Self {
             visits,
             numerical: None,
+            final_gate: false,
         }
     }
     fn with_numerical(
@@ -181,6 +186,20 @@ impl ControlledEvaluation {
         Self {
             visits,
             numerical: Some(numerical),
+            final_gate: false,
+        }
+    }
+    /// Bind the real numerical delegate behind the same gates, additionally
+    /// pausing at the final progress checkpoint (completed equals the admitted
+    /// total) for final-checkpoint cancellation races.
+    fn with_numerical_and_final_gate(
+        visits: mpsc::Sender<Visit>,
+        numerical: NumericalEvaluation<'static>,
+    ) -> Self {
+        Self {
+            visits,
+            numerical: Some(numerical),
+            final_gate: true,
         }
     }
     fn decision(
@@ -283,7 +302,10 @@ impl JobEvaluation for ControlledEvaluation {
     }
 }
 /// Progress boundary that pauses the real numerical evaluation at the gated
-/// tick boundaries and forwards every remaining frame to the worker.
+/// tick boundaries and forwards every remaining frame to the worker. The gate
+/// precedes the permission read: cancellation recorded while the evaluation
+/// waits at the gate is observed by the delegate call below, never by a stale
+/// permission fetched before the wait.
 struct ControlledBoundary<'a> {
     evaluation: &'a ControlledEvaluation,
     job: &'a Value,
@@ -304,11 +326,16 @@ impl<'a> ControlledBoundary<'a> {
 }
 impl EvaluationProgress for ControlledBoundary<'_> {
     fn checkpoint(&self, completed: u64) -> Result<bool, Failure> {
-        let proceed = self.progress.checkpoint(completed)?;
+        let total = self
+            .evaluation
+            .total(self.job)
+            .map_err(|cause| cause.to_string())?;
         if completed < GATED_TICK_BOUNDARIES {
             self.evaluation.decision(self.job, completed, "point")?;
+        } else if self.evaluation.final_gate && completed == total {
+            self.evaluation.decision(self.job, completed, "final")?;
         }
-        Ok(proceed)
+        self.progress.checkpoint(completed)
     }
 }
 struct Readiness {
@@ -334,12 +361,14 @@ impl Write for Readiness {
 struct ControlledBoot {
     scenario: &'static str,
     trajectory: bool,
+    final_gate: bool,
 }
 impl ControlledBoot {
     pub fn new(scenario: &'static str) -> Self {
         Self {
             scenario,
             trajectory: false,
+            final_gate: false,
         }
     }
     /// Bind the real numerical evaluator behind the same gates, for
@@ -348,6 +377,16 @@ impl ControlledBoot {
         Self {
             scenario,
             trajectory: true,
+            final_gate: false,
+        }
+    }
+    /// Bind the real numerical evaluator behind the same gates plus the final
+    /// progress checkpoint, for final-checkpoint cancellation races.
+    fn with_trajectory_and_final_gate(scenario: &'static str) -> Self {
+        Self {
+            scenario,
+            trajectory: true,
+            final_gate: true,
         }
     }
     fn launch(&self) -> Result<ControlledServer, Failure> {
@@ -362,7 +401,13 @@ impl ControlledBoot {
         std::fs::write(runtime.path().join("server.toml"), "port = 0\n")?;
         let (ready, readiness) = mpsc::channel();
         let (sender, visits) = mpsc::channel();
-        let evaluator = Arc::new(if self.trajectory {
+        let evaluator = Arc::new(if self.final_gate {
+            ControlledEvaluation::with_numerical_and_final_gate(
+                sender,
+                NumericalEvaluation::bundled(env!("CARGO_PKG_VERSION"))
+                    .expect("parse the bundled scenarios"),
+            )
+        } else if self.trajectory {
             ControlledEvaluation::with_numerical(
                 sender,
                 NumericalEvaluation::bundled(env!("CARGO_PKG_VERSION"))
@@ -564,6 +609,19 @@ impl ControlledServer {
             ),
             (method == "POST").then_some(&json!({})),
         )?)
+    }
+    /// Whether the job-owned CSV artifact still exists in this project's job
+    /// store: terminal handling discards partial output, so a cancelled job
+    /// must leave no result file behind.
+    fn artifact_exists(&self, project: usize, job: &Value) -> Result<bool, Failure> {
+        Ok(self._projects[project]
+            .path()
+            .join(".sls/jobs")
+            .join(format!(
+                "{}.csv",
+                job["id"].as_str().ok_or("job ID missing")?
+            ))
+            .exists())
     }
     fn finish(&self) -> Result<ObservedGate, Failure> {
         let mut events = Vec::new();
@@ -1047,5 +1105,120 @@ impl Observation for ScenarioContract {
             .pointer(self.pointer)
             .ok_or("scenario failure pointer missing")?
             .clone())
+    }
+}
+
+/// Real two-UE job cancelled at the gate immediately before the second UE's
+/// evaluation of tick zero. The gate precedes the permission read, so the
+/// awaited HTTP cancellation response is recorded before the worker consults
+/// cancellation state: the second UE must never be evaluated, the terminal
+/// record must be cancelled with zero completed ticks, no result summary may
+/// be published, and the partial CSV must be discarded.
+pub struct InterUeCancellation {
+    pointer: &'static str,
+}
+impl InterUeCancellation {
+    pub fn new(pointer: &'static str) -> Self {
+        Self { pointer }
+    }
+    fn evidence(&self) -> Result<Value, Failure> {
+        let server = ControlledBoot::with_trajectory("two-ue").launch()?;
+        let first = server.submit(0)?;
+        let follower = if self.pointer == "continues_after_cancel" {
+            Some(server.submit(1)?)
+        } else {
+            None
+        };
+        server.visit()?.release(Decision::Continue)?; // start
+        server.visit()?.release(Decision::Continue)?; // tick zero, first UE
+        let gate = server.visit()?; // tick zero, second UE: the inter-UE gate
+        if gate.completed != 0 || gate.phase != "point" {
+            return Err(format!("unexpected inter-UE gate: {:?}", gate.event()).into());
+        }
+        // The real cancellation request completes before the gate releases,
+        // so the permission read below must observe it.
+        let (status, _) = server.exchange(0, &first, "POST", "/cancel")?;
+        gate.release(Decision::Continue)?;
+        server.finish()?.release(Decision::Continue)?;
+        let terminal = server.terminal(0, &first)?;
+        Ok(match self.pointer {
+            "/state" => terminal["state"].clone(),
+            "cancel_status" => json!(status),
+            "/progress/completed_points" => json!({
+                "completed": terminal["progress"]["completed_points"],
+                "total": terminal["progress"]["total_points"]
+            }),
+            "result_status" => json!(server.exchange(0, &first, "GET", "/result")?.0),
+            "csv_absent" => json!(!server.artifact_exists(0, &first)?),
+            "withheld" => json!({
+                "state": terminal["state"],
+                "result_status": server.exchange(0, &first, "GET", "/result")?.0
+            }),
+            "discarded" => json!({
+                "state": terminal["state"],
+                "csv_absent": !server.artifact_exists(0, &first)?
+            }),
+            "continues_after_cancel" => {
+                let follower = follower.ok_or("follower admission missing")?;
+                let next = server.visit()?;
+                if next.job != follower["id"] {
+                    return Err(format!(
+                        "expected the follower to start, observed {:?}",
+                        next.event()
+                    )
+                    .into());
+                }
+                next.release(Decision::Continue)?;
+                server.finish()?.release(Decision::Continue)?;
+                server.terminal(1, &follower)?["state"].clone()
+            }
+            other => terminal.pointer(other).cloned().unwrap_or(Value::Null),
+        })
+    }
+}
+impl Observation for InterUeCancellation {
+    fn observation(&self) -> Result<Value, Failure> {
+        self.evidence()
+    }
+}
+
+/// Real job held at the final progress checkpoint: every tick is evaluated,
+/// but cancellation recorded while the final gate is held must still win, so
+/// complete calculations never force successful publication.
+pub struct FinalCheckpointCancellation {
+    scenario: &'static str,
+    pointer: &'static str,
+}
+impl FinalCheckpointCancellation {
+    pub fn new(scenario: &'static str, pointer: &'static str) -> Self {
+        Self { scenario, pointer }
+    }
+    fn evidence(&self) -> Result<Value, Failure> {
+        let server = ControlledBoot::with_trajectory_and_final_gate(self.scenario).launch()?;
+        let job = server.submit(0)?;
+        server.visit()?.release(Decision::Continue)?; // start
+        server.visit()?.release(Decision::Continue)?; // first gated point
+        let final_gate = loop {
+            let visit = server.visit()?;
+            if visit.phase == "final" {
+                break visit;
+            }
+            visit.release(Decision::Continue)?;
+        };
+        let (status, _) = server.exchange(0, &job, "POST", "/cancel")?;
+        final_gate.release(Decision::Continue)?;
+        server.finish()?.release(Decision::Continue)?;
+        let terminal = server.terminal(0, &job)?;
+        Ok(match self.pointer {
+            "/state" => terminal["state"].clone(),
+            "cancel_status" => json!(status),
+            "csv_absent" => json!(!server.artifact_exists(0, &job)?),
+            other => terminal.pointer(other).cloned().unwrap_or(Value::Null),
+        })
+    }
+}
+impl Observation for FinalCheckpointCancellation {
+    fn observation(&self) -> Result<Value, Failure> {
+        self.evidence()
     }
 }

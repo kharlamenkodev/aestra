@@ -164,11 +164,15 @@ terminal commit. A cancellation recorded before terminal commit wins over
 success or failure; a committed terminal outcome never changes. Client/browser
 disconnection never requests cancellation.
 
-Timeline evaluation checks cooperative cancellation before each tick and once
-after the final tick; a tick already in flight finishes before cooperation, and
-progress counts successfully evaluated ticks, never observations. A cancellation at any tick
-boundary publishes no partial result (the partial CSV is discarded) and the
-terminal record carries no result. Before the result session opens, the worker
+Timeline evaluation checks cooperative cancellation immediately before each
+UE evaluation and once after the final tick; a UE evaluation already permitted
+may finish, and progress counts fully evaluated ticks, never observations, so
+repeated checkpoints within one tick legitimately carry the same completed
+count. A refusal prevents the next UE observation: a cancellation between UEs
+never waits for the rest of the tick, and a partial tick never advances
+completed-tick progress. A cancellation at any checkpoint publishes no partial
+result (the partial CSV is discarded) and the terminal record carries no
+result. Before the result session opens, the worker
 preflights every immutable configuration: the shared radio, the gNB panel and
 element parameters, then each UE's panel and element parameters in
 lexicographic UE order, each panel before its element parameters. A

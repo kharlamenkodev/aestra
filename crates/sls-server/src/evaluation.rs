@@ -8,11 +8,17 @@ use serde_json::Value;
 use std::path::Path;
 use std::sync::Arc;
 
-/// A cooperative boundary after exactly this many successful evaluation points.
+/// A cooperative boundary checked immediately before each evaluation point.
 pub trait EvaluationProgress {
-    /// Publish monotonic completed points (at most the admitted total) and permit the next point.
-    /// A false response forbids another point; a point already permitted may finish.
-    /// Boundary failures are runtime faults and must propagate without continued evaluation.
+    /// Publish the count of fully completed evaluation points (at most the
+    /// admitted total) and permit the next point. For a timeline job the
+    /// count is completed ticks, never rows or UEs; repeated calls with an
+    /// equal count are valid cancellation polls within one tick and must
+    /// still observe cancellation and server-stop state.
+    /// A false response forbids the next point (the next UE evaluation);
+    /// a point already permitted may finish.
+    /// A collaborator failure is an operational failure: it propagates
+    /// without continued evaluation and is never a cancellation success.
     fn checkpoint(&self, completed: u64) -> Result<bool, Failure>;
 }
 

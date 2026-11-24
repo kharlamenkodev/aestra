@@ -365,6 +365,10 @@ impl Scenario {
     }
     /// The completed evaluation summary one progress contract observes.
     fn summary(&self) -> Value {
+        self.summary_via(&Permit)
+    }
+    /// The completed evaluation summary the bound progress contract observes.
+    fn summary_via(&self, progress: &dyn crate::EvaluationProgress) -> Value {
         let stored = self.stored();
         let frames = MemoryTicks::new(self.ticks.as_array().expect("fixture frames"));
         let writer = CsvResultWriter;
@@ -377,11 +381,32 @@ impl Scenario {
                 &self.admitted_configuration(),
             ),
             &frames,
-            &Permit,
+            progress,
         ) {
             Ok(crate::EvaluationOutcome::Complete(summary)) => summary,
             other => panic!("a permitted timeline must complete; observed {other:?}"),
         }
+    }
+    /// The evaluation outcome of this scenario through the bound writer and
+    /// progress contracts in the owned stored space.
+    fn gated_run(
+        &self,
+        stored: &Stored,
+        writer: &dyn crate::result_writer::ResultWriter,
+        progress: &dyn crate::EvaluationProgress,
+    ) -> Result<crate::EvaluationOutcome, crate::workload::EvaluationFailure> {
+        let frames = MemoryTicks::new(self.ticks.as_array().expect("fixture frames"));
+        TimelineWorkload::new(&self.decoded()).controlled(
+            &super::TimelineExecution::new(
+                "fixture-scenario",
+                writer,
+                &stored.csv,
+                &self.provenance(),
+                &self.admitted_configuration(),
+            ),
+            &frames,
+            progress,
+        )
     }
     fn resolved(&self) -> Result<Value, String> {
         TimelineWorkload::new(&self.decoded())
@@ -1683,8 +1708,9 @@ impl CheckpointSequence {
 fn cooperates_at_tick_boundaries_independently_of_the_ue_count() {
     assert_eq!(
         CheckpointSequence::new(Scenario::two_ue_pair()).observed(),
-        vec![0, 1, 2],
-        "checkpoints must report completed ticks even though each tick writes two rows"
+        vec![0, 0, 1, 1, 2],
+        "checkpoints must report completed ticks before every UE evaluation, repeating one \
+         count per tick, even though each tick writes two rows"
     );
 }
 
@@ -2120,5 +2146,301 @@ fn rejects_the_upper_carrier_endpoint() {
         CarrierEndpointRejection::new(100e9).verdict(),
         "rejected",
         "the upper strict carrier endpoint must be rejected by the catalog check"
+    );
+}
+
+/// One arrival at the gate-before-delegate progress boundary: the completed
+/// count announced by the evaluation plus the owned release channel of this
+/// visit. Dropping the arrival without releasing closes the channel and fails
+/// the waiting checkpoint; closing the arrival receiver fails any later
+/// checkpoint send, so no test exit path can hang the worker.
+struct ProgressArrival {
+    completed: u64,
+    release: std::sync::mpsc::Sender<()>,
+}
+impl ProgressArrival {
+    /// The completed-tick count announced at this gate.
+    fn completed(&self) -> u64 {
+        self.completed
+    }
+    /// Release this gate; the delegate is consulted only after the release.
+    fn release(self) {
+        let _ = self.release.send(());
+    }
+}
+
+/// Gate-before-delegate progress: announce the visit on the owned channel,
+/// wait for the test controller's release, and only then consult the real
+/// delegate, so a cancellation recorded while the gate is held is observed
+/// by the permission read. The wait is an owned channel interaction, never a
+/// sleep or a shared counter.
+struct GateBeforeDelegate {
+    delegate: Box<dyn crate::EvaluationProgress + Send>,
+    arrivals: std::sync::mpsc::Sender<ProgressArrival>,
+}
+impl GateBeforeDelegate {
+    /// Bind the real delegate and the owned arrival channel without gating.
+    fn new(
+        delegate: Box<dyn crate::EvaluationProgress + Send>,
+        arrivals: std::sync::mpsc::Sender<ProgressArrival>,
+    ) -> Self {
+        Self { delegate, arrivals }
+    }
+}
+impl crate::EvaluationProgress for GateBeforeDelegate {
+    fn checkpoint(&self, completed: u64) -> Result<bool, crate::Failure> {
+        let (release, wait) = std::sync::mpsc::channel();
+        self.arrivals.send(ProgressArrival { completed, release })?;
+        wait.recv().map_err(|cause| -> crate::Failure {
+            format!("progress gate release failed: {cause}").into()
+        })?;
+        self.delegate.checkpoint(completed)
+    }
+}
+
+/// A progress delegate whose cancellation notice travels an owned channel:
+/// permission is granted until the controller's notice arrives.
+struct CancelByNotice {
+    notice: std::sync::mpsc::Receiver<()>,
+}
+impl CancelByNotice {
+    /// Bind the owned notice channel without requesting cancellation.
+    fn new(notice: std::sync::mpsc::Receiver<()>) -> Self {
+        Self { notice }
+    }
+}
+impl crate::EvaluationProgress for CancelByNotice {
+    fn checkpoint(&self, completed: u64) -> Result<bool, crate::Failure> {
+        let _ = completed;
+        Ok(matches!(
+            self.notice.try_recv(),
+            Err(std::sync::mpsc::TryRecvError::Empty)
+        ))
+    }
+}
+
+/// A progress delegate whose checkpoint fails once the controller's notice
+/// arrives on the owned channel, standing in for a failing progress resource.
+struct FailByNotice {
+    notice: std::sync::mpsc::Receiver<()>,
+}
+impl FailByNotice {
+    /// Bind the owned failure notice channel without failing anything.
+    fn new(notice: std::sync::mpsc::Receiver<()>) -> Self {
+        Self { notice }
+    }
+}
+impl crate::EvaluationProgress for FailByNotice {
+    fn checkpoint(&self, completed: u64) -> Result<bool, crate::Failure> {
+        let _ = completed;
+        match self.notice.try_recv() {
+            Ok(()) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                Err("controlled checkpoint fault".into())
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => Ok(true),
+        }
+    }
+}
+
+/// A result session reporting every appended row's UE identity over its
+/// owned channel: the row events one evaluation emitted, in write order.
+struct RowEventSession {
+    events: std::sync::mpsc::Sender<String>,
+}
+impl crate::result_writer::ResultSession for RowEventSession {
+    fn row(&mut self, values: &[Value]) -> Result<(), crate::Failure> {
+        let ue_id = values[2].as_str().ok_or("row is missing its ue_id cell")?;
+        self.events.send(ue_id.to_owned())?;
+        Ok(())
+    }
+    fn finish(&mut self) -> Result<(), crate::Failure> {
+        Ok(())
+    }
+}
+
+/// A result writer opening sessions that announce every row's UE identity
+/// over the owned channel bound here.
+struct RecordingWriter {
+    events: std::sync::mpsc::Sender<String>,
+}
+impl RecordingWriter {
+    /// Bind the owned row-event channel without writing anything.
+    fn new(events: std::sync::mpsc::Sender<String>) -> Self {
+        Self { events }
+    }
+}
+impl crate::result_writer::ResultWriter for RecordingWriter {
+    fn open(
+        &self,
+        _: &Path,
+        _: &Value,
+        _: &Value,
+        _: &[crate::result_writer::Column],
+    ) -> Result<Box<dyn crate::result_writer::ResultSession>, crate::Failure> {
+        Ok(Box::new(RowEventSession {
+            events: self.events.clone(),
+        }))
+    }
+}
+
+/// One inter-UE cancellation observation on the two-UE fixture: drives the
+/// tick-zero gates in order, records the bound moment while the inter-UE
+/// gate is held, and reports the gate counts, the rows emitted before the
+/// held gate, the outcome and the final row events as one JSON value.
+struct InterUeGateTrial {
+    scenario: Scenario,
+}
+impl InterUeGateTrial {
+    /// Bind the two-UE scenario without evaluating it.
+    fn new(scenario: Scenario) -> Self {
+        Self { scenario }
+    }
+    /// The composed observation when cancellation is requested while the gate
+    /// immediately before the second UE's evaluation of tick zero is held.
+    fn observed(&self) -> Value {
+        let stored = self.scenario.stored();
+        let (notice_tx, notice_rx) = std::sync::mpsc::channel();
+        let (arrivals_tx, arrivals_rx) = std::sync::mpsc::channel();
+        let (events_tx, events_rx) = std::sync::mpsc::channel();
+        let delegate = CancelByNotice::new(notice_rx);
+        let progress = GateBeforeDelegate::new(Box::new(delegate), arrivals_tx);
+        let writer = RecordingWriter::new(events_tx);
+        let scenario = &self.scenario;
+        std::thread::scope(|scope| {
+            let running = scope.spawn(move || scenario.gated_run(&stored, &writer, &progress));
+            let first = arrivals_rx.recv().expect("the first UE gate");
+            let first_completed = first.completed();
+            first.release();
+            let second = arrivals_rx.recv().expect("the inter-UE gate");
+            let second_completed = second.completed();
+            let rows_before_release: Vec<String> = events_rx.try_iter().collect();
+            let _ = notice_tx.send(());
+            second.release();
+            // Close the controller side before joining: if the evaluation
+            // wrongly continues past this gate, its next checkpoint send fails
+            // as an operational error instead of blocking forever unreleased.
+            drop(arrivals_rx);
+            let outcome = running
+                .join()
+                .expect("the gated evaluation thread")
+                .map(|outcome| match outcome {
+                    crate::EvaluationOutcome::Complete(_) => "complete".to_owned(),
+                    crate::EvaluationOutcome::Cancelled => "cancelled".to_owned(),
+                })
+                .unwrap_or_else(|error| format!("failed: {error}"));
+            let rows: Vec<String> = events_rx.try_iter().collect();
+            json!({
+                "gates": [first_completed, second_completed],
+                "rows_before_release": rows_before_release,
+                "outcome": outcome,
+                "rows": rows,
+            })
+        })
+    }
+}
+
+#[test]
+fn cancels_before_evaluating_the_next_ue() {
+    assert_eq!(
+        InterUeGateTrial::new(Scenario::two_ue_pair()).observed(),
+        json!({
+            "gates": [0, 0],
+            "rows_before_release": ["ue_1"],
+            "outcome": "cancelled",
+            "rows": []
+        }),
+        "cancellation recorded while the inter-UE gate is held must prevent the second UE: \
+         only the first UE observation is ever emitted"
+    );
+}
+
+#[test]
+fn keeps_partial_tick_progress_incomplete() {
+    assert_eq!(
+        InterUeGateTrial::new(Scenario::two_ue_pair()).observed()["gates"],
+        json!([0, 0]),
+        "after one of two UEs the inter-UE gate must still carry zero completed ticks"
+    );
+}
+
+#[test]
+fn advances_progress_only_after_every_ue() {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let scenario = Scenario::two_ue_pair();
+    let summary = scenario.summary_via(&Trace::new(sender));
+    assert_eq!(
+        json!({"checkpoints": receiver.iter().collect::<Vec<u64>>(), "summary": summary}),
+        json!({"checkpoints": [0, 0, 1, 1, 2], "summary": {"rows": 4}}),
+        "completion must report two fully completed ticks while the result carries four observations"
+    );
+}
+
+#[test]
+fn cancels_before_a_failing_next_ue_geometry() {
+    let failing = GeometryFailure::new(1, "ue_2").scenario();
+    assert_eq!(
+        json!({
+            "cancelled": failing.verdict(&CancelAt::new(1)),
+            "failed": failing.verdict(&Permit)
+        }),
+        json!({"cancelled": "cancelled", "failed": "failed"}),
+        "a refusal before the next UE must leave its invalid per-tick geometry unevaluated, \
+         while an otherwise identical permitted run fails on it"
+    );
+}
+
+/// One checkpoint-failure observation on the two-UE fixture: releases the
+/// first UE gate, arms the failing delegate while the inter-UE gate is held,
+/// and reports the outcome and the emitted row events as one JSON value.
+struct CheckpointFaultTrial {
+    scenario: Scenario,
+}
+impl CheckpointFaultTrial {
+    /// Bind the two-UE scenario without evaluating it.
+    fn new(scenario: Scenario) -> Self {
+        Self { scenario }
+    }
+    /// The composed observation when the progress delegate faults at the gate
+    /// immediately before the second UE's evaluation of tick zero.
+    fn observed(&self) -> Value {
+        let stored = self.scenario.stored();
+        let (notice_tx, notice_rx) = std::sync::mpsc::channel();
+        let (arrivals_tx, arrivals_rx) = std::sync::mpsc::channel();
+        let (events_tx, events_rx) = std::sync::mpsc::channel();
+        let delegate = FailByNotice::new(notice_rx);
+        let progress = GateBeforeDelegate::new(Box::new(delegate), arrivals_tx);
+        let writer = RecordingWriter::new(events_tx);
+        let scenario = &self.scenario;
+        std::thread::scope(|scope| {
+            let running = scope.spawn(move || scenario.gated_run(&stored, &writer, &progress));
+            arrivals_rx.recv().expect("the first UE gate").release();
+            let second = arrivals_rx.recv().expect("the inter-UE gate");
+            let _ = notice_tx.send(());
+            second.release();
+            // Close the controller side before joining: if the evaluation
+            // wrongly continues past this gate, its next checkpoint send fails
+            // as an operational error instead of blocking forever unreleased.
+            drop(arrivals_rx);
+            let outcome = running
+                .join()
+                .expect("the gated evaluation thread")
+                .map(|outcome| match outcome {
+                    crate::EvaluationOutcome::Complete(_) => "complete".to_owned(),
+                    crate::EvaluationOutcome::Cancelled => "cancelled".to_owned(),
+                })
+                .unwrap_or_else(|error| format!("failed: {error}"));
+            let rows: Vec<String> = events_rx.try_iter().collect();
+            json!({"outcome": outcome, "rows": rows})
+        })
+    }
+}
+
+#[test]
+fn propagates_checkpoint_failure_before_the_next_ue() {
+    assert_eq!(
+        CheckpointFaultTrial::new(Scenario::two_ue_pair()).observed(),
+        json!({"outcome": "failed: controlled checkpoint fault", "rows": ["ue_1"]}),
+        "a checkpoint fault at the inter-UE gate must retain the operational failure \
+         and emit no second observation"
     );
 }

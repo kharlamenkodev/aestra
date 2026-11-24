@@ -540,6 +540,48 @@ fn acknowledges_repeated_terminal_cancellation() {
     );
 }
 
+/// The repeated-progress observation of one running job: equal completed-tick
+/// counts remain valid cancellation polls and must not rewrite progress.
+struct RepeatedCountTrial {
+    project: &'static str,
+}
+impl RepeatedCountTrial {
+    /// Bind the project identity without submitting anything.
+    fn new(project: &'static str) -> Self {
+        Self { project }
+    }
+    /// The permission of the same completed count before and after a
+    /// cancellation request, plus the unchanged persisted progress.
+    fn observed(&self) -> Result<Value, Failure> {
+        let (directory, schema) = scenario_records();
+        let records = Jobs::new(directory.path(), &schema);
+        let job = submit(fixture_admission(), &records, self.project);
+        let id = job["id"].as_str().ok_or("admitted ID missing")?;
+        let lifecycle = JobState::new(directory.path(), &schema);
+        lifecycle.start(id)?.ok_or("start rejected")?;
+        let before = lifecycle.checkpoint(id, 0)?;
+        lifecycle.cancel(self.project, id)?;
+        let after = lifecycle.checkpoint(id, 0)?;
+        let persisted = records.job(self.project, id)?;
+        Ok(json!({
+            "before": before,
+            "after": after,
+            "progress": persisted["progress"]["completed_points"],
+        }))
+    }
+}
+
+#[test]
+fn accepts_repeated_completed_tick_counts() {
+    assert_eq!(
+        RepeatedCountTrial::new("0b017800-88d7-4bbc-9952-ea33877f80c2")
+            .observed()
+            .expect("poll equal progress counts through the lifecycle contract"),
+        json!({"before": true, "after": false, "progress": 0}),
+        "an equal completed-tick count must remain a valid poll that observes the new cancellation"
+    );
+}
+
 /// One admitted timeline scenario job taken through the lifecycle directly,
 /// so terminal cleanup of the job-owned CSV result is observable in isolation.
 enum TrialOutcome {

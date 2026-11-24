@@ -105,7 +105,7 @@
             "$ref": "#/components/responses/Problem"
           }
         },
-        "description": "job_submission is true; cancellation is true; durable_jobs is true. The only supported workload is link.uma-los.timeline, model uma-los-link-budget, revision uma-los-timeline-v3, launched by scenario id: each committed tick is evaluated for every rostered UE with the accepted link budget at the full configured conducted power, with cooperative per-tick progress and cancellation. The ingredient models remain implemented internally and stay listed under model_revisions as scientific provenance."
+        "description": "job_submission is true; cancellation is true; durable_jobs is true. The only supported workload is link.uma-los.timeline, model uma-los-link-budget, revision uma-los-timeline-v3, launched by scenario id: each committed tick is evaluated for every rostered UE with the accepted link budget at the full configured conducted power, with cooperative cancellation checked before each UE evaluation and completed-tick progress that never advances for a partial tick. The ingredient models remain implemented internally and stay listed under model_revisions as scientific provenance."
       }
     },
     "/v1/openapi.json": {
@@ -571,7 +571,7 @@
             "$ref": "#/components/parameters/JobId"
           }
         ],
-        "description": "Idempotent. A recorded cancellation wins over a not-yet-committed terminal completion; an already committed terminal result is unchanged. Send an empty JSON object.",
+        "description": "Idempotent. A recorded cancellation wins over a not-yet-committed terminal completion; an already committed terminal result is unchanged. A running timeline job checks cancellation immediately before each UE evaluation and once after the final tick, so cancellation lands between UE observations without waiting for the rest of the tick; progress counts fully completed ticks, and repeated equal completed counts within one tick remain valid cancellation polls. A cancelled job publishes no result and its partial CSV is discarded. Send an empty JSON object.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1609,7 +1609,7 @@
           "total_points": {
             "type": "integer",
             "minimum": 0,
-            "description": "Known at admission: the launched scenario's committed tick count."
+            "description": "Known at admission: the launched scenario's committed tick count. completed_points counts fully evaluated ticks only: a tick counts when every rostered UE of that tick has been evaluated, never per observation, and repeated equal values within one tick are valid cancellation polls."
           }
         },
         "required": [

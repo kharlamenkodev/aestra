@@ -412,15 +412,20 @@ impl TimelineWorkload<'_> {
             let frame: BTreeMap<String, TickState> =
                 serde_json::from_value(line.map_err(|cause| ticks.frame_failure(cause))?)
                     .map_err(|cause| ticks.frame_failure(cause.into()))?;
-            if !progress
-                .checkpoint(completed_ticks)
-                .map_err(EvaluationFailure::Runtime)?
-            {
-                return Ok(None);
-            }
             let gnb = self.state("gnb", &frame)?;
             let time = SlotTime::new(completed_ticks, slot_s).seconds()?;
             for ue_id in &ue_ids {
+                // Cancellation is cooperative between UE evaluations: the
+                // checkpoint runs immediately before each UE evaluation with
+                // the count of fully completed ticks, so repeated equal
+                // counts are valid polls within one tick. A refusal prevents
+                // the next UE observation; a UE already permitted may finish.
+                if !progress
+                    .checkpoint(completed_ticks)
+                    .map_err(EvaluationFailure::Runtime)?
+                {
+                    return Ok(None);
+                }
                 let ue = self.state(ue_id, &frame)?;
                 // Every UE gets a freshly positioned and steered link: the gNB
                 // tracks this UE geometrically and no steering state is shared.
@@ -521,7 +526,8 @@ impl<'a> TimelineExecution<'a> {
 /// Execution of an admitted timeline scenario from a source of tick frames.
 pub(crate) trait TimelineEvaluation {
     /// Evaluate one tick at a time from the frame source, writing each flattened
-    /// result row to the job-owned CSV result and cooperating at each tick boundary.
+    /// result row to the job-owned CSV result and cooperating before each UE
+    /// evaluation and once after the final tick.
     /// A missing or damaged source fails this job without terminating the worker.
     /// The bound execution context supplies the catalog identity for failures.
     fn controlled(

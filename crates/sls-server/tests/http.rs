@@ -480,6 +480,9 @@ mod fs;
 #[path = "http/web.rs"]
 mod web;
 
+#[path = "http/multi_ue_cancellation.rs"]
+mod multi_ue_cancellation;
+
 #[test]
 fn advertises_only_the_timeline_scenario_workload() {
     assert_eq!(
