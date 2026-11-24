@@ -90,7 +90,18 @@ order: `id` (`move-away`, `perpendicular-crossing`, `two-ue`), human-readable
 `tick_count` and the roster-derived `ue_count` (1, 1 and 2). No configuration
 or tick content is ever returned. The server owns the scenario TOML: it parses
 the committed definitions once at startup and fails startup loudly if any
-committed document is malformed, before readiness.
+committed document is malformed, before readiness; the startup error names the
+offending scenario and retains the original parse cause, including the TOML
+source line and column for syntax errors. Malformed frame poses carry their
+tick, node and offending component (for example a coordinate index or angle
+name) with the observed value and accepted bounds; nonfinite TOML floats are
+validated in their raw form and never lose their value through a JSON
+conversion, and a nonfinite authored static radio, panel or element value is
+rejected naming its node and field rather than silently defaulted. Frame and
+topology validation precedes the shared-selector checks, so a simultaneous
+frame and selector defect reports the frame defect first. The carrier
+selector is validated against the strict open interval `(0.5e9, 100e9)` Hz
+shared with the core propagation contract, so both endpoints are rejected.
 
 ### Atomic scenario launch
 
@@ -157,13 +168,35 @@ Timeline evaluation checks cooperative cancellation before each tick and once
 after the final tick; a tick already in flight finishes before cooperation, and
 progress counts successfully evaluated ticks, never observations. A cancellation at any tick
 boundary publishes no partial result (the partial CSV is discarded) and the
-terminal record carries no result. A tick whose geometry or radio fails the
-accepted model fails the job with the link-budget error codes
+terminal record carries no result. Before the result session opens, the worker
+preflights every immutable configuration: the shared radio, the gNB panel and
+element parameters, then each UE's panel and element parameters in
+lexicographic UE order, each panel before its element parameters. A
+configuration violation fails the whole job before any row is emitted, with a
+configuration location that names the scenario and the offending scope and
+never invents a tick or UE. A tick whose geometry or radio fails the accepted
+model fails the job with the link-budget error codes
 (`invalid_link_budget_input`, `unsupported_link_budget_input`,
 `zero_array_response`, `unresolved_array_response`,
-`unrepresentable_link_budget`) and no result. A runtime or collaborator fault
+`unrepresentable_link_budget`) and no result; the persisted error carries a
+`context` object (`scenario_id`, and for link failures `tick`, `t_s`, `ue_id`,
+plus `parameter` as a JSON-pointer path, string `observed` and string
+`expected`, and `node_id` when one endpoint is responsible) and a `cause`
+object rendering the original typed scientific cause. Persisted contexts are
+combination-validated: a link context always carries its tick, time and UE
+identity together with a finite nonnegative time, and a configuration context
+never invents a tick or UE. Array null and unresolved responses identify the
+real endpoint node (`gnb` or the evaluated UE identity) through the
+`/links/<ue>/array_power` derived parameter with the observed residual and
+the accepted 1e-22 resolution bound. First failure is
+deterministic: chronological ticks, lexicographic UE identities, and the
+documented preflight order. A runtime or collaborator fault
 completes the admitted job as failed with `worker_evaluation_failed`; a caught
-evaluator panic becomes failed with `worker_panicked`. Only success atomically
+evaluator panic becomes failed with `worker_panicked`. Terminal publication
+commits the terminal record first; discarding a failed or cancelled run's
+partial CSV afterwards is mandatory, and a cleanup fault propagates through the
+operational-failure reporting path without reverting the committed terminal
+state and without inventing a successful result. Only success atomically
 publishes the terminal record: the `{"rows": N}` summary counts link
 observations (the admitted tick count times the frozen UE count), while
 progress reports completed ticks and reaches its own total/total independently.

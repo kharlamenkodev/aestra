@@ -4,7 +4,7 @@
 mod controlled;
 use controlled::{
     CancelMoment, Cancellation, Decision, ErrorContractObservation, FailureQueue, Observation,
-    Ordering, PanicContract, RecordObservation,
+    Ordering, PanicContract, RecordObservation, ScenarioContract,
 };
 use serde_json::{Value, json};
 
@@ -576,5 +576,46 @@ fn never_spends_admission_sequence_on_a_rejected_launch() {
             .expect("reject an unknown scenario before admitting real work"),
         json!(1),
         "a rejected launch must never consume an accepted job's admission slot"
+    );
+}
+
+#[test]
+fn publishes_a_contextual_scientific_failure_in_the_terminal_record() {
+    assert_eq!(
+        ScenarioContract::new("move-away", "/error/code")
+            .observation()
+            .expect("evaluate a real core failure and read the reopened record"),
+        json!("unsupported_link_budget_input"),
+        "a real core-generated failure must keep its scientific category end to end"
+    );
+}
+
+#[test]
+fn publishes_scenario_tick_and_link_context_in_the_terminal_record() {
+    assert_eq!(
+        ScenarioContract::new("move-away", "/error/context")
+            .observation()
+            .expect("read the persisted error context"),
+        json!({
+            "scenario_id": "move-away",
+            "tick": 37,
+            "t_s": 0.0185,
+            "ue_id": "ue_1",
+            "parameter": "/links/ue_1/horizontal_distance_m",
+            "observed": "5",
+            "expected": "10 <= horizontal distance <= 5000 m"
+        }),
+        "the persisted context must identify the scenario, tick, UE and parameter"
+    );
+}
+
+#[test]
+fn publishes_the_original_scientific_cause_in_the_terminal_record() {
+    assert_eq!(
+        ScenarioContract::new("move-away", "/error/cause")
+            .observation()
+            .expect("read the persisted original cause"),
+        json!({"message": "unsupported horizontal_distance_m: observed 5; expected 10 <= horizontal distance <= 5000 m"}),
+        "the original typed scientific cause must be preserved for the user"
     );
 }

@@ -27,6 +27,7 @@ pub enum Decision {
     Fail,
     Panic,
     Runtime,
+    Unsupported,
 }
 struct Visit {
     job: String,
@@ -90,6 +91,71 @@ impl ObservedGate {
         self.gate.release(decision)
     }
 }
+/// One discarded budget observation: the report port is only a vehicle for
+/// obtaining a genuinely core-generated scientific failure.
+struct DiscardReport;
+impl sls_core::BudgetReport for DiscardReport {
+    type Observation = ();
+    #[allow(clippy::unused_unit)]
+    fn observation(
+        &self,
+        _endpoint_gains: [[f64; 3]; 2],
+        _propagation: ([f64; 4], sls_core::LosBranch),
+        _powers: [[f64; 2]; 2],
+        _snr_db: f64,
+    ) -> Self::Observation {
+    }
+}
+
+/// A real core-generated link failure with typed scenario context: an actual
+/// `LinkBudget` evaluation of a UE 5 m from the gNB, wrapped at tick 37.
+struct CoreScenarioFailure<'a> {
+    job: &'a Value,
+}
+impl CoreScenarioFailure<'_> {
+    /// Bind the admitted job record whose scenario identity names the failure.
+    fn new(job: &Value) -> CoreScenarioFailure<'_> {
+        CoreScenarioFailure { job }
+    }
+    /// The evaluation failure of the bound job's scenario identity.
+    fn failure(&self) -> EvaluationFailure {
+        use sls_core::{
+            Antenna, ArrayLink, BudgetEvaluation, BudgetRadio, LinkBudget, Orientation, Panel,
+            Parameters, PositionedArray, Steering,
+        };
+        let parameters = Parameters::new(65.0, 65.0, 8.0, 30.0, 30.0);
+        let antenna = |orientation: Orientation| Antenna::new(orientation, parameters.clone());
+        let panel = Panel::new(4, 4, 0.5, 0.5);
+        let link = ArrayLink::new(
+            3.5e9,
+            PositionedArray::new(
+                [0.0, 0.0, 25.0],
+                antenna(Orientation::new(0.0, 0.0, 0.0)),
+                panel.clone(),
+                Steering::Geometric,
+            ),
+            PositionedArray::new(
+                [5.0, 0.0, 1.5],
+                antenna(Orientation::new(0.0, 0.0, 0.0)),
+                panel,
+                Steering::LocalBoresight,
+            ),
+        );
+        let cause = LinkBudget::new(link, BudgetRadio::new(46.0, 20e6, 30e3, 290.0, 7.0))
+            .budget(&DiscardReport)
+            .expect_err("a 5 m horizontal distance is outside the supported envelope");
+        EvaluationFailure::Scenario(sls_server::ScenarioEvaluationError::link(
+            self.job["scenario_id"]
+                .as_str()
+                .unwrap_or("controlled-scenario"),
+            37,
+            0.0185,
+            "ue_1",
+            sls_server::ScenarioCause::Budget(cause),
+        ))
+    }
+}
+
 /// The evaluator behind the controlled gates. Without a numerical delegate
 /// it is a bounded, event-synchronized stand-in for the worker: it walks
 /// only the progress checkpoints that observe a gated boundary, a
@@ -196,6 +262,9 @@ impl JobEvaluation for ControlledEvaluation {
                 return Err(EvaluationFailure::Runtime(
                     "controlled runtime fault".into(),
                 ));
+            }
+            Decision::Unsupported => {
+                return Err(CoreScenarioFailure::new(job).failure());
             }
             Decision::Continue => {}
         }
@@ -954,5 +1023,29 @@ impl ErrorContractObservation for PanicContract {
             .ok_or("served job error code enum missing")?
             .clone();
         Ok(report(allowed, terminal["error"]["code"].clone()))
+    }
+}
+
+/// Delivers a real core-generated scenario failure through the controlled
+/// evaluation seam and reports one pointer of the reopened terminal record.
+pub struct ScenarioContract {
+    scenario: &'static str,
+    pointer: &'static str,
+}
+impl ScenarioContract {
+    pub fn new(scenario: &'static str, pointer: &'static str) -> Self {
+        Self { scenario, pointer }
+    }
+}
+impl Observation for ScenarioContract {
+    fn observation(&self) -> Result<Value, Failure> {
+        let server = ControlledBoot::new(self.scenario).launch()?;
+        let job = server.submit(0)?;
+        server.visit()?.release(Decision::Unsupported)?;
+        let terminal = server.terminal(0, &job)?;
+        Ok(terminal
+            .pointer(self.pointer)
+            .ok_or("scenario failure pointer missing")?
+            .clone())
     }
 }

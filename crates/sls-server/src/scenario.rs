@@ -114,6 +114,22 @@ pub(crate) struct ParsedScenarios {
 }
 
 impl ScenarioCatalog {
+    /// Bind one committed-style definition for a test without parsing; the
+    /// identity and text are supplied by the test fixture.
+    #[cfg(test)]
+    pub(crate) fn for_test(id: &'static str, text: &'static str) -> Self {
+        Self {
+            definitions: vec![ScenarioDefinition {
+                id,
+                label: "Test Definition",
+                description: "A test-only catalog definition.",
+                tags: vec!["test"],
+                trajectory: "test",
+                text,
+            }],
+        }
+    }
+
     /// Bind the two committed scenario definitions without parsing.
     pub(crate) fn bundled() -> Self {
         Self {
@@ -153,21 +169,54 @@ impl ScenarioCatalog {
     }
 
     /// Parse each committed TOML into its resolved configuration and tick
-    /// frames through the workload-owned parser. Returns an error on a
-    /// malformed committed TOML so the server fails loudly before readiness.
+    /// frames through the workload-owned parser. Returns an error naming the
+    /// offending scenario on a malformed committed TOML so the server fails
+    /// loudly before readiness without swallowing the original cause.
     pub(crate) fn parse(&self) -> Result<Arc<ParsedScenarios>, Failure> {
-        let scenarios = self
-            .definitions
-            .iter()
-            .map(|definition| {
-                let parsed = ScenarioText::new(definition.text).parsed()?;
-                Ok(Scenario {
-                    metadata: definition.metadata(&parsed),
-                    definition: parsed,
+        let scenarios =
+            self.definitions
+                .iter()
+                .map(|definition| {
+                    let parsed = ScenarioText::new(definition.text).parsed().map_err(
+                        |cause| -> Failure {
+                            CatalogScenarioError::new(definition.id, cause).into()
+                        },
+                    )?;
+                    Ok(Scenario {
+                        metadata: definition.metadata(&parsed),
+                        definition: parsed,
+                    })
                 })
-            })
-            .collect::<Result<Vec<_>, Failure>>()?;
+                .collect::<Result<Vec<_>, Failure>>()?;
         Ok(Arc::new(ParsedScenarios { scenarios }))
+    }
+}
+
+/// One malformed catalog definition: the scenario identity and the original
+/// parse cause retained without string parsing; TOML syntax errors keep
+/// their source line and column in their own display.
+#[derive(Debug)]
+struct CatalogScenarioError {
+    id: &'static str,
+    cause: Failure,
+}
+impl CatalogScenarioError {
+    fn new(id: &'static str, cause: Failure) -> Self {
+        Self { id, cause }
+    }
+}
+impl std::fmt::Display for CatalogScenarioError {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            output,
+            "scenario '{}' is invalid in its catalog definition: {}",
+            self.id, self.cause
+        )
+    }
+}
+impl std::error::Error for CatalogScenarioError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(self.cause.as_ref())
     }
 }
 

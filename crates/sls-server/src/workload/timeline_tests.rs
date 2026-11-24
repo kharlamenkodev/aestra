@@ -1,11 +1,12 @@
 use super::{
-    ExpectedObservations, FrameContract, FrameValidation, NodeLimits, ObservationBudget,
-    Orientation, SlotTime, TickSeconds, TickState, TimelineEvaluation, TimelineInput,
-    TimelineWorkload,
+    ExpectedObservations, NodeLimits, ObservationBudget, Orientation, SlotTime, TickSeconds,
+    TimelineEvaluation, TimelineInput, TimelineWorkload,
 };
 use crate::result_writer::CsvResultWriter;
 use crate::workload::array::{BudgetInput, BudgetWorkload};
-use crate::workload::{Evaluation, ScalarObservation, ScenarioParsing};
+use crate::workload::{
+    Evaluation, JobErrorContext, ScalarObservation, ScenarioContextReport, ScenarioParsing,
+};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -269,11 +270,14 @@ impl Scenario {
     fn rows_via(&self, stored: &Stored, ticks: &dyn crate::workload::TickFrames) -> Vec<Value> {
         let writer = CsvResultWriter;
         match TimelineWorkload::new(&self.decoded()).controlled(
+            &super::TimelineExecution::new(
+                "fixture-scenario",
+                &writer,
+                &stored.csv,
+                &self.provenance(),
+                &self.admitted_configuration(),
+            ),
             ticks,
-            &writer,
-            &stored.csv,
-            &self.provenance(),
-            &self.admitted_configuration(),
             &Permit,
         ) {
             Ok(crate::EvaluationOutcome::Complete(_summary)) => {
@@ -294,16 +298,52 @@ impl Scenario {
         let frames = MemoryTicks::new(self.ticks.as_array().expect("fixture frames"));
         let writer = CsvResultWriter;
         match TimelineWorkload::new(&self.decoded()).controlled(
+            &super::TimelineExecution::new(
+                "fixture-scenario",
+                &writer,
+                &stored.csv,
+                &self.provenance(),
+                &self.admitted_configuration(),
+            ),
             &frames,
-            &writer,
-            &stored.csv,
-            &self.provenance(),
-            &self.admitted_configuration(),
             progress,
         ) {
             Ok(crate::EvaluationOutcome::Complete(_)) => "complete",
             Ok(crate::EvaluationOutcome::Cancelled) => "cancelled",
             Err(_) => "failed",
+        }
+    }
+    /// The evaluation failure of the bound scenario observed against the
+    /// given owned stored result space.
+    fn failure_at(&self, stored: &Stored) -> crate::workload::EvaluationFailure {
+        let frames = MemoryTicks::new(self.ticks.as_array().expect("fixture frames"));
+        let writer = CsvResultWriter;
+        TimelineWorkload::new(&self.decoded())
+            .controlled(
+                &super::TimelineExecution::new(
+                    "fixture-scenario",
+                    &writer,
+                    &stored.csv,
+                    &self.provenance(),
+                    &self.admitted_configuration(),
+                ),
+                &frames,
+                &Permit,
+            )
+            .expect_err("the bound scenario must fail its evaluation")
+    }
+    /// The evaluation failure of the bound scenario in its own stored space.
+    fn failure(&self) -> crate::workload::EvaluationFailure {
+        let stored = self.stored();
+        self.failure_at(&stored)
+    }
+    /// The persisted-style error context of this scenario's failure.
+    fn failure_context(&self) -> Value {
+        match self.failure() {
+            crate::workload::EvaluationFailure::Scenario(error) => {
+                JobErrorContext.observation(&error)
+            }
+            other => panic!("the failure must stay a typed scenario error; observed {other}"),
         }
     }
     fn budget(&self, tick: usize) -> Value {
@@ -329,11 +369,14 @@ impl Scenario {
         let frames = MemoryTicks::new(self.ticks.as_array().expect("fixture frames"));
         let writer = CsvResultWriter;
         match TimelineWorkload::new(&self.decoded()).controlled(
+            &super::TimelineExecution::new(
+                "fixture-scenario",
+                &writer,
+                &stored.csv,
+                &self.provenance(),
+                &self.admitted_configuration(),
+            ),
             &frames,
-            &writer,
-            &stored.csv,
-            &self.provenance(),
-            &self.admitted_configuration(),
             &Permit,
         ) {
             Ok(crate::EvaluationOutcome::Complete(summary)) => summary,
@@ -344,15 +387,6 @@ impl Scenario {
         TimelineWorkload::new(&self.decoded())
             .resolved()
             .map_err(|error| error.to_string())
-    }
-    /// Validate one frame against this scenario's resolved node roster.
-    fn frame_verdict(frame: Value) -> Result<Value, String> {
-        let resolved = Self::valid().resolved().expect("resolved scenario");
-        let frame: std::collections::BTreeMap<String, TickState> =
-            serde_json::from_value(frame).map_err(|cause| cause.to_string())?;
-        FrameContract::new(&resolved["nodes"])
-            .validated(&frame)
-            .map_err(|cause| cause.to_string())
     }
     fn verbatim_ticks() -> Value {
         let identity = json!({"bearing_deg":0.0,"downtilt_deg":0.0,"slant_deg":0.0});
@@ -441,69 +475,209 @@ fn reopens_a_job_with_the_explicit_pose_format() {
     );
 }
 
+/// One authored TOML document's parse verdict: the parsed scenario, its
+/// tick count, its error text or its canonical first frame. The constructor
+/// binds the text; the behaviors parse it.
+struct ParseTrial {
+    text: String,
+}
+impl ParseTrial {
+    /// Bind the document text without parsing it.
+    fn new(text: impl Into<String>) -> Self {
+        Self { text: text.into() }
+    }
+    /// Author the single-tick document without the gNB pose.
+    fn without_gnb_pose() -> Self {
+        Self::new(ONE_TICK_TOML.replace(
+            "[ticks.gnb]\nposition_m = [0.0, 0.0, 25.0]\norientation = { bearing_deg = 0, downtilt_deg = 0, slant_deg = 0 }\n",
+            "",
+        ))
+    }
+    /// Author the single-tick document with an extra frame node.
+    fn with_extra_node() -> Self {
+        Self::new(ONE_TICK_TOML.replace(
+            "[[ticks]]",
+            "[[ticks]]\n[ticks.relay]\nposition_m = [50.0, 0.0, 1.5]\norientation = { bearing_deg = 0, downtilt_deg = 0, slant_deg = 0 }",
+        ))
+    }
+    /// Author the single-tick document with a frame defect and a selector
+    /// defect at once: the ue position is missing and the carrier is
+    /// outside the supported interval.
+    fn with_frame_and_selector_defects() -> Self {
+        Self::new(
+            ONE_TICK_TOML
+                .replace("carrier_hz = 3500000000", "carrier_hz = 200000000000")
+                .replace("position_m = [100.0, 0.0, 1.5]\n", ""),
+        )
+    }
+    /// Author the single-tick document with the ue pose at the exact
+    /// coordinate and orientation envelope endpoints.
+    fn with_exact_pose_endpoints() -> Self {
+        Self::new(
+            ONE_TICK_TOML
+                .replace(
+                    "position_m = [100.0, 0.0, 1.5]",
+                    "position_m = [10000.0, -10000.0, 1.5]",
+                )
+                .replace(
+                    "orientation = { bearing_deg = 180, downtilt_deg = 0, slant_deg = 0 }",
+                    "orientation = { bearing_deg = 180, downtilt_deg = -180, slant_deg = 180 }",
+                ),
+        )
+    }
+    /// Author the single-tick document with the ue position components
+    /// replaced by the bound ones.
+    fn with_ue_position(position: &str) -> Self {
+        Self::new(ONE_TICK_TOML.replace(
+            "position_m = [100.0, 0.0, 1.5]",
+            &format!("position_m = [{position}]"),
+        ))
+    }
+    /// Author the single-tick document with the ue orientation angles
+    /// replaced by the bound ones.
+    fn with_ue_orientation(orientation: &str) -> Self {
+        Self::new(ONE_TICK_TOML.replace(
+            "orientation = { bearing_deg = 180, downtilt_deg = 0, slant_deg = 0 }",
+            &format!("orientation = {{ {orientation} }}"),
+        ))
+    }
+    fn scenario(&self) -> Result<crate::workload::TimelineScenario, String> {
+        crate::workload::ScenarioText::new(&self.text)
+            .parsed()
+            .map_err(|cause| cause.to_string())
+    }
+    /// The parsed tick count, or the original parse error message.
+    fn observed(&self) -> Result<u64, String> {
+        self.scenario().map(|scenario| scenario.tick_count)
+    }
+    /// The original parse error message; panics when the document parses.
+    fn error(&self) -> String {
+        match self.scenario() {
+            Ok(_) => panic!("the bound document must fail parsing"),
+            Err(cause) => cause,
+        }
+    }
+    /// The canonical JSON form of the parsed first frame.
+    fn frame(&self) -> Value {
+        self.scenario().expect("parse the bound document").frames[0].clone()
+    }
+    /// The parse failure located by its tick, node and offending component:
+    /// each flag is true only when the error names it.
+    fn located_error(&self, component: &str) -> Value {
+        let error = self.error();
+        json!({
+            "tick": error.contains("tick 1") || error.contains("tick 0"),
+            "node": error.contains("node 'ue'"),
+            "component": error.contains(component),
+        })
+    }
+}
+
+const ONE_TICK_TOML: &str = r#"
+schema_version = 2
+kind = "link.uma-los.timeline"
+carrier_hz = 3500000000
+
+[model]
+id = "uma-los-link-budget"
+revision = "uma-los-timeline-v3"
+
+[nodes.gnb]
+
+[nodes.ue]
+
+[[ticks]]
+[ticks.gnb]
+position_m = [0.0, 0.0, 25.0]
+orientation = { bearing_deg = 0, downtilt_deg = 0, slant_deg = 0 }
+[ticks.ue]
+position_m = [100.0, 0.0, 1.5]
+orientation = { bearing_deg = 180, downtilt_deg = 0, slant_deg = 0 }
+"#;
+
 #[test]
-fn validates_a_frame_for_every_declared_node() {
-    let frame = Scenario::verbatim_ticks()[0].clone();
-    let accepted = Scenario::frame_verdict(frame.clone()).expect("valid frame");
+fn parses_a_complete_frame_for_every_declared_node() {
     assert_eq!(
-        accepted, frame,
-        "a frame carrying the complete pose of every declared node must validate"
+        ParseTrial::new(ONE_TICK_TOML).frame(),
+        json!({
+            "gnb": {"position_m": [0.0, 0.0, 25.0],
+                "orientation": {"bearing_deg": 0.0, "downtilt_deg": 0.0, "slant_deg": 0.0}},
+            "ue": {"position_m": [100.0, 0.0, 1.5],
+                "orientation": {"bearing_deg": 180.0, "downtilt_deg": 0.0, "slant_deg": 0.0}}
+        }),
+        "the canonical frame must carry both node poses and orientations"
     );
 }
 
 #[test]
 fn requires_every_declared_node_in_each_frame() {
-    let mut frame = Scenario::verbatim_ticks()[0].clone();
-    frame.as_object_mut().expect("frame object").remove("gnb");
     assert_eq!(
-        Scenario::frame_verdict(frame),
-        Err("each tick frame must contain exactly the declared nodes".to_owned()),
-        "omitting the stationary gnb must be rejected by the frame contract"
-    );
-}
-
-#[test]
-fn rejects_a_frame_missing_a_declared_node() {
-    let mut frame = Scenario::verbatim_ticks()[0].clone();
-    frame.as_object_mut().expect("frame object").remove("ue");
-    assert_eq!(
-        Scenario::frame_verdict(frame),
-        Err("each tick frame must contain exactly the declared nodes".to_owned()),
-        "a frame missing a declared node must be rejected by the frame contract"
+        ParseTrial::without_gnb_pose().located_error("missing node 'gnb'")["component"],
+        json!(true),
+        "omitting the stationary gnb must name it with its tick context"
     );
 }
 
 #[test]
 fn rejects_a_frame_with_an_extra_node() {
-    let mut frame = Scenario::verbatim_ticks()[0].clone();
-    frame["relay"] = json!({"position_m":[50,0,1.5],
-        "orientation":{"bearing_deg":0,"downtilt_deg":0,"slant_deg":0}});
     assert_eq!(
-        Scenario::frame_verdict(frame),
-        Err("each tick frame must contain exactly the declared nodes".to_owned()),
-        "a frame carrying a node outside the declared roster must be rejected by the frame contract"
+        ParseTrial::with_extra_node().located_error("unexpected node 'relay'")["component"],
+        json!(true),
+        "a frame carrying a node outside the declared roster must name it"
     );
 }
 
 #[test]
-fn rejects_an_out_of_range_frame_position() {
-    let mut frame = Scenario::verbatim_ticks()[0].clone();
-    frame["ue"]["position_m"] = json!([-20000, 0, 1.5]);
+fn reports_frame_defects_before_selector_defects() {
     assert_eq!(
-        Scenario::frame_verdict(frame),
-        Err("position_m must be finite within [-10000,10000]".to_owned()),
-        "an out-of-range frame position must be rejected by the frame contract"
+        (
+            ParseTrial::with_frame_and_selector_defects()
+                .error()
+                .contains("position_m"),
+            ParseTrial::with_frame_and_selector_defects()
+                .error()
+                .contains("carrier_hz"),
+        ),
+        (true, false),
+        "a simultaneous frame and selector defect must report the frame defect first"
     );
 }
 
 #[test]
-fn rejects_an_out_of_range_frame_orientation() {
-    let mut frame = Scenario::verbatim_ticks()[0].clone();
-    frame["ue"]["orientation"]["bearing_deg"] = json!(300);
+fn accepts_exact_pose_envelope_endpoints() {
     assert_eq!(
-        Scenario::frame_verdict(frame),
-        Err("orientation must be finite within [-180,180]".to_owned()),
-        "an out-of-range frame orientation must be rejected by the frame contract"
+        ParseTrial::with_exact_pose_endpoints().observed(),
+        Ok(1),
+        "the exact coordinate and orientation endpoints must be accepted"
+    );
+}
+
+#[test]
+fn rejects_an_out_of_range_frame_position_with_its_component() {
+    assert_eq!(
+        ParseTrial::with_ue_position("-20000.0, 0.0, 1.5").located_error("position_m[0]"),
+        json!({"tick": true, "node": true, "component": true}),
+        "the offending coordinate, tick and node must be identified"
+    );
+}
+
+#[test]
+fn rejects_an_out_of_range_frame_orientation_with_its_component() {
+    assert_eq!(
+        ParseTrial::with_ue_orientation("bearing_deg = 300, downtilt_deg = 0, slant_deg = 0")
+            .located_error("bearing_deg"),
+        json!({"tick": true, "node": true, "component": true}),
+        "the offending angle, tick and node must be identified"
+    );
+}
+
+#[test]
+fn reports_a_nonfinite_frame_coordinate_as_safe_diagnostic_text() {
+    assert_eq!(
+        ParseTrial::with_ue_position("100.0, inf, 1.5")
+            .located_error("observed non-finite value inf"),
+        json!({"tick": true, "node": true, "component": true}),
+        "a nonfinite TOML float must keep its value as safe diagnostic text"
     );
 }
 
@@ -816,11 +990,14 @@ impl WritesTheCsvThroughTheSeamCase {
         let frames = MemoryTicks::new(scenario.ticks.as_array().expect("fixture frames"));
         let writer = CsvResultWriter;
         match TimelineWorkload::new(&scenario.decoded()).controlled(
+            &super::TimelineExecution::new(
+                "fixture-scenario",
+                &writer,
+                &stored.csv,
+                &scenario.provenance(),
+                &scenario.admitted_configuration(),
+            ),
             &frames,
-            &writer,
-            &stored.csv,
-            &scenario.provenance(),
-            &scenario.admitted_configuration(),
             &Permit,
         ) {
             Ok(crate::EvaluationOutcome::Complete(_)) => {}
@@ -905,11 +1082,14 @@ fn classifies_a_malformed_memory_frame_as_a_frame_failure() {
     let writer = CsvResultWriter;
     let error = TimelineWorkload::new(&scenario.decoded())
         .controlled(
+            &super::TimelineExecution::new(
+                "fixture-scenario",
+                &writer,
+                &stored.csv,
+                &scenario.provenance(),
+                &scenario.admitted_configuration(),
+            ),
             &frames,
-            &writer,
-            &stored.csv,
-            &scenario.provenance(),
-            &scenario.admitted_configuration(),
             &Permit,
         )
         .expect_err("a malformed in-memory frame must fail the job");
@@ -1593,5 +1773,352 @@ fn rejects_a_written_count_that_differs_from_the_admitted_counts() {
         AdmittedCountObservation::new(2, 2).reconciliation(3),
         Err("written 3 rows differ from the admitted 4 observations".to_owned()),
         "a short written table must fail reconciliation before completion is published"
+    );
+}
+
+/// One two-UE scenario whose later UE carries the bound invalid panel.
+struct InvalidLaterUe {
+    rows: u32,
+}
+impl InvalidLaterUe {
+    /// Bind the invalid panel dimension without authoring anything.
+    fn new(rows: u32) -> Self {
+        Self { rows }
+    }
+    /// The scenario with ue_2's panel rows replaced by the bound value.
+    fn scenario(&self) -> Scenario {
+        let mut scenario = Scenario::two_ue_pair();
+        scenario.configuration["nodes"]["ue_2"]["panel"]["rows"] = json!(self.rows);
+        scenario
+    }
+}
+
+/// One scenario whose later UE carries an out-of-envelope peak gain.
+struct InvalidLaterElement {
+    peak_gain_dbi: f64,
+}
+impl InvalidLaterElement {
+    /// Bind the invalid peak gain without authoring anything.
+    fn new(peak_gain_dbi: f64) -> Self {
+        Self { peak_gain_dbi }
+    }
+    /// Compose the two-UE scenario with the bound peak gain on ue_2.
+    fn scenario(&self) -> Scenario {
+        let mut scenario = Scenario::two_ue_pair();
+        scenario.configuration["nodes"]["ue_2"]["element_parameters"] = json!({
+            "horizontal_3db_beamwidth_deg": 65.0, "vertical_3db_beamwidth_deg": 65.0,
+            "peak_gain_dbi": self.peak_gain_dbi, "maximum_attenuation_db": 30.0,
+            "vertical_sidelobe_attenuation_db": 30.0});
+        scenario
+    }
+}
+
+/// One evaluation of a failing scenario, observing whether the bound
+/// configuration scope failed before any output reached the result file.
+struct PreflightTrial {
+    scenario: Scenario,
+    scope: String,
+}
+impl PreflightTrial {
+    /// Bind the scenario and the expected failing scope without evaluating.
+    fn new(scenario: Scenario, scope: &str) -> Self {
+        Self {
+            scenario,
+            scope: scope.to_owned(),
+        }
+    }
+    /// "rejected-before-output" when the bound scope fails and one owned
+    /// stored result space stays untouched; otherwise the observed text.
+    fn verdict(&self) -> String {
+        let stored = self.scenario.stored();
+        let error = self.scenario.failure_at(&stored).to_string();
+        if error.contains(&self.scope) && !stored.csv.exists() {
+            "rejected-before-output".to_owned()
+        } else {
+            error
+        }
+    }
+}
+
+#[test]
+fn rejects_an_invalid_later_ue_panel_configuration_before_output() {
+    assert_eq!(
+        PreflightTrial::new(InvalidLaterUe::new(9).scenario(), "panel of node ue_2").verdict(),
+        "rejected-before-output",
+        "the invalid later UE panel must fail preflight before any row is emitted"
+    );
+}
+
+#[test]
+fn rejects_an_invalid_later_ue_element_configuration_before_output() {
+    assert_eq!(
+        PreflightTrial::new(
+            InvalidLaterElement::new(500.0).scenario(),
+            "element parameters of node ue_2",
+        )
+        .verdict(),
+        "rejected-before-output",
+        "the invalid later UE element parameters must fail preflight before any row is emitted"
+    );
+}
+
+/// The stable category and original cause of one failing scenario.
+struct ScientificCategory {
+    scenario: Scenario,
+}
+impl ScientificCategory {
+    /// Bind the failing scenario without evaluating it.
+    fn new(scenario: Scenario) -> Self {
+        Self { scenario }
+    }
+    /// The category and whether the original cause names its parameter.
+    fn observed(&self) -> Value {
+        match self.scenario.failure() {
+            crate::workload::EvaluationFailure::Scenario(error) => json!({
+                "category": error.category(),
+                "cause_names_parameter": std::error::Error::source(&error)
+                    .expect("original cause").to_string().contains("horizontal_distance_m"),
+            }),
+            other => panic!("the failure must stay a typed scenario error; observed {other}"),
+        }
+    }
+}
+
+#[test]
+fn retains_the_original_scientific_failure_category() {
+    assert_eq!(
+        ScientificCategory::new(GeometryFailure::new(0, "ue_2").scenario()).observed(),
+        json!({"category": "unsupported_link_budget_input", "cause_names_parameter": true}),
+        "the typed scientific cause and category must survive the context wrapper"
+    );
+}
+
+#[test]
+fn reports_configuration_failure_without_a_fake_tick() {
+    assert!(
+        !InvalidLaterUe::new(9)
+            .scenario()
+            .failure_context()
+            .as_object()
+            .expect("context object")
+            .contains_key("tick"),
+        "a configuration failure must not invent a tick"
+    );
+}
+
+/// One two-UE geometry failure scenario at the bound tick and UE.
+struct GeometryFailure {
+    tick: usize,
+    ue_id: &'static str,
+}
+impl GeometryFailure {
+    /// Compose the two-UE scenario with the bound UE 5 m from the gNB.
+    fn new(tick: usize, ue_id: &'static str) -> Self {
+        Self { tick, ue_id }
+    }
+    fn scenario(&self) -> Scenario {
+        let mut scenario = Scenario::two_ue_pair();
+        scenario.ticks[self.tick][self.ue_id]["position_m"] = json!([5.0, 0.0, 1.5]);
+        scenario
+    }
+    /// The persisted context of the failure.
+    fn context(&self) -> Value {
+        self.scenario().failure_context()
+    }
+}
+
+#[test]
+fn reports_a_later_ue_geometry_failure() {
+    assert_eq!(
+        GeometryFailure::new(0, "ue_2").context(),
+        json!({
+            "scenario_id": "fixture-scenario",
+            "tick": 0,
+            "t_s": 0.0,
+            "ue_id": "ue_2",
+            "parameter": "/links/ue_2/horizontal_distance_m",
+            "observed": "5",
+            "expected": "10 <= horizontal distance <= 5000 m"
+        }),
+        "the failing later UE and its parameter must be identified at tick zero"
+    );
+}
+
+#[test]
+fn reports_a_later_tick_geometry_failure() {
+    assert_eq!(
+        GeometryFailure::new(1, "ue_1").context(),
+        json!({
+            "scenario_id": "fixture-scenario",
+            "tick": 1,
+            "t_s": 0.0005,
+            "ue_id": "ue_1",
+            "parameter": "/links/ue_1/horizontal_distance_m",
+            "observed": "5",
+            "expected": "10 <= horizontal distance <= 5000 m"
+        }),
+        "the failing later tick must be reported, not only tick zero"
+    );
+}
+
+/// One two-UE scenario with both UEs out of domain at tick zero, one at the
+/// bound ue_1 distance and one at the bound ue_2 distance.
+struct FirstFailureOrder {
+    ue_1_distance_m: f64,
+    ue_2_distance_m: f64,
+}
+impl FirstFailureOrder {
+    /// Bind both UE distances without authoring anything.
+    fn new(ue_1_distance_m: f64, ue_2_distance_m: f64) -> Self {
+        Self {
+            ue_1_distance_m,
+            ue_2_distance_m,
+        }
+    }
+    /// Compose the two-UE scenario with both UEs 5-6 m from the gNB.
+    fn scenario(&self) -> Scenario {
+        let mut scenario = Scenario::two_ue_pair();
+        scenario.ticks[0]["ue_1"]["position_m"] = json!([self.ue_1_distance_m, 0.0, 1.5]);
+        scenario.ticks[0]["ue_2"]["position_m"] = json!([self.ue_2_distance_m, 0.0, 1.5]);
+        scenario
+    }
+    /// The persisted context of the first failure in canonical link order.
+    fn context(&self) -> Value {
+        self.scenario().failure_context()
+    }
+}
+
+#[test]
+fn selects_the_first_failure_in_canonical_link_order() {
+    assert_eq!(
+        FirstFailureOrder::new(5.0, 6.0).context(),
+        json!({
+            "scenario_id": "fixture-scenario",
+            "tick": 0,
+            "t_s": 0.0,
+            "ue_id": "ue_1",
+            "parameter": "/links/ue_1/horizontal_distance_m",
+            "observed": "5",
+            "expected": "10 <= horizontal distance <= 5000 m"
+        }),
+        "with both UEs invalid at one tick the lexicographically first UE must be reported"
+    );
+}
+
+/// The persisted context of one array-response failure of the bound core
+/// endpoint label at the bound UE link of a two-UE scenario.
+struct ArrayResponseContext {
+    endpoint: &'static str,
+    residual: Option<f64>,
+    ue_id: &'static str,
+}
+impl ArrayResponseContext {
+    /// Bind the endpoint label, optional unresolved residual and UE identity.
+    fn new(endpoint: &'static str, residual: Option<f64>, ue_id: &'static str) -> Self {
+        Self {
+            endpoint,
+            residual,
+            ue_id,
+        }
+    }
+    /// The persisted context of the array-response failure.
+    fn observed(&self) -> Value {
+        let cause = match self.residual {
+            Some(residual) => sls_core::BudgetError::UnresolvedResponse(self.endpoint, residual),
+            None => sls_core::BudgetError::ZeroResponse(self.endpoint),
+        };
+        let error = super::ScenarioEvaluationError::link(
+            "fixture-scenario",
+            0,
+            0.0,
+            self.ue_id,
+            super::ScenarioCause::Budget(cause),
+        );
+        JobErrorContext.observation(&error)
+    }
+}
+
+#[test]
+fn maps_a_zero_response_to_the_real_ue_identity() {
+    assert_eq!(
+        ArrayResponseContext::new("ue", None, "ue_2").observed(),
+        json!({
+            "scenario_id": "fixture-scenario",
+            "tick": 0,
+            "t_s": 0.0,
+            "ue_id": "ue_2",
+            "node_id": "ue_2",
+            "parameter": "/links/ue_2/array_power",
+            "observed": "0",
+            "expected": "positive array power for finite logarithmic gain"
+        }),
+        "the core ue endpoint must map to the evaluated UE identity"
+    );
+}
+
+#[test]
+fn maps_an_unresolved_response_with_its_residual_and_bound() {
+    assert_eq!(
+        ArrayResponseContext::new("ue", Some(1.0e-23), "ue_2").observed(),
+        json!({
+            "scenario_id": "fixture-scenario",
+            "tick": 0,
+            "t_s": 0.0,
+            "ue_id": "ue_2",
+            "node_id": "ue_2",
+            "parameter": "/links/ue_2/array_power",
+            "observed": "0.00000000000000000000001",
+            "expected": "array power above 1e-22 for resolved logarithmic gain"
+        }),
+        "the unresolved residual and its 1e-22 bound must be reported"
+    );
+}
+
+#[test]
+fn maps_a_gnb_response_to_the_gnb_identity() {
+    assert_eq!(
+        ArrayResponseContext::new("gnb", None, "ue_2").observed()["node_id"],
+        json!("gnb"),
+        "the core gnb endpoint must keep the gNB identity"
+    );
+}
+
+/// Whether admission rejects the scenario whose carrier equals one of the
+/// strict interval endpoints.
+struct CarrierEndpointRejection {
+    carrier_hz: f64,
+}
+impl CarrierEndpointRejection {
+    /// Bind the endpoint carrier without authoring anything.
+    fn new(carrier_hz: f64) -> Self {
+        Self { carrier_hz }
+    }
+    /// The admission verdict: "rejected" when resolution names the carrier.
+    fn verdict(&self) -> String {
+        let mut scenario = Scenario::valid();
+        scenario.configuration["carrier_hz"] = json!(self.carrier_hz);
+        match scenario.resolved() {
+            Ok(_) => "accepted".to_owned(),
+            Err(message) if message.contains("carrier_hz") => "rejected".to_owned(),
+            Err(message) => format!("unexpected rejection: {message}"),
+        }
+    }
+}
+
+#[test]
+fn rejects_the_lower_carrier_endpoint() {
+    assert_eq!(
+        CarrierEndpointRejection::new(0.5e9).verdict(),
+        "rejected",
+        "the lower strict carrier endpoint must be rejected by the catalog check"
+    );
+}
+
+#[test]
+fn rejects_the_upper_carrier_endpoint() {
+    assert_eq!(
+        CarrierEndpointRejection::new(100e9).verdict(),
+        "rejected",
+        "the upper strict carrier endpoint must be rejected by the catalog check"
     );
 }

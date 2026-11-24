@@ -2,6 +2,7 @@ use crate::archive::AdmissionOrder;
 use crate::record_schema::ObservationSchemas;
 use crate::run_record::StoredRun;
 use crate::scenario::ScenarioAdmission;
+use crate::workload::{JobErrorContext, NonfiniteValue, ScenarioContextReport, budget_code};
 use crate::{Failure, LocalRecord, Publish, RunValidity};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -318,29 +319,30 @@ impl JobLifecycle for JobState<'_> {
                         "worker_evaluation_failed"
                     } else {
                         match &error {
-                            crate::workload::EvaluationFailure::Budget(
-                                sls_core::BudgetError::Propagation(
-                                    sls_core::LosError::Unsupported(..),
-                                ),
-                            ) => "unsupported_link_budget_input",
-                            crate::workload::EvaluationFailure::Budget(
-                                sls_core::BudgetError::ZeroResponse(..),
-                            ) => "zero_array_response",
-                            crate::workload::EvaluationFailure::Budget(
-                                sls_core::BudgetError::UnresolvedResponse(..),
-                            ) => "unresolved_array_response",
-                            crate::workload::EvaluationFailure::Budget(
-                                sls_core::BudgetError::Representation(..),
-                            ) => "unrepresentable_link_budget",
+                            crate::workload::EvaluationFailure::Budget(cause) => budget_code(cause),
+                            crate::workload::EvaluationFailure::Scenario(scenario) => {
+                                scenario.category()
+                            }
                             _ => "invalid_link_budget_input",
                         }
                     };
                     job["error"]["code"] = json!(code);
                     job["error"]["message"] = json!(error.to_string());
-                    if let crate::workload::EvaluationFailure::Budget(cause) = &error
-                        && let Some(source) = std::error::Error::source(cause)
-                    {
-                        job["error"]["cause"] = json!({"message":source.to_string()});
+                    match &error {
+                        crate::workload::EvaluationFailure::Budget(cause) => {
+                            if let Some(source) = std::error::Error::source(cause) {
+                                job["error"]["cause"] = json!({"message":source.to_string()});
+                            }
+                        }
+                        crate::workload::EvaluationFailure::Scenario(scenario) => {
+                            job["error"]["context"] = JobErrorContext.observation(scenario);
+                            let mut cause: &dyn std::error::Error = scenario;
+                            while let Some(source) = cause.source() {
+                                cause = source;
+                            }
+                            job["error"]["cause"] = json!({"message":cause.to_string()});
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -348,11 +350,12 @@ impl JobLifecycle for JobState<'_> {
         job["finished_at"] = json!(OffsetDateTime::now_utc().format(&Rfc3339)?);
         self.publish(id, &job)?;
         if job["configuration"]["kind"] == "link.uma-los.timeline" && job["state"] != "succeeded" {
-            // The terminal record is committed first; cleaning up the partial CSV is
-            // best-effort so a removal fault cannot strand the job as running.
-            let _ = crate::result_writer::discard(
+            // The terminal record is committed first; a partial CSV must never
+            // become output, so a cleanup fault propagates as an operational
+            // failure instead of being silently ignored.
+            crate::result_writer::discard(
                 &self.directory.join(format!("{}.csv", Uuid::parse_str(id)?)),
-            );
+            )?;
         }
         Ok(())
     }
@@ -363,6 +366,7 @@ pub(crate) enum AdmissionError {
     Configuration(serde_json::Error),
     Unsupported(&'static str),
     Grid(sls_core::GridError),
+    Nonfinite(NonfiniteValue),
     Storage(Failure),
 }
 impl std::fmt::Display for AdmissionError {
@@ -371,6 +375,7 @@ impl std::fmt::Display for AdmissionError {
             Self::Configuration(error) => write!(output, "invalid configuration: {error}"),
             Self::Unsupported(message) => output.write_str(message),
             Self::Grid(message) => write!(output, "invalid grid: {message}"),
+            Self::Nonfinite(violation) => std::fmt::Display::fmt(violation, output),
             Self::Storage(error) => write!(output, "job publication failed: {error}"),
         }
     }
@@ -489,9 +494,9 @@ impl JobRecovery for Jobs<'_> {
                 state.publish(id, &interrupted)?;
                 if interrupted["configuration"]["kind"] == "link.uma-los.timeline" {
                     // An interrupted run may have written partial rows; the record is
-                    // terminal without a result, so the partial CSV is best-effort cleanup.
-                    let _ =
-                        crate::result_writer::discard(&self.directory.join(format!("{id}.csv")));
+                    // terminal without a result, so a cleanup fault propagates as an
+                    // operational failure instead of being silently ignored.
+                    crate::result_writer::discard(&self.directory.join(format!("{id}.csv")))?;
                 }
             }
         }
@@ -504,6 +509,7 @@ impl std::error::Error for AdmissionError {
         match self {
             Self::Configuration(cause) => Some(cause),
             Self::Grid(cause) => Some(cause),
+            Self::Nonfinite(cause) => Some(cause),
             Self::Storage(cause) => Some(cause.as_ref()),
             Self::Unsupported(_) => None,
         }

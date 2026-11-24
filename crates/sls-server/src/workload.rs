@@ -16,9 +16,13 @@ use sls_core::{
     Antenna, Direction as Ray, Element, EndpointResponse, Orientation as Rotation, OrientedLink,
     Parameters, Response,
 };
+pub use timeline::{
+    ConfigurationScope, JobErrorContext, ScenarioCause, ScenarioContextReport,
+    ScenarioEvaluationError, ScenarioLocation,
+};
 pub(crate) use timeline::{
     ObservationLayout, ScenarioParsing, ScenarioText, TickFrames, TimelineEvaluation,
-    TimelineInput, TimelineLayout, TimelineScenario, TimelineWorkload,
+    TimelineExecution, TimelineInput, TimelineLayout, TimelineScenario, TimelineWorkload,
 };
 
 #[derive(Deserialize)]
@@ -98,6 +102,55 @@ pub(crate) trait Evaluation {
     fn resolved(&self) -> Result<Value, AdmissionError>;
     fn provenance(&self) -> Value;
 }
+
+/// The stable persisted failure code of one aggregate budget cause, shared
+/// by the raw budget and the contextual scenario classification.
+pub(crate) fn budget_code(cause: &sls_core::BudgetError) -> &'static str {
+    match cause {
+        sls_core::BudgetError::Propagation(sls_core::LosError::Unsupported(..)) => {
+            "unsupported_link_budget_input"
+        }
+        sls_core::BudgetError::ZeroResponse(..) => "zero_array_response",
+        sls_core::BudgetError::UnresolvedResponse(..) => "unresolved_array_response",
+        sls_core::BudgetError::Representation(..) => "unrepresentable_link_budget",
+        _ => "invalid_link_budget_input",
+    }
+}
+
+/// One nonfinite authored configuration value at the persisted-JSON
+/// boundary: JSON cannot represent it, so it is rejected with its node,
+/// field and original value instead of being silently converted to null
+/// and defaulted. The accepted numeric envelope remains the single
+/// responsibility of the core validity contract and the worker preflight.
+#[derive(Debug)]
+pub(crate) struct NonfiniteValue {
+    node: Option<String>,
+    field: &'static str,
+    value: f64,
+}
+impl NonfiniteValue {
+    /// Bind the offending node (when named), field and observed value.
+    pub(crate) fn new(node: Option<String>, field: &'static str, value: f64) -> Self {
+        Self { node, field, value }
+    }
+}
+impl std::fmt::Display for NonfiniteValue {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.node {
+            Some(node) => write!(
+                output,
+                "node '{node}', {}: observed {}, expected a finite number",
+                self.field, self.value
+            ),
+            None => write!(
+                output,
+                "{}: observed {}, expected a finite number",
+                self.field, self.value
+            ),
+        }
+    }
+}
+impl std::error::Error for NonfiniteValue {}
 pub(crate) trait ScalarObservation {
     fn observation(&self) -> Result<Value, EvaluationFailure>;
 }
@@ -338,6 +391,8 @@ pub enum EvaluationFailure {
     Distance(sls_core::DistanceError),
     /// Aggregate budget failure.
     Budget(sls_core::BudgetError),
+    /// A scenario evaluation failure with typed location and original cause.
+    Scenario(ScenarioEvaluationError),
     /// Existing antenna or angular failure with its original cause.
     Existing(crate::Failure),
     /// Scalar propagation failure.
@@ -367,6 +422,7 @@ impl std::fmt::Display for EvaluationFailure {
             Self::ResultStore(error) => write!(output, "result store failure: {error}"),
             Self::Distance(error) => std::fmt::Display::fmt(error, output),
             Self::Budget(error) => std::fmt::Display::fmt(error, output),
+            Self::Scenario(error) => std::fmt::Display::fmt(error, output),
             Self::Existing(error) => std::fmt::Display::fmt(error, output),
             Self::Propagation(error) => std::fmt::Display::fmt(error, output),
         }
@@ -383,6 +439,7 @@ impl std::error::Error for EvaluationFailure {
             | Self::Existing(error) => error.as_ref(),
             Self::Distance(error) => error,
             Self::Budget(error) => error,
+            Self::Scenario(error) => error,
             Self::Propagation(error) => error,
         })
     }

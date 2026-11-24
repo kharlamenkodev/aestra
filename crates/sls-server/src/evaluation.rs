@@ -107,11 +107,14 @@ impl JobEvaluation for NumericalEvaluation<'_> {
                 crate::EvaluationFailure::Runtime("unknown scenario id in job record".into())
             })?;
             return TimelineWorkload::new(input).controlled(
+                &crate::workload::TimelineExecution::new(
+                    scenario_id,
+                    writer,
+                    &csv_path,
+                    &job["provenance"],
+                    &job["configuration"],
+                ),
                 scenario,
-                writer,
-                &csv_path,
-                &job["provenance"],
-                &job["configuration"],
                 progress,
             );
         }

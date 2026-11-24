@@ -205,6 +205,25 @@ impl StoredRun<'_> {
                 {
                     return Err("invalid persisted failure cause".into());
                 }
+                if let Some(context) = error.get("context") {
+                    let has_tick = context.get("tick").is_some();
+                    let has_time = context.get("t_s").is_some();
+                    let has_ue = context.get("ue_id").is_some();
+                    if has_tick || has_time || has_ue {
+                        // A link context carries its tick, time and UE
+                        // identity together; a configuration context must
+                        // not invent any of them.
+                        if !(has_tick && has_time && has_ue) {
+                            return Err("incomplete persisted link failure context".into());
+                        }
+                        let time = context["t_s"]
+                            .as_f64()
+                            .ok_or("invalid persisted link failure context")?;
+                        if !time.is_finite() || time < 0.0 {
+                            return Err("invalid persisted link failure time".into());
+                        }
+                    }
+                }
             }
             "queued" | "running" | "cancelled" => {
                 if record.error.is_some() {

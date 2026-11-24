@@ -28,6 +28,12 @@ impl Carrier {
         Ok(value)
     }
 }
+impl crate::InputValidity for Carrier {
+    type Error = LosError;
+    fn validity(&self) -> Result<(), Self::Error> {
+        self.hertz().map(|_| ())
+    }
+}
 
 /// Distance between endpoint centers; both representations use metres.
 pub enum LosDistance {

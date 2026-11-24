@@ -1031,3 +1031,57 @@ fn rejects_unresolved_cancellation_residuals_instead_of_claiming_signal() {
         "expected an explicit unresolved gNodeB response at an analytic null"
     );
 }
+
+/// One envelope-extreme budget observing whether the derived received signal
+/// stays representable. Zero, subnormal, overflow and nonfinite received
+/// signals are unreachable through the documented finite input envelope
+/// (maximum received level ≈ 275 dBm, minimum ≈ -780 dBm), so the
+/// `Representation` guard on the received signal remains defensive; these
+/// cases pin the closest reachable extremes through the public contract.
+struct ExtremeSignal {
+    configuration: serde_json::Value,
+}
+impl ExtremeSignal {
+    /// Bind the authored extreme budget without evaluating it.
+    fn new(configuration: serde_json::Value) -> Self {
+        Self { configuration }
+    }
+    /// The derived received signal in watts.
+    fn received_w(&self) -> f64 {
+        Scenario::new(self.configuration.clone())
+            .result()
+            .expect("evaluate the envelope-extreme budget")["powers"][0][0]
+            .as_f64()
+            .expect("numeric received signal")
+    }
+}
+
+#[test]
+fn keeps_the_maximum_envelope_signal_representable() {
+    assert!(
+        ExtremeSignal::new(serde_json::json!({"carrier_hz":3.5e9,
+            "gnb":{"position_m":[0,0,25]},
+            "ue":{"position_m":[10,0,1.5],
+                "element_parameters":{"peak_gain_dbi":100.0}},
+            "radio":{"total_conducted_power_dbm":100.0}}))
+        .received_w()
+        .is_normal(),
+        "the strongest envelope-valid budget (max power and gains at min distance) \
+         must stay a finite positive normal received signal"
+    );
+}
+
+#[test]
+fn keeps_the_minimum_envelope_signal_representable() {
+    assert!(
+        ExtremeSignal::new(serde_json::json!({"carrier_hz":3.5e9,
+            "gnb":{"position_m":[0,0,25]},
+            "ue":{"position_m":[5000,0,1.5],
+                "element_parameters":{"peak_gain_dbi":-100.0,"maximum_attenuation_db":100.0}},
+            "radio":{"total_conducted_power_dbm":-100.0}}))
+        .received_w()
+        .is_normal(),
+        "the weakest envelope-valid budget (min power and gains at max distance) \
+         must stay a finite positive normal received signal"
+    );
+}

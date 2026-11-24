@@ -25,7 +25,9 @@ pub use project::{Directory, ProjectDirectory};
 pub use record::{LocalRecord, Publish};
 pub use run_record::{RunRecord, RunRecordError, RunValidity};
 pub use service::{HttpService, Service};
-pub use workload::EvaluationFailure;
+pub use workload::{
+    ConfigurationScope, EvaluationFailure, ScenarioCause, ScenarioEvaluationError, ScenarioLocation,
+};
 
 use serde_json::Value;
 use std::time::Duration;

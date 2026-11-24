@@ -1,9 +1,12 @@
+use super::super::NonfiniteValue;
 use super::{ArrayEndpoint, ArrayPattern, ArrayReference, SteeringInput};
 use crate::workload::ScalarObservation;
 use crate::workload::{AdmissionError, Evaluation, EvaluationFailure, Model};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sls_core::{ArrayLink, BudgetEvaluation, BudgetRadio, BudgetReport, LinkBudget, LosBranch};
+use sls_core::{
+    ArrayLink, BudgetEvaluation, BudgetRadio, BudgetReport, InputValidity, LinkBudget, LosBranch,
+};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -61,6 +64,53 @@ pub(in crate::workload) struct ResolvedRadio {
     pub(in crate::workload) subcarrier_spacing_hz: f64,
     pub(in crate::workload) source_temperature_k: f64,
     pub(in crate::workload) ue_noise_figure_db: f64,
+}
+/// The JSON-boundary finiteness of one resolved shared radio: every resolved
+/// value must be representable in the persisted configuration. The accepted
+/// numeric envelope itself remains the core `BudgetRadio` validity contract
+/// checked by the worker preflight and evaluation.
+pub(in crate::workload) struct RadioFiniteness<'a> {
+    radio: &'a ResolvedRadio,
+}
+impl<'a> RadioFiniteness<'a> {
+    /// Bind the resolved radio without checking it.
+    pub(in crate::workload) fn new(radio: &'a ResolvedRadio) -> Self {
+        Self { radio }
+    }
+}
+impl InputValidity for RadioFiniteness<'_> {
+    type Error = NonfiniteValue;
+    fn validity(&self) -> Result<(), Self::Error> {
+        for (field, value) in [
+            (
+                "total_conducted_power_dbm",
+                self.radio.total_conducted_power_dbm,
+            ),
+            ("channel_bandwidth_hz", self.radio.channel_bandwidth_hz),
+            ("subcarrier_spacing_hz", self.radio.subcarrier_spacing_hz),
+            ("source_temperature_k", self.radio.source_temperature_k),
+            ("ue_noise_figure_db", self.radio.ue_noise_figure_db),
+        ] {
+            if !value.is_finite() {
+                return Err(NonfiniteValue::new(None, field, value));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl ResolvedRadio {
+    /// The shared-radio configuration validity of the resolved values.
+    pub(in crate::workload) fn validity(&self) -> Result<(), sls_core::BudgetError> {
+        sls_core::BudgetRadio::new(
+            self.total_conducted_power_dbm,
+            self.channel_bandwidth_hz,
+            self.subcarrier_spacing_hz,
+            self.source_temperature_k,
+            self.ue_noise_figure_db,
+        )
+        .validity()
+    }
 }
 
 pub(in crate::workload) struct BudgetWorkload<'a> {

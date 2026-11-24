@@ -1,4 +1,4 @@
-use crate::{Antenna, Direction, InvalidInput};
+use crate::{Antenna, Direction, InputValidity, InvalidInput};
 use std::f64::consts::{PI, TAU};
 
 /// Electrical steering independent of mechanical pattern orientation.
@@ -30,8 +30,10 @@ impl Panel {
             vertical,
         }
     }
-
-    fn offsets(&self) -> Result<Vec<[f64; 2]>, InvalidInput> {
+}
+impl InputValidity for Panel {
+    type Error = InvalidInput;
+    fn validity(&self) -> Result<(), Self::Error> {
         for (field, value, minimum, maximum) in [
             ("rows", f64::from(self.rows), 1.0, 8.0),
             ("columns", f64::from(self.columns), 1.0, 8.0),
@@ -47,6 +49,13 @@ impl Panel {
                 });
             }
         }
+        Ok(())
+    }
+}
+
+impl Panel {
+    fn offsets(&self) -> Result<Vec<[f64; 2]>, InvalidInput> {
+        self.validity()?;
         Ok((0..self.rows)
             .flat_map(|r| {
                 (0..self.columns).map(move |c| {

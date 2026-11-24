@@ -1,20 +1,101 @@
 use super::array::{
-    ArrayPattern, BudgetReference, JsonBudget, PanelInput, Radio, RadioInput, ResolvedRadio,
-    SteeringInput,
+    ArrayPattern, BudgetReference, JsonBudget, PanelInput, Radio, RadioFiniteness, RadioInput,
+    ResolvedRadio, SteeringInput,
 };
 use super::{
-    AdmissionError, ElementParameters, Evaluation, EvaluationFailure, Model, Orientation, Pattern,
-    PatternResponse,
+    AdmissionError, ElementParameters, Evaluation, EvaluationFailure, Model, NonfiniteValue,
+    Orientation, Pattern, PatternResponse,
 };
 use crate::Failure;
+
 use crate::result_writer::{Column, Reading, ResultWriter};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sls_core::{
-    ArrayLink, BudgetEvaluation, BudgetRadio, BudgetReport, LinkBudget, LosBranch, PositionedArray,
+    ArrayLink, BudgetEvaluation, BudgetRadio, BudgetReport, InputValidity, LinkBudget, LosBranch,
+    PositionedArray,
 };
 use std::collections::BTreeMap;
 use std::path::Path;
+
+mod diagnostics;
+pub use diagnostics::{
+    ConfigurationScope, JobErrorContext, ScenarioCause, ScenarioContextReport,
+    ScenarioEvaluationError, ScenarioLocation,
+};
+
+/// The JSON-boundary finiteness of one node's authored antenna
+/// configuration: panel spacings and element parameters must be
+/// representable in the persisted configuration. The accepted numeric
+/// envelope remains the core panel/parameter validity contract checked by
+/// the worker preflight and evaluation.
+struct NodeConfigFiniteness<'a> {
+    node: &'a str,
+    config: &'a NodeConfig,
+}
+impl<'a> NodeConfigFiniteness<'a> {
+    /// Bind the node identity and its authored configuration without checking.
+    fn new(node: &'a str, config: &'a NodeConfig) -> Self {
+        Self { node, config }
+    }
+}
+impl InputValidity for NodeConfigFiniteness<'_> {
+    type Error = NonfiniteValue;
+    fn validity(&self) -> Result<(), Self::Error> {
+        let node = || Some(self.node.to_owned());
+        if let Some(panel) = &self.config.panel
+            && let Some((field, value)) = panel.nonfinite_spacing()
+        {
+            return Err(NonfiniteValue::new(node(), field, value));
+        }
+        if let Some(parameters) = &self.config.element_parameters {
+            for (field, value) in [
+                (
+                    "horizontal_3db_beamwidth_deg",
+                    parameters.horizontal_3db_beamwidth_deg,
+                ),
+                (
+                    "vertical_3db_beamwidth_deg",
+                    parameters.vertical_3db_beamwidth_deg,
+                ),
+                ("peak_gain_dbi", parameters.peak_gain_dbi),
+                ("maximum_attenuation_db", parameters.maximum_attenuation_db),
+                (
+                    "vertical_sidelobe_attenuation_db",
+                    parameters.vertical_sidelobe_attenuation_db,
+                ),
+            ] {
+                if !value.is_finite() {
+                    return Err(NonfiniteValue::new(node(), field, value));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Bind one node antenna configuration failure to its panel or element scope.
+fn scope_configuration(
+    scenario_id: &str,
+    node: &str,
+    cause: sls_core::InvalidInput,
+    panel: bool,
+) -> EvaluationFailure {
+    let scope = if panel {
+        ConfigurationScope::Panel {
+            node: node.to_owned(),
+        }
+    } else {
+        ConfigurationScope::Element {
+            node: node.to_owned(),
+        }
+    };
+    EvaluationFailure::Scenario(ScenarioEvaluationError::configuration(
+        scenario_id,
+        scope,
+        ScenarioCause::Antenna(cause),
+    ))
+}
 
 const SUBCARRIER_SPACING_HZ: [f64; 5] = [15000.0, 30000.0, 60000.0, 120000.0, 240000.0];
 
@@ -65,6 +146,24 @@ pub(crate) struct NodeLimits {
     position_m: std::ops::RangeInclusive<f64>,
     orientation_deg: std::ops::RangeInclusive<f64>,
 }
+/// One rejected pose component: the offending coordinate or angle, its
+/// observed value and the accepted finite inclusive bounds.
+#[derive(Debug)]
+pub(crate) struct PoseViolation {
+    component: String,
+    value: f64,
+    minimum: f64,
+    maximum: f64,
+}
+impl std::fmt::Display for PoseViolation {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            output,
+            "{} is {}, expected finite within [{}, {}]",
+            self.component, self.value, self.minimum, self.maximum
+        )
+    }
+}
 impl NodeLimits {
     pub(crate) fn accepted() -> Self {
         Self {
@@ -72,28 +171,36 @@ impl NodeLimits {
             orientation_deg: -180.0..=180.0,
         }
     }
-    /// Check one position/orientation pair, returning the violated contract message.
+    /// Check one position/orientation pair, returning the offending
+    /// component, value and bounds instead of a generic message.
     pub(crate) fn check(
         &self,
         position_m: &[f64; 3],
         orientation: &Orientation,
-    ) -> Result<(), &'static str> {
-        if !position_m
-            .iter()
-            .all(|value| self.position_m.contains(value))
-        {
-            return Err("position_m must be finite within [-10000,10000]");
+    ) -> Result<(), PoseViolation> {
+        for (axis, value) in position_m.iter().enumerate() {
+            if !value.is_finite() || !self.position_m.contains(value) {
+                return Err(PoseViolation {
+                    component: format!("position_m[{axis}]"),
+                    value: *value,
+                    minimum: *self.position_m.start(),
+                    maximum: *self.position_m.end(),
+                });
+            }
         }
-        let angles = [
-            orientation.bearing_deg,
-            orientation.downtilt_deg,
-            orientation.slant_deg,
-        ];
-        if !angles
-            .iter()
-            .all(|value| self.orientation_deg.contains(value))
-        {
-            return Err("orientation must be finite within [-180,180]");
+        for (component, value) in [
+            ("bearing_deg", orientation.bearing_deg),
+            ("downtilt_deg", orientation.downtilt_deg),
+            ("slant_deg", orientation.slant_deg),
+        ] {
+            if !value.is_finite() || !self.orientation_deg.contains(&value) {
+                return Err(PoseViolation {
+                    component: component.to_owned(),
+                    value,
+                    minimum: *self.orientation_deg.start(),
+                    maximum: *self.orientation_deg.end(),
+                });
+            }
         }
         Ok(())
     }
@@ -115,9 +222,12 @@ impl Evaluation for TimelineWorkload<'_> {
                 "unsupported model/revision for the timeline workload",
             ));
         }
-        if !input.carrier_hz.is_finite() || !(0.5e9..=100e9).contains(&input.carrier_hz) {
+        if sls_core::Carrier::Hertz(input.carrier_hz)
+            .validity()
+            .is_err()
+        {
             return Err(AdmissionError::Unsupported(
-                "supported carrier_hz: finite within [0.5e9, 100e9]",
+                "supported carrier_hz: finite strictly inside (0.5e9, 100e9)",
             ));
         }
         if input
@@ -130,6 +240,9 @@ impl Evaluation for TimelineWorkload<'_> {
             ));
         }
         let radio = Radio::new(input.radio.as_ref()).resolved();
+        RadioFiniteness::new(&radio)
+            .validity()
+            .map_err(AdmissionError::Nonfinite)?;
         if !SUBCARRIER_SPACING_HZ.contains(&radio.subcarrier_spacing_hz) {
             return Err(AdmissionError::Unsupported(
                 "supported subcarrier_spacing_hz: 15000, 30000, 60000, 120000, 240000",
@@ -174,6 +287,50 @@ impl Evaluation for TimelineWorkload<'_> {
     }
 }
 impl TimelineWorkload<'_> {
+    /// The immutable configuration preflight of one admitted scenario:
+    /// shared radio, gNB antenna, then each UE antenna in lexicographic
+    /// order; panel then element parameters for each antenna. No pose,
+    /// tick or link is invented: only the configured values are checked.
+    fn preflight(&self, scenario_id: &str, radio: &ResolvedRadio) -> Result<(), EvaluationFailure> {
+        radio.validity().map_err(|cause| {
+            EvaluationFailure::Scenario(ScenarioEvaluationError::configuration(
+                scenario_id,
+                ConfigurationScope::SharedRadio,
+                ScenarioCause::Budget(cause),
+            ))
+        })?;
+        self.node_validity(scenario_id, "gnb", 4)?;
+        for ue_id in self.ue_ids() {
+            self.node_validity(scenario_id, ue_id, 1)?;
+        }
+        Ok(())
+    }
+    /// The panel-then-element configuration validity of one roster node.
+    fn node_validity(
+        &self,
+        scenario_id: &str,
+        node: &str,
+        dimension: u32,
+    ) -> Result<(), EvaluationFailure> {
+        let config = self.input.nodes.get(node).ok_or_else(|| {
+            EvaluationFailure::Runtime(
+                format!("preflight node {node} missing from the validated scenario").into(),
+            )
+        })?;
+        let pattern = ArrayPattern::from_parts(
+            None,
+            config.element_parameters.as_ref().cloned(),
+            config.panel.as_ref().cloned(),
+            dimension,
+            &SteeringInput::Geometric {},
+        );
+        pattern
+            .panel_validity()
+            .map_err(|cause| scope_configuration(scenario_id, node, cause, true))?;
+        pattern
+            .element_validity()
+            .map_err(|cause| scope_configuration(scenario_id, node, cause, false))
+    }
     /// The UE identities of the validated roster in lexicographic order;
     /// `BTreeMap` iteration is string-ordered and never declaration-ordered.
     fn ue_ids(&self) -> Vec<&str> {
@@ -187,6 +344,9 @@ impl TimelineWorkload<'_> {
     fn nodes(&self) -> Result<Value, AdmissionError> {
         let mut nodes = serde_json::Map::new();
         for (name, node) in &self.input.nodes {
+            NodeConfigFiniteness::new(name, node)
+                .validity()
+                .map_err(AdmissionError::Nonfinite)?;
             let mut entry = json!({"element_parameters":Pattern::new(node.element_parameters.as_ref()).resolved()});
             if let Some(panel) = &node.panel {
                 entry["panel"] =
@@ -221,22 +381,29 @@ impl TimelineWorkload<'_> {
     }
     fn table(
         &self,
+        execution: &TimelineExecution<'_>,
         ticks: &dyn TickFrames,
-        writer: &dyn ResultWriter,
-        path: &Path,
-        provenance: &Value,
-        configuration: &Value,
         progress: &dyn crate::EvaluationProgress,
     ) -> Result<Option<Value>, EvaluationFailure> {
         let radio = Radio::new(self.input.radio.as_ref()).resolved();
         let slot_s = 15.0 / radio.subcarrier_spacing_hz;
         let layout = TimelineLayout::new();
-        let expected = ExpectedObservations::admitted(configuration);
+        let expected = ExpectedObservations::admitted(execution.configuration);
         // The observation budget is checked before the result is opened, so a
         // forged or overflowing admitted count fails before any row is written.
         expected.budget()?;
-        let mut session = writer
-            .open(path, provenance, configuration, &layout.columns())
+        // Every immutable configuration is checked before the result session
+        // opens: shared radio first, then the gNB antenna, then each UE
+        // antenna in lexicographic order, panel before element parameters.
+        self.preflight(execution.scenario_id, &radio)?;
+        let mut session = execution
+            .writer
+            .open(
+                execution.path,
+                execution.provenance,
+                execution.configuration,
+                &layout.columns(),
+            )
             .map_err(EvaluationFailure::ResultStore)?;
         let ue_ids = self.ue_ids();
         let mut completed_ticks: u64 = 0;
@@ -279,7 +446,15 @@ impl TimelineWorkload<'_> {
                     ue_id,
                     [&gnb, &ue],
                 ))
-                .map_err(EvaluationFailure::Budget)?;
+                .map_err(|cause| {
+                    EvaluationFailure::Scenario(ScenarioEvaluationError::link(
+                        execution.scenario_id,
+                        completed_ticks,
+                        time,
+                        ue_id,
+                        ScenarioCause::Budget(cause),
+                    ))
+                })?;
                 let values = layout
                     .values(&row)
                     .map_err(EvaluationFailure::ResultStore)?;
@@ -314,32 +489,56 @@ pub(crate) trait TickFrames {
     fn frame_failure(&self, cause: Failure) -> EvaluationFailure;
 }
 
+/// The admitted timeline job's publication context: the catalog identity
+/// bound to every failure plus the result destination and frozen metadata.
+/// The constructor only binds these values.
+pub(crate) struct TimelineExecution<'a> {
+    scenario_id: &'a str,
+    writer: &'a dyn ResultWriter,
+    path: &'a Path,
+    provenance: &'a Value,
+    configuration: &'a Value,
+}
+impl<'a> TimelineExecution<'a> {
+    /// Bind the scenario identity and publication values without evaluation.
+    pub(crate) fn new(
+        scenario_id: &'a str,
+        writer: &'a dyn ResultWriter,
+        path: &'a Path,
+        provenance: &'a Value,
+        configuration: &'a Value,
+    ) -> Self {
+        Self {
+            scenario_id,
+            writer,
+            path,
+            provenance,
+            configuration,
+        }
+    }
+}
+
 /// Execution of an admitted timeline scenario from a source of tick frames.
 pub(crate) trait TimelineEvaluation {
     /// Evaluate one tick at a time from the frame source, writing each flattened
     /// result row to the job-owned CSV result and cooperating at each tick boundary.
     /// A missing or damaged source fails this job without terminating the worker.
+    /// The bound execution context supplies the catalog identity for failures.
     fn controlled(
         &self,
+        execution: &TimelineExecution<'_>,
         ticks: &dyn TickFrames,
-        writer: &dyn ResultWriter,
-        path: &Path,
-        provenance: &Value,
-        configuration: &Value,
         progress: &dyn crate::EvaluationProgress,
     ) -> Result<crate::EvaluationOutcome, EvaluationFailure>;
 }
 impl TimelineEvaluation for TimelineWorkload<'_> {
     fn controlled(
         &self,
+        execution: &TimelineExecution<'_>,
         ticks: &dyn TickFrames,
-        writer: &dyn ResultWriter,
-        path: &Path,
-        provenance: &Value,
-        configuration: &Value,
         progress: &dyn crate::EvaluationProgress,
     ) -> Result<crate::EvaluationOutcome, EvaluationFailure> {
-        self.table(ticks, writer, path, provenance, configuration, progress)
+        self.table(execution, ticks, progress)
             .map(|result| match result {
                 Some(result) => crate::EvaluationOutcome::Complete(result),
                 None => crate::EvaluationOutcome::Cancelled,
@@ -471,41 +670,143 @@ impl TickSeconds for SlotTime {
     }
 }
 
-/// The frame admission contract derived from a parsed scenario's resolved
-/// node roster: every tick frame must carry the complete pose of every
-/// declared node. The constructor only binds the resolved nodes.
-pub(crate) struct FrameContract<'a> {
-    nodes: &'a Value,
+/// One raw TOML tick frame at its known index, decoded with tick, node and
+/// component context before any canonical JSON conversion. The constructor
+/// binds the frame and the declared roster; `decoded()` performs the work.
+struct RawFrame<'a> {
+    index: usize,
+    frame: &'a toml::Value,
+    nodes: &'a [&'a str],
 }
-/// Validation of typed scenario tick frames against the declared node roster.
-pub(crate) trait FrameValidation {
-    /// Validate one parsed tick frame and return its canonical storage form.
-    /// Validating the typed TOML decode directly avoids an intermediate JSON
-    /// decoding step per frame.
-    fn validated(&self, frame: &BTreeMap<String, TickState>) -> Result<Value, crate::Failure>;
-}
-impl<'a> FrameContract<'a> {
-    /// Bind the declared node names of a resolved scenario without validating frames.
-    pub(crate) fn new(nodes: &'a Value) -> Self {
-        Self { nodes }
+impl<'a> RawFrame<'a> {
+    /// Bind one raw frame and the declared node roster without validating.
+    fn new(index: usize, frame: &'a toml::Value, nodes: &'a [&'a str]) -> Self {
+        Self {
+            index,
+            frame,
+            nodes,
+        }
     }
-}
-impl FrameValidation for FrameContract<'_> {
-    fn validated(&self, frame: &BTreeMap<String, TickState>) -> Result<Value, crate::Failure> {
-        let nodes = self
-            .nodes
-            .as_object()
-            .ok_or("scenario nodes must be a resolved object")?;
-        if frame.len() != nodes.len() || nodes.keys().any(|name| !frame.contains_key(name)) {
-            return Err("each tick frame must contain exactly the declared nodes".into());
+    fn failure(&self, node: &str, component: &str, cause: &str) -> crate::Failure {
+        format!(
+            "tick {}, node '{}', {}: {}",
+            self.index, node, component, cause
+        )
+        .into()
+    }
+    /// The finite numeric value of one raw TOML number.
+    fn number(&self, node: &str, component: &str, value: &toml::Value) -> Result<f64, Failure> {
+        match value
+            .as_float()
+            .or_else(|| value.as_integer().map(|v| v as f64))
+        {
+            Some(number) if number.is_finite() => Ok(number),
+            Some(number) => Err(self.failure(
+                node,
+                component,
+                &format!("observed non-finite value {number}; expected a finite number"),
+            )),
+            None => Err(self.failure(node, component, "expected a finite number")),
+        }
+    }
+    /// Decode this frame into its canonical JSON form, validating field
+    /// presence, shape and numeric bounds per named node in the authored
+    /// frame order (a TOML table iterates in key order, and membership is
+    /// checked against the declared roster before decoding poses).
+    fn decoded(&self) -> Result<Value, Failure> {
+        let Some(table) = self.frame.as_table() else {
+            return Err(format!("tick {} frame must be a table of node poses", self.index).into());
+        };
+        for name in self.nodes {
+            if !table.contains_key(*name) {
+                return Err(format!("tick {} frame is missing node '{}'", self.index, name).into());
+            }
+        }
+        for name in table.keys() {
+            if !self.nodes.contains(&name.as_str()) {
+                return Err(format!(
+                    "tick {} frame has unexpected node '{}'; expected the declared nodes {:?}",
+                    self.index, name, self.nodes
+                )
+                .into());
+            }
         }
         let limits = NodeLimits::accepted();
-        for state in frame.values() {
+        let mut states = std::collections::BTreeMap::new();
+        for name in self.nodes {
+            let pose = table
+                .get(*name)
+                .and_then(toml::Value::as_table)
+                .ok_or_else(|| {
+                    self.failure(
+                        name,
+                        "pose",
+                        "expected a table of position_m and orientation",
+                    )
+                })?;
+            if !pose.contains_key("position_m") {
+                return Err(self.failure(name, "position_m", "missing required field"));
+            }
+            if !pose.contains_key("orientation") {
+                return Err(self.failure(name, "orientation", "missing required field"));
+            }
+            if pose.len() != 2 {
+                return Err(self.failure(
+                    name,
+                    "pose",
+                    "unexpected field; supported: position_m, orientation",
+                ));
+            }
+            let coordinates = pose["position_m"]
+                .as_array()
+                .filter(|array| array.len() == 3)
+                .ok_or_else(|| {
+                    self.failure(
+                        name,
+                        "position_m",
+                        "expected an array of exactly three numbers",
+                    )
+                })?;
+            let mut position_m = [0.0; 3];
+            for (axis, raw) in coordinates.iter().enumerate() {
+                position_m[axis] = self.number(name, &format!("position_m[{axis}]"), raw)?;
+            }
+            let orientation = pose["orientation"]
+                .as_table()
+                .filter(|table| table.len() == 3)
+                .ok_or_else(|| {
+                    self.failure(
+                        name,
+                        "orientation",
+                        "expected bearing_deg, downtilt_deg and slant_deg",
+                    )
+                })?;
+            let mut angles = [0.0; 3];
+            for (slot, field) in ["bearing_deg", "downtilt_deg", "slant_deg"]
+                .into_iter()
+                .enumerate()
+            {
+                let raw = orientation.get(field).ok_or_else(|| {
+                    self.failure(name, field, "missing required orientation angle")
+                })?;
+                angles[slot] = self.number(name, field, raw)?;
+            }
+            let state = TickState {
+                position_m,
+                orientation: Orientation {
+                    bearing_deg: angles[0],
+                    downtilt_deg: angles[1],
+                    slant_deg: angles[2],
+                },
+            };
             limits
                 .check(&state.position_m, &state.orientation)
-                .map_err(|message| -> crate::Failure { message.into() })?;
+                .map_err(|violation: PoseViolation| {
+                    self.failure(name, &violation.component, &violation.to_string())
+                })?;
+            states.insert((*name).to_owned(), state);
         }
-        serde_json::to_value(frame).map_err(|cause| cause.into())
+        serde_json::to_value(states).map_err(|cause| cause.into())
     }
 }
 
@@ -522,14 +823,6 @@ pub(crate) struct TimelineScenario {
     pub(crate) provenance: Value,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ScenarioDocument {
-    kind: String,
-    #[serde(flatten)]
-    input: TimelineInput,
-}
-
 /// One TOML scenario document, held as text; parsing is explicit behavior
 /// owned by the workload module, where `TimelineInput` is visible.
 pub(crate) struct ScenarioText<'a> {
@@ -544,33 +837,49 @@ impl<'a> ScenarioText<'a> {
 /// Parsing of one bound scenario document into its resolved boundary record.
 pub(crate) trait ScenarioParsing {
     /// Parse the TOML document into its resolved configuration, provenance
-    /// and validated tick frames.
+    /// and validated tick frames. TOML syntax is parsed first; the raw tick
+    /// array is then separated from the static configuration and each raw
+    /// frame is traversed in authored order, decoding every named node's
+    /// pose with tick/node/component context before any canonical JSON
+    /// conversion, so a nonfinite TOML float never passes through
+    /// `serde_json::Value` and loses its original value.
     fn parsed(&self) -> Result<TimelineScenario, crate::Failure>;
 }
 impl ScenarioParsing for ScenarioText<'_> {
     fn parsed(&self) -> Result<TimelineScenario, crate::Failure> {
-        let document: ScenarioDocument = toml::from_str(self.text)?;
-        if document.kind != "link.uma-los.timeline" {
-            return Err(format!("unsupported scenario kind: {}", document.kind).into());
+        let mut raw: toml::Table = self.text.parse()?;
+        let kind = raw
+            .get("kind")
+            .and_then(toml::Value::as_str)
+            .ok_or_else(|| -> crate::Failure { "scenario TOML must declare a kind".into() })?;
+        if kind != "link.uma-los.timeline" {
+            return Err(format!("unsupported scenario kind: {kind}").into());
         }
-        let mut input = document.input;
-        let ticks = input
-            .ticks
-            .take()
-            .filter(|ticks| !ticks.is_empty())
+        raw.remove("kind");
+        let ticks = raw
+            .remove("ticks")
+            .and_then(|value| value.as_array().cloned())
+            .filter(|frames| !frames.is_empty())
             .ok_or_else(|| -> crate::Failure {
                 "scenario TOML must declare at least one tick".into()
             })?;
+        let input: TimelineInput = toml::Value::Table(raw)
+            .try_into()
+            .map_err(|cause: toml::de::Error| -> crate::Failure { cause.to_string().into() })?;
+        // Topology and frame validation precede the shared-selector checks,
+        // preserving structural-before-selector traversal: every raw frame is
+        // decoded in authored order with tick/node/component context before
+        // the static configuration is resolved.
+        let nodes: Vec<&str> = input.nodes.keys().map(String::as_str).collect();
+        let mut frames = Vec::with_capacity(ticks.len());
+        for (index, raw_frame) in ticks.iter().enumerate() {
+            frames.push(RawFrame::new(index, raw_frame, &nodes).decoded()?);
+        }
         let workload = TimelineWorkload::new(&input);
         let configuration = workload
             .resolved()
             .map_err(|error| -> crate::Failure { error.to_string().into() })?;
         let provenance = workload.provenance();
-        let contract = FrameContract::new(&configuration["nodes"]);
-        let mut frames = Vec::with_capacity(ticks.len());
-        for frame in &ticks {
-            frames.push(contract.validated(frame)?);
-        }
         let tick_count = u64::try_from(frames.len())
             .map_err(|cause| -> crate::Failure { cause.to_string().into() })?;
         let ue_count = u64::try_from(input.nodes.keys().filter(|name| *name != "gnb").count())

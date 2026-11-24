@@ -618,3 +618,14 @@ factor_case!(
     0,
     1.0
 );
+
+rejects_input!(
+    rejects_array_center_distance_just_above_the_envelope,
+    [[-10000.0, -10000.0, -10000.0], [10000.0, 10000.0, 10000.0]],
+    [[0.0; 3]; 2],
+    [[8, 8]; 2],
+    [1.0; 2],
+    100e9,
+    [Aim::Geometric, Aim::Boresight],
+    "distance_m"
+);

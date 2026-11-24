@@ -858,3 +858,129 @@ fn classifies_a_link_budget_failure_on_terminal_commit() {
         "a zero-response budget failure must publish its classified failed record"
     );
 }
+
+/// One terminal commit of a bound real contextual scenario failure,
+/// reporting the persisted error payload of the reopened record.
+struct ScenarioFailureTrial {
+    field: &'static str,
+    value: f64,
+    requirement: &'static str,
+}
+impl ScenarioFailureTrial {
+    /// Bind the original scientific cause of the scenario failure.
+    fn new(field: &'static str, value: f64, requirement: &'static str) -> Self {
+        Self {
+            field,
+            value,
+            requirement,
+        }
+    }
+    /// The failure carrying the bound cause at the documented link.
+    fn failure(&self) -> crate::EvaluationFailure {
+        crate::EvaluationFailure::Scenario(crate::workload::ScenarioEvaluationError::link(
+            "fixture-scenario",
+            37,
+            0.0185,
+            "ue_1",
+            crate::workload::ScenarioCause::Budget(sls_core::BudgetError::Propagation(
+                sls_core::LosError::Unsupported(self.field, self.value, self.requirement),
+            )),
+        ))
+    }
+    /// Commit the bound failure and report the persisted error payload.
+    fn observed(&self) -> Result<Value, Failure> {
+        let (directory, schema) = scenario_records();
+        let ordering = ordering_space()?;
+        let records = Jobs::new(directory.path(), &schema);
+        let project = "0b017800-88d7-4bbc-9952-ea33877f80c2";
+        let id = submit_isolated(fixture_admission(), &records, project, ordering.path())["id"]
+            .as_str()
+            .expect("admitted ID")
+            .to_owned();
+        let lifecycle = JobState::new(directory.path(), &schema);
+        lifecycle.start(&id)?.ok_or("start rejected")?;
+        lifecycle.finish(&id, Err(self.failure()))?;
+        Ok(records.job(project, &id)?["error"].clone())
+    }
+}
+
+#[test]
+fn classifies_a_contextual_scenario_failure_on_terminal_commit() {
+    assert_eq!(
+        ScenarioFailureTrial::new(
+            "horizontal_distance_m",
+            5.0,
+            "10 <= horizontal distance <= 5000 m"
+        )
+        .observed()
+        .expect("commit the contextual failure"),
+        json!({
+            "code": "unsupported_link_budget_input",
+            "message": "scenario fixture-scenario, tick 37, link gnb -> ue_1: propagation: unsupported horizontal_distance_m: observed 5; expected 10 <= horizontal distance <= 5000 m",
+            "context": {
+                "scenario_id": "fixture-scenario",
+                "tick": 37,
+                "t_s": 0.0185,
+                "ue_id": "ue_1",
+                "parameter": "/links/ue_1/horizontal_distance_m",
+                "observed": "5",
+                "expected": "10 <= horizontal distance <= 5000 m"
+            },
+            "cause": {"message": "unsupported horizontal_distance_m: observed 5; expected 10 <= horizontal distance <= 5000 m"}
+        }),
+        "the typed scenario failure must publish its category, context and original cause"
+    );
+}
+
+/// One failed terminal commit whose partial CSV path is an unremovable
+/// directory, observing the propagated cleanup fault and the durable record.
+struct CleanupFaultTrial {
+    outcome: TrialOutcome,
+}
+impl CleanupFaultTrial {
+    /// Bind the terminal evaluation outcome of the trial.
+    fn new(outcome: TrialOutcome) -> Self {
+        Self { outcome }
+    }
+    /// The cleanup-fault observation: whether the fault propagated, the
+    /// committed state and code, and whether the orphaned path survives.
+    fn observation(&self) -> Result<Value, Failure> {
+        let (directory, schema) = scenario_records();
+        let ordering = ordering_space()?;
+        let records = Jobs::new(directory.path(), &schema);
+        let project = "0b017800-88d7-4bbc-9952-ea33877f80c2";
+        let id = submit_isolated(fixture_admission(), &records, project, ordering.path())["id"]
+            .as_str()
+            .expect("admitted ID")
+            .to_owned();
+        let lifecycle = JobState::new(directory.path(), &schema);
+        lifecycle.start(&id)?.ok_or("start rejected")?;
+        std::fs::create_dir(directory.path().join(format!("{id}.csv")))?;
+        let fault = lifecycle
+            .finish(&id, self.outcome.outcome())
+            .expect_err("the cleanup fault must propagate after the terminal commit");
+        let terminal = records.job(project, &id)?;
+        Ok(json!({
+            "cleanup_fault": !fault.to_string().is_empty(),
+            "state": terminal["state"],
+            "code": terminal["error"]["code"],
+            "csv_path_exists": directory.path().join(format!("{id}.csv")).exists(),
+        }))
+    }
+}
+
+#[test]
+fn reports_a_cleanup_fault_without_reverting_the_terminal_record() {
+    assert_eq!(
+        CleanupFaultTrial::new(TrialOutcome::Failed)
+            .observation()
+            .expect("observe the cleanup fault"),
+        json!({
+            "cleanup_fault": true,
+            "state": "failed",
+            "code": "worker_evaluation_failed",
+            "csv_path_exists": true
+        }),
+        "a cleanup fault must reach the operational path with the terminal record committed"
+    );
+}

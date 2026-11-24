@@ -1160,6 +1160,29 @@ components:
           type: integer
           minimum: 0
           maximum: 255
+        context:
+          type: object
+          properties:
+            scenario_id:
+              type: string
+            tick:
+              type: integer
+              minimum: 0
+            t_s:
+              type: number
+            ue_id:
+              type: string
+            node_id:
+              type: string
+            parameter:
+              type: string
+            observed:
+              type: string
+            expected:
+              type: string
+          required:
+            - scenario_id
+          additionalProperties: false
       required:
         - code
         - message

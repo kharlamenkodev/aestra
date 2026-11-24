@@ -502,3 +502,151 @@ fn rejects_nonnumeric_failure_messages_in_persisted_causes() {
         "failure messages must retain their documented textual type"
     );
 }
+
+/// One failed persisted record carrying the bound error context, observed
+/// through the public persisted-record validity contract.
+struct ContextualFailure {
+    context: Value,
+}
+impl ContextualFailure {
+    /// Bind the error context without authoring a record.
+    fn new(context: Value) -> Self {
+        Self { context }
+    }
+    /// The failed record carrying the bound context.
+    fn record(&self) -> Result<Value, Failure> {
+        let mut record: Value =
+            serde_json::from_str(include_str!("fixtures/persisted-element.json"))?;
+        record["state"] = json!("failed");
+        record["progress"]["completed_points"] = json!(0);
+        record
+            .as_object_mut()
+            .expect("fixture object")
+            .remove("result");
+        record["error"] = json!({
+            "code": "unsupported_link_budget_input",
+            "message": "scenario two-ue, tick 37, link gnb -> ue_1: propagation failure",
+            "context": self.context,
+            "cause": {"message": "unsupported horizontal_distance_m: observed 5; expected 10 <= horizontal distance <= 5000 m"}
+        });
+        Ok(record)
+    }
+    /// The validated record's persisted error payload.
+    fn observed(&self) -> Result<Value, Failure> {
+        let validated = RunRecord::new(&serde_json::to_vec(&self.record()?)?)
+            .validated()
+            .map_err(|cause| -> Failure {
+                cause.source().expect("validity cause").to_string().into()
+            })?;
+        Ok(validated["error"].clone())
+    }
+    /// The validation verdict: "accepted", or the original rejection cause.
+    fn verdict(&self) -> String {
+        match RunRecord::new(
+            &serde_json::to_vec(&self.record().expect("serialize the bound record"))
+                .expect("serialize the bound record"),
+        )
+        .validated()
+        {
+            Ok(_) => "accepted".to_owned(),
+            Err(cause) => cause.source().expect("validity cause").to_string(),
+        }
+    }
+}
+
+#[test]
+fn accepts_a_supported_contextual_failure_cause() {
+    assert_eq!(
+        ContextualFailure::new(json!({
+            "scenario_id": "two-ue",
+            "tick": 37,
+            "t_s": 0.0185,
+            "ue_id": "ue_1",
+            "parameter": "/links/ue_1/horizontal_distance_m",
+            "observed": "5",
+            "expected": "10 <= horizontal distance <= 5000 m"
+        }))
+        .observed()
+        .expect("validate the contextual failure")["context"],
+        json!({
+            "scenario_id": "two-ue",
+            "tick": 37,
+            "t_s": 0.0185,
+            "ue_id": "ue_1",
+            "parameter": "/links/ue_1/horizontal_distance_m",
+            "observed": "5",
+            "expected": "10 <= horizontal distance <= 5000 m"
+        }),
+        "a complete link context must survive persisted-record validation"
+    );
+}
+
+#[test]
+fn rejects_a_context_without_its_scenario_identity() {
+    assert_eq!(
+        ContextualFailure::new(json!({"tick": 37})).verdict(),
+        "persisted result is missing scenario_id",
+        "every error context must identify its scenario"
+    );
+}
+
+#[test]
+fn rejects_a_noninteger_context_tick() {
+    assert_eq!(
+        ContextualFailure::new(json!({
+            "scenario_id": "two-ue", "tick": "37", "ue_id": "ue_1"
+        }))
+        .verdict(),
+        "persisted result requires number",
+        "a textual tick must fail schema validation"
+    );
+}
+
+#[test]
+fn rejects_an_unknown_context_field() {
+    assert_eq!(
+        ContextualFailure::new(json!({
+            "scenario_id": "two-ue", "invented": true
+        }))
+        .verdict(),
+        "unknown persisted result field invented",
+        "context fields outside the contract must be rejected"
+    );
+}
+
+#[test]
+fn rejects_an_incomplete_link_context() {
+    assert_eq!(
+        ContextualFailure::new(json!({
+            "scenario_id": "two-ue", "tick": 37, "t_s": 0.0185
+        }))
+        .verdict(),
+        "incomplete persisted link failure context",
+        "a link context without its ue_id must be rejected"
+    );
+}
+
+#[test]
+fn rejects_a_configuration_context_that_invents_a_tick() {
+    assert_eq!(
+        ContextualFailure::new(json!({
+            "scenario_id": "two-ue", "tick": 37,
+            "parameter": "/radio/source_temperature_k"
+        }))
+        .verdict(),
+        "incomplete persisted link failure context",
+        "a configuration context must not carry link identity"
+    );
+}
+
+#[test]
+fn rejects_a_negative_link_time() {
+    assert_eq!(
+        ContextualFailure::new(json!({
+            "scenario_id": "two-ue", "tick": 37, "t_s": -0.5, "ue_id": "ue_1"
+        }))
+        .verdict(),
+        "invalid persisted link failure time",
+        "a link context time must be finite and nonnegative"
+    );
+}

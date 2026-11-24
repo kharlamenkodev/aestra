@@ -1,12 +1,13 @@
 use super::{
     AdmissionError, ElementParameters, Endpoint, EndpointPattern, EndpointPatternResponse,
-    Evaluation, Model, Orientation,
+    Evaluation, Model, Orientation, Pattern, PatternResponse,
 };
 use crate::workload::ScalarObservation;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sls_core::{
-    ArrayLink, ArrayResponse, Direction, Panel, PositionedArray, Steering, SweepEndpoint,
+    ArrayLink, ArrayResponse, Direction, InputValidity, Panel, PositionedArray, Steering,
+    SweepEndpoint,
 };
 
 #[derive(Deserialize)]
@@ -58,6 +59,25 @@ pub(in crate::workload) struct PanelInput {
     columns: u32,
     horizontal_spacing_wavelengths: f64,
     vertical_spacing_wavelengths: f64,
+}
+impl PanelInput {
+    /// The offending nonfinite spacing and its field, if either authored
+    /// spacing is not a finite number.
+    pub(in crate::workload) fn nonfinite_spacing(&self) -> Option<(&'static str, f64)> {
+        if !self.horizontal_spacing_wavelengths.is_finite() {
+            return Some((
+                "horizontal_spacing_wavelengths",
+                self.horizontal_spacing_wavelengths,
+            ));
+        }
+        if !self.vertical_spacing_wavelengths.is_finite() {
+            return Some((
+                "vertical_spacing_wavelengths",
+                self.vertical_spacing_wavelengths,
+            ));
+        }
+        None
+    }
 }
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(tag = "mode", rename_all = "kebab-case", deny_unknown_fields)]
@@ -201,6 +221,17 @@ impl<'a> ArrayPattern<'a> {
         let (antenna, panel, steering) = self.components();
         PositionedArray::new(position, antenna, panel, steering)
     }
+    /// The panel configuration validity of this endpoint.
+    pub(in crate::workload) fn panel_validity(&self) -> Result<(), sls_core::InvalidInput> {
+        let (_, panel, _) = self.components();
+        panel.validity()
+    }
+    /// The element-parameter configuration validity of this endpoint.
+    pub(in crate::workload) fn element_validity(&self) -> Result<(), sls_core::InvalidInput> {
+        Pattern::new(self.input.element_parameters.as_ref())
+            .core()
+            .validity()
+    }
     fn sweep_endpoint(&self) -> SweepEndpoint {
         let (antenna, panel, steering) = self.components();
         SweepEndpoint::new(antenna, panel, steering)
@@ -239,7 +270,7 @@ pub(super) use sweep::{SweepInput, SweepWorkload};
 mod budget;
 pub(super) use budget::{BudgetInput, BudgetWorkload, DistanceInput, DistanceWorkload};
 pub(in crate::workload) use budget::{
-    BudgetReference, JsonBudget, Radio, RadioInput, ResolvedRadio,
+    BudgetReference, JsonBudget, Radio, RadioFiniteness, RadioInput, ResolvedRadio,
 };
 
 impl ScalarObservation for ArrayWorkload<'_> {

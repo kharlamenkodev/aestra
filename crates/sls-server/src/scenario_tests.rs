@@ -112,8 +112,8 @@ fn requires_every_declared_node_in_each_frame() {
     let text = frame_missing_node_text("gnb");
     let error = ScenarioText::new(&text).parsed().expect_err("omitted gnb");
     assert!(
-        error.to_string().contains("declared nodes"),
-        "omitting the stationary gnb must fail parsing; observed {error}"
+        error.to_string().contains("missing node 'gnb'") && error.to_string().contains("tick 0"),
+        "omitting the stationary gnb must fail parsing at its tick; observed {error}"
     );
 }
 
@@ -276,5 +276,207 @@ fn rejects_a_wrong_kind() {
     assert!(
         ScenarioText::new(&text).parsed().is_err(),
         "a scenario with the wrong kind must be rejected"
+    );
+}
+
+/// One authored scenario document's parse error, located by its tick, node
+/// and offending component. The constructor binds the text.
+struct ParseFailure {
+    text: String,
+}
+impl ParseFailure {
+    /// Bind the document text without parsing it.
+    fn new(text: String) -> Self {
+        Self { text }
+    }
+    /// Author the two-tick tiny document with the second tick's ue pose
+    /// missing its position.
+    fn missing_pose_at_second_tick() -> Self {
+        Self::new(tiny_scenario_text().replace(
+            "[ticks.ue]\n        position_m = [100.005, 0.0, 1.5]",
+            "[ticks.ue]",
+        ))
+    }
+    /// Author the two-tick tiny document with the second tick's ue z
+    /// coordinate just above the accepted envelope.
+    fn out_of_range_coordinate() -> Self {
+        Self::new(tiny_scenario_text().replace(
+            "position_m = [100.005, 0.0, 1.5]",
+            "position_m = [100.005, 0.0, 20000.0]",
+        ))
+    }
+    /// Author the two-tick tiny document with a nonfinite ue x coordinate.
+    fn nonfinite_coordinate() -> Self {
+        Self::new(tiny_scenario_text().replace(
+            "position_m = [100.005, 0.0, 1.5]",
+            "position_m = [nan, 0.0, 1.5]",
+        ))
+    }
+    /// The parse error located: each flag is true only when the error names it.
+    fn located(&self, tick: &str, component: &str) -> serde_json::Value {
+        let error = match ScenarioText::new(&self.text).parsed() {
+            Ok(_) => panic!("the bound document must fail parsing"),
+            Err(cause) => cause.to_string(),
+        };
+        serde_json::json!({
+            "tick": error.contains(tick),
+            "node": error.contains("node 'ue'") || error.contains("node 'gnb'"),
+            "component": error.contains(component),
+        })
+    }
+}
+
+#[test]
+fn identifies_the_missing_pose_at_its_tick() {
+    assert_eq!(
+        ParseFailure::missing_pose_at_second_tick().located("tick 1", "position_m"),
+        serde_json::json!({"tick": true, "node": true, "component": true}),
+        "the missing pose must be identified at its tick and node"
+    );
+}
+
+#[test]
+fn identifies_the_out_of_range_coordinate_component() {
+    assert_eq!(
+        ParseFailure::out_of_range_coordinate().located("tick 1", "position_m[2]"),
+        serde_json::json!({"tick": true, "node": true, "component": true}),
+        "the offending coordinate component must be identified"
+    );
+}
+
+#[test]
+fn reports_a_nonfinite_tick_coordinate_with_safe_diagnostic_text() {
+    assert_eq!(
+        ParseFailure::nonfinite_coordinate().located("tick 1", "observed non-finite value NaN"),
+        serde_json::json!({"tick": true, "node": true, "component": true}),
+        "a nonfinite TOML coordinate must keep its value as safe diagnostic text"
+    );
+}
+
+/// Whether the catalog rejects one nonfinite static configuration value,
+/// identified by its node and field.
+struct NonfiniteStaticConfig {
+    text: String,
+}
+impl NonfiniteStaticConfig {
+    /// Bind the authored static configuration text without parsing.
+    fn new(text: String) -> Self {
+        Self { text }
+    }
+    /// Author the single-tick document with a nonfinite source temperature.
+    fn nonfinite_radio() -> Self {
+        Self::new(STATIC_HEAD.replace(
+            "[[ticks]]",
+            "[nodes.gnb]\n\n[nodes.ue]\n\n[radio]\nsource_temperature_k = nan\n\n[[ticks]]",
+        ))
+    }
+    /// Author the single-tick document with a nonfinite gNB panel spacing.
+    fn nonfinite_panel_spacing() -> Self {
+        Self::new(STATIC_HEAD.replace(
+            "[[ticks]]",
+            "[nodes.gnb]\npanel = { rows = 4, columns = 4, horizontal_spacing_wavelengths = nan, vertical_spacing_wavelengths = 0.5 }\n\n[nodes.ue]\n\n[[ticks]]",
+        ))
+    }
+    /// Author the single-tick document with a nonfinite gNB element beamwidth.
+    fn nonfinite_element_parameter() -> Self {
+        Self::new(STATIC_HEAD.replace(
+            "[[ticks]]",
+            "[nodes.gnb]\nelement_parameters = { horizontal_3db_beamwidth_deg = inf, vertical_3db_beamwidth_deg = 65.0, peak_gain_dbi = 8.0, maximum_attenuation_db = 30.0, vertical_sidelobe_attenuation_db = 30.0 }\n\n[nodes.ue]\n\n[[ticks]]",
+        ))
+    }
+    /// The parse verdict: "rejected" when the error names the bound field.
+    fn verdict(&self, field: &str) -> String {
+        match ScenarioText::new(&self.text).parsed() {
+            Ok(_) => "accepted".to_owned(),
+            Err(cause) if cause.to_string().contains(field) => "rejected".to_owned(),
+            Err(cause) => format!("unexpected rejection: {cause}"),
+        }
+    }
+}
+
+const STATIC_HEAD: &str = r#"
+schema_version = 2
+kind = "link.uma-los.timeline"
+carrier_hz = 3500000000
+
+[model]
+id = "uma-los-link-budget"
+revision = "uma-los-timeline-v3"
+
+[[ticks]]
+[ticks.gnb]
+position_m = [0.0, 0.0, 25.0]
+orientation = { bearing_deg = 0, downtilt_deg = 0, slant_deg = 0 }
+[ticks.ue]
+position_m = [100.0, 0.0, 1.5]
+orientation = { bearing_deg = 180, downtilt_deg = 0, slant_deg = 0 }
+"#;
+
+#[test]
+fn rejects_a_nonfinite_static_radio_value() {
+    assert_eq!(
+        NonfiniteStaticConfig::nonfinite_radio().verdict("source_temperature_k"),
+        "rejected",
+        "a nonfinite shared-radio value must be rejected with its field"
+    );
+}
+
+#[test]
+fn rejects_a_nonfinite_static_panel_spacing() {
+    assert_eq!(
+        NonfiniteStaticConfig::nonfinite_panel_spacing().verdict("horizontal_spacing_wavelengths"),
+        "rejected",
+        "a nonfinite panel spacing must be rejected with its node and field"
+    );
+}
+
+#[test]
+fn rejects_a_nonfinite_static_element_parameter() {
+    assert_eq!(
+        NonfiniteStaticConfig::nonfinite_element_parameter()
+            .verdict("horizontal_3db_beamwidth_deg"),
+        "rejected",
+        "a nonfinite element parameter must be rejected with its node and field"
+    );
+}
+
+/// The startup parse failure of one catalog whose definition text is replaced
+/// with the bound malformed text.
+struct BrokenCatalog {
+    id: &'static str,
+    text: &'static str,
+}
+impl BrokenCatalog {
+    /// Bind the broken definition identity and text without parsing.
+    fn new(id: &'static str, text: &'static str) -> Self {
+        Self { id, text }
+    }
+    /// The catalog parse error naming the offending scenario.
+    fn failure(&self) -> String {
+        let catalog = crate::scenario::ScenarioCatalog::for_test(self.id, self.text);
+        match catalog.parse() {
+            Ok(_) => panic!("the broken catalog must fail before readiness"),
+            Err(cause) => cause.to_string(),
+        }
+    }
+}
+
+#[test]
+fn names_the_scenario_in_a_catalog_parse_failure() {
+    assert!(
+        BrokenCatalog::new("broken-scenario", "schema_version = 2\nkind =")
+            .failure()
+            .contains("broken-scenario"),
+        "a catalog parse failure must name the offending scenario"
+    );
+}
+
+#[test]
+fn reports_the_original_cause_in_a_catalog_parse_failure() {
+    assert!(
+        BrokenCatalog::new("broken-scenario", "schema_version = 2\nkind =")
+            .failure()
+            .contains("TOML parse error"),
+        "the original parse cause must survive the scenario identity"
     );
 }

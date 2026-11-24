@@ -1,5 +1,5 @@
 use super::{ArrayLink, ArrayResponse};
-use crate::{InvalidInput, LosBranch, LosError, Propagation};
+use crate::{InputValidity, InvalidInput, LosBranch, LosError, Propagation};
 
 /// Aggregate radio assumptions; bandwidth is the common rectangular signal/noise passband.
 #[derive(Clone)]
@@ -21,7 +21,11 @@ impl BudgetRadio {
             figure,
         }
     }
-    fn noise_w(&self) -> Result<f64, BudgetError> {
+}
+
+impl InputValidity for BudgetRadio {
+    type Error = BudgetError;
+    fn validity(&self) -> Result<(), Self::Error> {
         for (field, value, minimum, maximum) in [
             ("total_conducted_power_dbm", self.power, -100.0, 100.0),
             ("channel_bandwidth_hz", self.bandwidth, 1e6, 400e6),
@@ -40,6 +44,12 @@ impl BudgetRadio {
         if ![15000.0, 30000.0, 60000.0, 120000.0, 240000.0].contains(&self.scs) {
             return Err(BudgetError::SubcarrierSpacing(self.scs));
         }
+        Ok(())
+    }
+}
+impl BudgetRadio {
+    fn noise_w(&self) -> Result<f64, BudgetError> {
+        self.validity()?;
         Ok(1.380649e-23
             * self.bandwidth
             * (self.temperature + 290.0 * (10.0_f64.powf(self.figure / 10.0) - 1.0)))

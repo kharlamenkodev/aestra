@@ -115,9 +115,22 @@ export type JobPage = {
   next_cursor: string | null;
 };
 
+export type JobErrorContext = {
+  scenario_id?: string;
+  tick?: number;
+  t_s?: number;
+  ue_id?: string;
+  node_id?: string;
+  parameter?: string;
+  observed?: string;
+  expected?: string;
+};
+
 export type JobError = {
   code: string;
   message: string;
+  context?: JobErrorContext;
+  cause?: { message: string };
 };
 
 export type ResolvedConfiguration = {
