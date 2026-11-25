@@ -1,0 +1,24 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+  "description": "SNR vs horizontal distance for one UE (downlink). The renderer maps the CSV's unit-bearing header to field keys by stripping the [unit] suffix.",
+  "data": {
+    "url": "result.csv",
+    "format": { "type": "csv" }
+  },
+  "transform": [
+    { "filter": "datum.ue_id == 'ue'" }
+  ],
+  "mark": { "type": "line", "strokeWidth": 2, "point": false },
+  "encoding": {
+    "x": {
+      "field": "propagation_horizontal_distance_m",
+      "type": "quantitative",
+      "title": "horizontal distance [m]"
+    },
+    "y": {
+      "field": "snr_db",
+      "type": "quantitative",
+      "title": "SNR [dB]"
+    }
+  }
+}

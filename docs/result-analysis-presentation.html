@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flexible result plotting for the SLS</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  html, body, .deck { background: transparent; }
+  body {
+    margin: 0;
+    font-family: var(--font-sans);
+    color: var(--foreground);
+    line-height: 1.5;
+    font-size: 15px;
+  }
+  .deck { position: relative; }
+
+  .slide {
+    display: none;
+    min-height: 560px;
+    padding: 36px 40px 24px;
+    flex-direction: column;
+  }
+  .slide.active { display: flex; }
+
+  .kicker {
+    font-size: 12px;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--brand);
+    font-weight: 600;
+    margin: 0 0 14px;
+  }
+  h1 {
+    font-size: 34px;
+    line-height: 1.12;
+    margin: 0 0 12px;
+    letter-spacing: -.02em;
+  }
+  h2 {
+    font-size: 26px;
+    line-height: 1.15;
+    margin: 0 0 16px;
+    letter-spacing: -.015em;
+  }
+  .lede {
+    font-size: 17px;
+    color: var(--muted-foreground);
+    margin: 0 0 24px;
+    max-width: 60ch;
+  }
+  p { margin: 0 0 12px; }
+  ul { margin: 0 0 16px; padding-left: 1.2em; }
+  li { margin: 0 0 8px; }
+  li strong { color: var(--foreground); }
+  .muted { color: var(--muted-foreground); }
+
+  .grid { display: grid; gap: 14px; }
+  .grid.two { grid-template-columns: 1fr 1fr; }
+  .grid.three { grid-template-columns: 1fr 1fr 1fr; }
+
+  .card {
+    background: var(--card);
+    color: var(--card-foreground);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+  }
+  .card h3 {
+    margin: 0 0 8px;
+    font-size: 15px;
+    letter-spacing: -.01em;
+  }
+  .card p { margin: 0; color: var(--muted-foreground); font-size: 13.5px; }
+  .card .big {
+    font-size: 22px;
+    font-weight: 650;
+    color: var(--brand);
+    letter-spacing: -.02em;
+  }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 4px; }
+  .chip {
+    font-size: 12.5px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    color: var(--muted-foreground);
+    background: var(--surface-recessed);
+  }
+  .chip.hot {
+    border-color: var(--brand);
+    color: var(--brand);
+    background: transparent;
+  }
+
+  pre {
+    background: var(--surface-recessed);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    line-height: 1.55;
+    overflow: auto;
+    margin: 0 0 8px;
+    color: var(--foreground);
+  }
+  pre .c { color: var(--muted-foreground); }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13.5px;
+  }
+  th, td {
+    text-align: left;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th { color: var(--muted-foreground); font-weight: 600; font-size: 12px; letter-spacing: .03em; text-transform: uppercase; }
+  td .ok { color: var(--success); font-weight: 600; }
+  td .no { color: var(--destructive-text); font-weight: 600; }
+
+  .foot {
+    margin-top: auto;
+    padding-top: 14px;
+    color: var(--subtle-foreground);
+    font-size: 12px;
+  }
+
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 40px 22px;
+  }
+  .controls button {
+    font: inherit;
+    font-size: 14px;
+    padding: 7px 14px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    background: var(--secondary);
+    color: var(--secondary-foreground);
+    cursor: pointer;
+  }
+  .controls button:disabled { opacity: .4; cursor: default; }
+  .counter { color: var(--muted-foreground); font-size: 13px; min-width: 56px; text-align: center; }
+  .progress { flex: 1; height: 3px; background: var(--surface-recessed); border-radius: 2px; overflow: hidden; }
+  .progress i { display: block; height: 100%; background: var(--brand); width: 0; transition: width .18s ease; }
+
+  @media (max-width: 560px) {
+    .slide { padding: 26px 22px 18px; }
+    .grid.two, .grid.three { grid-template-columns: 1fr; }
+    h1 { font-size: 27px; }
+    h2 { font-size: 22px; }
+    .controls { padding: 8px 22px 18px; }
+  }
+</style>
+</head>
+<body>
+<div class="deck" id="deck">
+
+  <section class="slide">
+    <p class="kicker">Wayfinder · result-analysis</p>
+    <h1>Flexible result plotting for the SLS</h1>
+    <p class="lede">How engineers will explore and plot completed simulations — the research findings and the design direction, from the <em>result-analysis</em> effort.</p>
+    <div class="grid three">
+      <div class="card"><div class="big">2</div><p>research tickets resolved against primary sources</p></div>
+      <div class="card"><div class="big">7</div><p>competitor simulators + plotting grammars examined</p></div>
+      <div class="card"><div class="big">1</div><p>clear recommendation for the first mechanism</p></div>
+    </div>
+    <p class="foot">Prepared from tickets 01 (measurement pairing) and 02 (reproducible plots).</p>
+  </section>
+
+  <section class="slide">
+    <p class="kicker">The goal</p>
+    <h2>Engineers want to plot any metric pair — flexibly</h2>
+    <p class="lede">Not a fixed set of charts, but a general way to select, pair and draw measurements from a completed job.</p>
+    <div class="grid two">
+      <div class="card"><h3>Example questions</h3>
+        <ul>
+          <li>Distance ↔ SNR for one UE (DL <em>or</em> UL)</li>
+          <li>MCS ↔ distance</li>
+          <li>MCS ↔ SNR</li>
+        </ul>
+      </div>
+      <div class="card"><h3>What “flexible” really means</h3>
+        <ul>
+          <li>Pick any two columns from the result</li>
+          <li>Filter by UE, direction, tick range</li>
+          <li>Save the plot and re-run it later</li>
+        </ul>
+      </div>
+    </div>
+    <p class="foot">The examples above illustrate intent — they are not a prescribed plot list.</p>
+  </section>
+
+  <section class="slide">
+    <p class="kicker">Where we are</p>
+    <h2>Today: one self-describing CSV per job</h2>
+    <p class="lede">Each completed job writes a single wide table — one row per <code>(tick, ue_id)</code> — with unit-bearing headers.</p>
+    <div class="grid two">
+      <div class="card"><h3>Columns carried</h3>
+        <p><code>tick</code> · <code>t_s</code> · <code>ue_id</code> · node positions/orientations · element/array gains · path loss · 2-D &amp; 3-D distance · received signal &amp; noise · <code>snr_db</code> · bandwidths</p></div>
+      <div class="card"><h3>The boundary</h3>
+        <p>Results live on the server filesystem and are read <strong>out-of-band</strong>. The browser is control/monitoring only — it never shows result data (ADR-0002, ADR-0003).</p></div>
+    </div>
+    <p class="foot">The unit-bearing header (<code>snr_db [dB]</code>) already makes metric discovery free.</p>
+  </section>
+
+  <section class="slide">
+    <p class="kicker">Method</p>
+    <h2>What we investigated, and how</h2>
+    <p class="lede">Primary sources only — official docs, doxygen of source, NED definitions, simulator-team papers. Every claim is cited.</p>
+    <div class="chips">
+      <span class="chip hot">ns-3 / LENA</span>
+      <span class="chip hot">5G-LENA (CTTC)</span>
+      <span class="chip hot">OMNeT++ / Simu5G</span>
+      <span class="chip hot">Sionna (NVIDIA)</span>
+      <span class="chip hot">MATLAB 5G Toolbox</span>
+      <span class="chip hot">Vienna 5G SL</span>
+      <span class="chip hot">OpenAirInterface</span>
+    </div>
+    <div class="chips">
+      <span class="chip">Vega / Vega-Lite</span>
+      <span class="chip">Vega-Altair</span>
+      <span class="chip">Plotly</span>
+      <span class="chip">gnuplot</span>
+      <span class="chip">Jupyter</span>
+    </div>
+    <p class="foot">Two questions: (1) how do simulators identify &amp; pair measurements; (2) how do tools turn results into reproducible plots.</p>
+  </section>
+
+  <section class="slide">
+    <p class="kicker">Finding 1 · measurement pairing</p>
+    <h2>One observation = one TTI for one (link, UE, cell)</h2>
+    <p class="lede">Event-driven simulators sample once per transmission-time unit (TTI/subframe/slot); Monte-Carlo ones use a snapshot. An analyst re-associates an outcome with geometry using four keys.</p>
+    <div class="grid two">
+      <div class="card"><h3>Stable UE identity</h3><p>ns-3 separates <code>IMSI</code> (globally unique) from <code>RNTI</code> (cell-scoped, reassigned at handover). The stable id is the join key.</p></div>
+      <div class="card"><h3>Scoped cell / beam id</h3><p><code>cellId</code>, <code>bwpId</code>, <code>nodeId</code> — distinct from the UE id, ties a sample to its serving cell and beam.</p></div>
+      <div class="card"><h3>Explicit direction</h3><p><code>Dl</code>/<code>Ul</code> is a <em>dimension of the name or file</em> (<code>macThroughputDl</code>), never a boolean column.</p></div>
+      <div class="card"><h3>Shared time axis</h3><p>Quality (per slot) joins geometry (continuous) on <code>(identity, time)</code> over one clock.</p></div>
+    </div>
+  </section>
+
+  <section class="slide">
+    <p class="kicker">Finding 1 · applied to SLS</p>
+    <h2>SLS is the mirror image — and has four gaps</h2>
+    <p class="lede">SLS pre-joins everything onto one <code>(tick, ue_id)</code> row, so pairing is solved at write time — the opposite of ns-3/OMNeT++’s cross-file joins.</p>
+    <ul>
+      <li><strong>No direction column</strong> — DL-only is implicit, buried in provenance. UL has nowhere to go without a schema change.</li>
+      <li><strong>No cell / beam identifier</strong> — <code>ue_id</code> is the only identity; a future beamformed/multi-cell run has no join key.</li>
+      <li><strong><code>ue_id</code> scope unstated</strong> — uniqueness and stability across the job aren’t documented, so it’s not yet a safe join key.</li>
+      <li><strong>No “not observed” convention</strong> — Sionna masks unscheduled users with <code>NaN</code>; SLS can’t yet express an absent measurement.</li>
+    </ul>
+    <p class="foot">Flattened geometry is mitigated by precomputed 2-D/3-D distance columns — but their invariant vs the axis columns must be asserted.</p>
+  </section>
+
+  <section class="slide">
+    <p class="kicker">Finding 2 · reproducible plots</p>
+    <h2>A plot is a spec, not a PNG</h2>
+    <p class="lede">Every primary source converges: the reproducible artifact is a serializable recipe (gnuplot <code>.plt</code>, OMNeT++ chart script + <code>.anf</code>, notebook, Vega-Lite JSON), kept alongside the data it reads.</p>
+    <div class="grid three">
+      <div class="card"><h3>Data</h3><p>The recorded result — the single source of truth, immutable once the run finishes.</p></div>
+      <div class="card"><h3>Recipe</h3><p>The saveable, re-runnable spec: selection, pairing, mark.</p></div>
+      <div class="card"><h3>Render</h3><p>The only step that truly needs code — a renderer (matplotlib, gnuplot, a Vega runtime).</p></div>
+    </div>
+    <p class="lede" style="margin-top:14px">Discovery (SLS’s unit-bearing header) and selection/filter/pair are <strong>declarative — data, not code</strong>.</p>
+  </section>
+
+  <section class="slide">
+    <p class="kicker">Finding 2 · workflows compared</p>
+    <h2>Offline is the only workflow that fits</h2>
+    <table>
+      <tr><th></th><th>Data over HTTP?</th><th>Fits SLS?</th></tr>
+      <tr><td><strong>Simulator-native</strong> (Vienna/MATLAB in-process plots)</td><td class="no">foreign runtime</td><td class="no">No — engine must stay presentation-free</td></tr>
+      <tr><td><strong>Browser workflow</strong> (chart served over HTTP)</td><td class="no">Yes — the removed surface</td><td class="no">No — reopens ADR-0002/0003</td></tr>
+      <tr><td><strong>Offline workflow</strong> (file → spec → static plot)</td><td class="ok">No</td><td class="ok">Yes — already anticipated</td></tr>
+    </table>
+    <p class="lede" style="margin-top:14px">The milestone’s own acceptance check already produces a static SNR-vs-distance PNG from the exported CSV by an offline script — the offline path is half-built.</p>
+  </section>
+
+  <section class="slide">
+    <p class="kicker">Recommendation</p>
+    <h2>Declarative plot spec + offline <code>sls plot</code></h2>
+    <p class="lede">A small spec (Vega-Lite JSON, or a thin SLS grammar compiled to it) references the job CSV by immutable id + provenance, and an offline renderer draws it to HTML/PNG.</p>
+    <pre>{
+  <span class="c">// data: reference the job-owned CSV, never embed it</span>
+  "data": { "url": "job/abc123/result.csv" },
+  "transform": [ { "filter": "ue_id == 'ue_1'" } ],
+  "mark": "line",
+  "encoding": {
+    "x": { "field": "propagation_horizontal_distance_m", "type": "quantitative" },
+    "y": { "field": "snr_db", "type": "quantitative" }
+  }
+}</pre>
+    <p class="muted">CSV stays the single source of truth · the spec is a new small artifact · no result route over HTTP.</p>
+  </section>
+
+  <section class="slide">
+    <p class="kicker">Next</p>
+    <h2>Two decisions left to make</h2>
+    <p class="lede">The research is done. Two grilling tickets remain, worked one per session.</p>
+    <div class="grid two">
+      <div class="card"><h3>03 · Choose the workflow</h3><p>Where should exploration start, what access can we assume, and what should an engineer be able to save and repeat? Which browser and offline interactions get first-class support?</p></div>
+      <div class="card"><h3>04 · Which observations plot together</h3><p>What must a measurement expose before it can be selected, filtered, grouped or paired — and how to handle missing values, repeated coordinates, and different timings?</p></div>
+    </div>
+    <p class="foot">Recommendation from the research: an offline <code>sls plot</code> with a declarative spec is the cheapest first-class mechanism that respects the accepted boundary.</p>
+  </section>
+
+  <div class="controls">
+    <button id="prev" aria-label="Previous">← Back</button>
+    <div class="progress"><i id="bar"></i></div>
+    <span class="counter" id="counter">1 / 10</span>
+    <button id="next" aria-label="Next">Next →</button>
+  </div>
+</div>
+
+<script>
+  (function () {
+    var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+    var prev = document.getElementById('prev');
+    var next = document.getElementById('next');
+    var counter = document.getElementById('counter');
+    var bar = document.getElementById('bar');
+    var i = 0;
+
+    function show(n) {
+      i = Math.max(0, Math.min(slides.length - 1, n));
+      slides.forEach(function (s, k) { s.classList.toggle('active', k === i); });
+      counter.textContent = (i + 1) + ' / ' + slides.length;
+      bar.style.width = ((i + 1) / slides.length * 100) + '%';
+      prev.disabled = i === 0;
+      next.disabled = i === slides.length - 1;
+    }
+
+    prev.addEventListener('click', function () { show(i - 1); });
+    next.addEventListener('click', function () { show(i + 1); });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') { show(i + 1); }
+      else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { show(i - 1); }
+    });
+    show(0);
+  })();
+</script>
+</body>
+</html>

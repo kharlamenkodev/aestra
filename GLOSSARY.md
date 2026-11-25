@@ -37,3 +37,24 @@ conventions, and 3GPP clause references, recorded for reproducibility.
 A class of computation the engine performs (element, endpoints, array, propagation, budget,
 timeline). Only the timeline is user-facing; the ingredient stages are internal and validated by
 tests.
+
+**Plot spec**:
+A saved, re-runnable recipe that names a Result and describes how to select, pair, and draw its
+measurements, as a Vega-Lite JSON document. It references the Result by Job id and provenance rather
+than embedding rows.
+_Avoid_: chart config, dashboard.
+
+**Field catalog**:
+The enumerated measurements of a Result — each field's key, unit, and kind (dimension or measure) —
+reconstructed from the Result's self-describing header.
+_Avoid_: schema.
+
+**Dimension**:
+A textual field of a Result used to filter or group, such as `ue_id` or `propagation_branch`; never
+plotted on a numeric axis.
+_Avoid_: category, label.
+
+**Measure**:
+A numeric field of a Result plottable on an axis, such as `snr_db` or
+`propagation_horizontal_distance_m`.
+_Avoid_: metric.

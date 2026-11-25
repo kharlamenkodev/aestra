@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "id": "result-analysis",
+  "title": "Offline result plotting",
+  "spec": {
+    "path": "spec.md",
+    "sha256": "ba69c14981fbcedd233e80e267f53f6fe9eb09c2e66be66f5edd143ba54f8618"
+  },
+  "structure": {
+    "sha256": "08fe47572a00af48e0596a117bd31d84596534869b5f42217e0f41d85fe3ee03"
+  },
+  "tickets": [
+    {
+      "id": "05",
+      "title": "Reconstruct the field catalog from the self-describing header",
+      "path": "issues/05-reconstruct-field-catalog.md",
+      "blockedBy": [],
+      "sha256": "87f6f7a5a14a7ea246f2fc57941850d148b3118c7f64e780ae0eedc778c7d2d0"
+    },
+    {
+      "id": "06",
+      "title": "Validate and bind a Vega-Lite spec against the field catalog",
+      "path": "issues/06-validate-spec-binding.md",
+      "blockedBy": [
+        "05"
+      ],
+      "sha256": "08bb538642b9b7ba967ebc402dbd9228ce07b6368bd419cd5633552798e5c1e6"
+    },
+    {
+      "id": "07",
+      "title": "`sls plot` offline command with the vl-convert renderer",
+      "path": "issues/07-sls-plot-command.md",
+      "blockedBy": [
+        "06"
+      ],
+      "sha256": "8c4e4a9203a7af81cd58ac2499ef95e607f287652c713e11ac88df56f823a68d"
+    },
+    {
+      "id": "08",
+      "title": "Plot semantics and end-to-end reproducibility",
+      "path": "issues/08-plot-semantics-e2e.md",
+      "blockedBy": [
+        "07"
+      ],
+      "sha256": "07684b1835023e661eaa31cfca9eb70484a6817d4ceb2953c1ae18fde20007ad"
+    }
+  ],
+  "approvals": {
+    "spec": "approved",
+    "structure": "approved",
+    "detailedBatch": "approved"
+  }
+}

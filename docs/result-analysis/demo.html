@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sls plot demo — SNR vs distance</title>
+<script src="https://cdn.jsdelivr.net/npm/vega@5"></script>
+<script src="https://cdn.jsdelivr.net/npm/vega-lite@5"></script>
+<script src="https://cdn.jsdelivr.net/npm/vega-embed@6"></script>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  html, body { background: transparent; margin: 0; }
+  body {
+    font-family: var(--font-sans);
+    color: var(--foreground);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .cap { margin: 0 0 4px; font-size: 13px; color: var(--muted-foreground); }
+  .cap code { font-family: var(--font-mono); font-size: 12px; }
+  #chart { width: 100%; }
+</style>
+</head>
+<body>
+  <p class="cap">Output of <code>sls plot 1ad42c72… --spec plot.vl.json --out snr-vs-distance.svg</code> — real <code>move-away</code> job, 200 ticks downsampled from 20 000.</p>
+  <div id="chart"></div>
+<script>
+(function () {
+  var DATA = [{"horizontal_distance_m":100.0,"snr_db":54.37},{"horizontal_distance_m":100.5,"snr_db":54.33},{"horizontal_distance_m":101.0,"snr_db":54.29},{"horizontal_distance_m":101.5,"snr_db":54.25},{"horizontal_distance_m":102.0,"snr_db":54.21},{"horizontal_distance_m":102.5,"snr_db":54.17},{"horizontal_distance_m":103.0,"snr_db":54.13},{"horizontal_distance_m":103.5,"snr_db":54.09},{"horizontal_distance_m":104.0,"snr_db":54.05},{"horizontal_distance_m":104.5,"snr_db":54.01},{"horizontal_distance_m":105.0,"snr_db":53.97},{"horizontal_distance_m":105.5,"snr_db":53.93},{"horizontal_distance_m":106.0,"snr_db":53.89},{"horizontal_distance_m":106.5,"snr_db":53.86},{"horizontal_distance_m":107.0,"snr_db":53.82},{"horizontal_distance_m":107.5,"snr_db":53.78},{"horizontal_distance_m":108.0,"snr_db":53.74},{"horizontal_distance_m":108.5,"snr_db":53.7},{"horizontal_distance_m":109.0,"snr_db":53.66},{"horizontal_distance_m":109.5,"snr_db":53.63},{"horizontal_distance_m":110.0,"snr_db":53.59},{"horizontal_distance_m":110.5,"snr_db":53.55},{"horizontal_distance_m":111.0,"snr_db":53.51},{"horizontal_distance_m":111.5,"snr_db":53.47},{"horizontal_distance_m":112.0,"snr_db":53.44},{"horizontal_distance_m":112.5,"snr_db":53.4},{"horizontal_distance_m":113.0,"snr_db":53.36},{"horizontal_distance_m":113.5,"snr_db":53.33},{"horizontal_distance_m":114.0,"snr_db":53.29},{"horizontal_distance_m":114.5,"snr_db":53.25},{"horizontal_distance_m":115.0,"snr_db":53.22},{"horizontal_distance_m":115.5,"snr_db":53.18},{"horizontal_distance_m":116.0,"snr_db":53.14},{"horizontal_distance_m":116.5,"snr_db":53.11},{"horizontal_distance_m":117.0,"snr_db":53.07},{"horizontal_distance_m":117.5,"snr_db":53.03},{"horizontal_distance_m":118.0,"snr_db":53.0},{"horizontal_distance_m":118.5,"snr_db":52.96},{"horizontal_distance_m":119.0,"snr_db":52.93},{"horizontal_distance_m":119.5,"snr_db":52.89},{"horizontal_distance_m":120.0,"snr_db":52.85},{"horizontal_distance_m":120.5,"snr_db":52.82},{"horizontal_distance_m":121.0,"snr_db":52.78},{"horizontal_distance_m":121.5,"snr_db":52.75},{"horizontal_distance_m":122.0,"snr_db":52.71},{"horizontal_distance_m":122.5,"snr_db":52.68},{"horizontal_distance_m":123.0,"snr_db":52.64},{"horizontal_distance_m":123.5,"snr_db":52.61},{"horizontal_distance_m":124.0,"snr_db":52.57},{"horizontal_distance_m":124.5,"snr_db":52.54},{"horizontal_distance_m":125.0,"snr_db":52.5},{"horizontal_distance_m":125.5,"snr_db":52.47},{"horizontal_distance_m":126.0,"snr_db":52.44},{"horizontal_distance_m":126.5,"snr_db":52.4},{"horizontal_distance_m":127.0,"snr_db":52.37},{"horizontal_distance_m":127.5,"snr_db":52.33},{"horizontal_distance_m":128.0,"snr_db":52.3},{"horizontal_distance_m":128.5,"snr_db":52.27},{"horizontal_distance_m":129.0,"snr_db":52.23},{"horizontal_distance_m":129.5,"snr_db":52.2},{"horizontal_distance_m":130.0,"snr_db":52.17},{"horizontal_distance_m":130.5,"snr_db":52.13},{"horizontal_distance_m":131.0,"snr_db":52.1},{"horizontal_distance_m":131.5,"snr_db":52.07},{"horizontal_distance_m":132.0,"snr_db":52.03},{"horizontal_distance_m":132.5,"snr_db":52.0},{"horizontal_distance_m":133.0,"snr_db":51.97},{"horizontal_distance_m":133.5,"snr_db":51.94},{"horizontal_distance_m":134.0,"snr_db":51.9},{"horizontal_distance_m":134.5,"snr_db":51.87},{"horizontal_distance_m":135.0,"snr_db":51.84},{"horizontal_distance_m":135.5,"snr_db":51.81},{"horizontal_distance_m":136.0,"snr_db":51.77},{"horizontal_distance_m":136.5,"snr_db":51.74},{"horizontal_distance_m":137.0,"snr_db":51.71},{"horizontal_distance_m":137.5,"snr_db":51.68},{"horizontal_distance_m":138.0,"snr_db":51.65},{"horizontal_distance_m":138.5,"snr_db":51.61},{"horizontal_distance_m":139.0,"snr_db":51.58},{"horizontal_distance_m":139.5,"snr_db":51.55},{"horizontal_distance_m":140.0,"snr_db":51.52},{"horizontal_distance_m":140.5,"snr_db":51.49},{"horizontal_distance_m":141.0,"snr_db":51.46},{"horizontal_distance_m":141.5,"snr_db":51.43},{"horizontal_distance_m":142.0,"snr_db":51.39},{"horizontal_distance_m":142.5,"snr_db":51.36},{"horizontal_distance_m":143.0,"snr_db":51.33},{"horizontal_distance_m":143.5,"snr_db":51.3},{"horizontal_distance_m":144.0,"snr_db":51.27},{"horizontal_distance_m":144.5,"snr_db":51.24},{"horizontal_distance_m":145.0,"snr_db":51.21},{"horizontal_distance_m":145.5,"snr_db":51.18},{"horizontal_distance_m":146.0,"snr_db":51.15},{"horizontal_distance_m":146.5,"snr_db":51.12},{"horizontal_distance_m":147.0,"snr_db":51.09},{"horizontal_distance_m":147.5,"snr_db":51.06},{"horizontal_distance_m":148.0,"snr_db":51.03},{"horizontal_distance_m":148.5,"snr_db":51.0},{"horizontal_distance_m":149.0,"snr_db":50.97},{"horizontal_distance_m":149.5,"snr_db":50.94},{"horizontal_distance_m":150.0,"snr_db":50.91},{"horizontal_distance_m":150.5,"snr_db":50.88},{"horizontal_distance_m":151.0,"snr_db":50.85},{"horizontal_distance_m":151.5,"snr_db":50.82},{"horizontal_distance_m":152.0,"snr_db":50.79},{"horizontal_distance_m":152.5,"snr_db":50.76},{"horizontal_distance_m":153.0,"snr_db":50.73},{"horizontal_distance_m":153.5,"snr_db":50.7},{"horizontal_distance_m":154.0,"snr_db":50.68},{"horizontal_distance_m":154.5,"snr_db":50.65},{"horizontal_distance_m":155.0,"snr_db":50.62},{"horizontal_distance_m":155.5,"snr_db":50.59},{"horizontal_distance_m":156.0,"snr_db":50.56},{"horizontal_distance_m":156.5,"snr_db":50.53},{"horizontal_distance_m":157.0,"snr_db":50.5},{"horizontal_distance_m":157.5,"snr_db":50.47},{"horizontal_distance_m":158.0,"snr_db":50.45},{"horizontal_distance_m":158.5,"snr_db":50.42},{"horizontal_distance_m":159.0,"snr_db":50.39},{"horizontal_distance_m":159.5,"snr_db":50.36},{"horizontal_distance_m":160.0,"snr_db":50.33},{"horizontal_distance_m":160.5,"snr_db":50.31},{"horizontal_distance_m":161.0,"snr_db":50.28},{"horizontal_distance_m":161.5,"snr_db":50.25},{"horizontal_distance_m":162.0,"snr_db":50.22},{"horizontal_distance_m":162.5,"snr_db":50.19},{"horizontal_distance_m":163.0,"snr_db":50.17},{"horizontal_distance_m":163.5,"snr_db":50.14},{"horizontal_distance_m":164.0,"snr_db":50.11},{"horizontal_distance_m":164.5,"snr_db":50.08},{"horizontal_distance_m":165.0,"snr_db":50.06},{"horizontal_distance_m":165.5,"snr_db":50.03},{"horizontal_distance_m":166.0,"snr_db":50.0},{"horizontal_distance_m":166.5,"snr_db":49.98},{"horizontal_distance_m":167.0,"snr_db":49.95},{"horizontal_distance_m":167.5,"snr_db":49.92},{"horizontal_distance_m":168.0,"snr_db":49.9},{"horizontal_distance_m":168.5,"snr_db":49.87},{"horizontal_distance_m":169.0,"snr_db":49.84},{"horizontal_distance_m":169.5,"snr_db":49.81},{"horizontal_distance_m":170.0,"snr_db":49.79},{"horizontal_distance_m":170.5,"snr_db":49.76},{"horizontal_distance_m":171.0,"snr_db":49.74},{"horizontal_distance_m":171.5,"snr_db":49.71},{"horizontal_distance_m":172.0,"snr_db":49.68},{"horizontal_distance_m":172.5,"snr_db":49.66},{"horizontal_distance_m":173.0,"snr_db":49.63},{"horizontal_distance_m":173.5,"snr_db":49.6},{"horizontal_distance_m":174.0,"snr_db":49.58},{"horizontal_distance_m":174.5,"snr_db":49.55},{"horizontal_distance_m":175.0,"snr_db":49.53},{"horizontal_distance_m":175.5,"snr_db":49.5},{"horizontal_distance_m":176.0,"snr_db":49.47},{"horizontal_distance_m":176.5,"snr_db":49.45},{"horizontal_distance_m":177.0,"snr_db":49.42},{"horizontal_distance_m":177.5,"snr_db":49.4},{"horizontal_distance_m":178.0,"snr_db":49.37},{"horizontal_distance_m":178.5,"snr_db":49.35},{"horizontal_distance_m":179.0,"snr_db":49.32},{"horizontal_distance_m":179.5,"snr_db":49.3},{"horizontal_distance_m":180.0,"snr_db":49.27},{"horizontal_distance_m":180.5,"snr_db":49.25},{"horizontal_distance_m":181.0,"snr_db":49.22},{"horizontal_distance_m":181.5,"snr_db":49.2},{"horizontal_distance_m":182.0,"snr_db":49.17},{"horizontal_distance_m":182.5,"snr_db":49.15},{"horizontal_distance_m":183.0,"snr_db":49.12},{"horizontal_distance_m":183.5,"snr_db":49.1},{"horizontal_distance_m":184.0,"snr_db":49.07},{"horizontal_distance_m":184.5,"snr_db":49.05},{"horizontal_distance_m":185.0,"snr_db":49.02},{"horizontal_distance_m":185.5,"snr_db":49.0},{"horizontal_distance_m":186.0,"snr_db":48.97},{"horizontal_distance_m":186.5,"snr_db":48.95},{"horizontal_distance_m":187.0,"snr_db":48.92},{"horizontal_distance_m":187.5,"snr_db":48.9},{"horizontal_distance_m":188.0,"snr_db":48.87},{"horizontal_distance_m":188.5,"snr_db":48.85},{"horizontal_distance_m":189.0,"snr_db":48.83},{"horizontal_distance_m":189.5,"snr_db":48.8},{"horizontal_distance_m":190.0,"snr_db":48.78},{"horizontal_distance_m":190.5,"snr_db":48.75},{"horizontal_distance_m":191.0,"snr_db":48.73},{"horizontal_distance_m":191.5,"snr_db":48.71},{"horizontal_distance_m":192.0,"snr_db":48.68},{"horizontal_distance_m":192.5,"snr_db":48.66},{"horizontal_distance_m":193.0,"snr_db":48.64},{"horizontal_distance_m":193.5,"snr_db":48.61},{"horizontal_distance_m":194.0,"snr_db":48.59},{"horizontal_distance_m":194.5,"snr_db":48.56},{"horizontal_distance_m":195.0,"snr_db":48.54},{"horizontal_distance_m":195.5,"snr_db":48.52},{"horizontal_distance_m":196.0,"snr_db":48.49},{"horizontal_distance_m":196.5,"snr_db":48.47},{"horizontal_distance_m":197.0,"snr_db":48.45},{"horizontal_distance_m":197.5,"snr_db":48.42},{"horizontal_distance_m":198.0,"snr_db":48.4},{"horizontal_distance_m":198.5,"snr_db":48.38},{"horizontal_distance_m":199.0,"snr_db":48.35},{"horizontal_distance_m":199.5,"snr_db":48.33}];
+  var css = function (name, fallback) {
+    var v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    return v || fallback;
+  };
+  var fg = css('--foreground', '#1a1a1a');
+  var muted = css('--muted-foreground', '#666');
+  var grid = css('--border', '#e2e2e2');
+  var accent = css('--brand', css('--chart-1', '#2f6fed'));
+  var spec = {
+    "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+    "width": "container",
+    "height": 340,
+    "data": { "values": DATA },
+    "mark": { "type": "line", "strokeWidth": 2.5, "color": accent },
+    "encoding": {
+      "x": { "field": "horizontal_distance_m", "type": "quantitative",
+             "title": "horizontal distance [m]", "axis": { "gridColor": grid, "labelColor": muted, "titleColor": fg } },
+      "y": { "field": "snr_db", "type": "quantitative",
+             "title": "SNR [dB]", "axis": { "gridColor": grid, "labelColor": muted, "titleColor": fg } }
+    },
+    "config": {
+      "background": "transparent",
+      "view": { "stroke": "transparent" },
+      "axis": { "labelColor": muted, "titleColor": fg, "domainColor": grid, "tickColor": grid }
+    }
+  };
+  vegaEmbed('#chart', spec, { actions: false, renderer: 'svg' });
+})();
+</script>
+</body>
+</html>
