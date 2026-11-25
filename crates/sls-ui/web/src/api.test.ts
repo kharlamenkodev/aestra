@@ -151,6 +151,11 @@ describe("api", () => {
       trajectory: "linear-x",
       tick_count: 20_000,
       ue_count: 1,
+      preview: {
+        nodes: [{ id: "gnb", kind: "gnb" }, { id: "ue", kind: "ue" }],
+        bounds: { x: [0, 200], y: [0, 0] },
+        frames: [{ nodes: { gnb: [0, 0, 25], ue: [100, 0, 1.5] } }],
+      },
     }];
     fetchMock.mockResolvedValueOnce(jsonResponse(served));
 

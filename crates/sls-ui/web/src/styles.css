@@ -473,6 +473,8 @@ body {
 
 .modal-frame {
   max-width: 560px;
+  max-height: calc(100vh - 56px);
+  overflow-y: auto;
 }
 
 .preset-grid {
@@ -519,10 +521,35 @@ body {
   margin: 0;
   font-size: 12px;
   line-height: 1.55;
+  flex: 1 1 auto;
 }
 
 .preset-path {
   font-size: 10.5px;
+}
+
+.screen {
+  background: #0b0c0f;
+  border-radius: 8px;
+  display: block;
+  width: 100%;
+}
+
+.legend {
+  display: flex;
+  gap: 12px;
+  font-size: 10.5px;
+  color: var(--color-muted);
+  align-items: center;
+}
+
+.legend .dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 4px;
+  vertical-align: middle;
 }
 
 .start {

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ApiError, launchScenario, listScenarios, type Scenario } from "../api";
+import { ScenarioPreview } from "./ScenarioPreview";
 
 function describe(cause: unknown): string {
   return cause instanceof ApiError ? cause.detail : String(cause);
@@ -22,6 +23,7 @@ function ScenarioCard(
 ) {
   return (
     <div className="pcard">
+      <ScenarioPreview label={scenario.label} preview={scenario.preview} />
       <div className="preset-tags">
         {scenario.tags.map((tag) => <span key={tag} className="tag">{tag}</span>)}
         <span className="tag">{grouped(scenario.tick_count)} ticks</span>
@@ -30,6 +32,16 @@ function ScenarioCard(
       <div className="preset-name">{scenario.label}</div>
       <p className="preset-desc muted">{scenario.description}</p>
       <div className="preset-path muted mono">{scenario.trajectory}</div>
+      <div className="legend">
+        <span>
+          <span className="dot" style={{ background: "#22c55e" }} />
+          gNodeB
+        </span>
+        <span>
+          <span className="dot" style={{ background: "#c6c8ce" }} />
+          UE
+        </span>
+      </div>
       <button
         type="button"
         className="start"

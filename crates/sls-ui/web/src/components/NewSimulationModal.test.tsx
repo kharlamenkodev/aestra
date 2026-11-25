@@ -4,6 +4,39 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Scenario } from "../api";
 import { NewSimulationModal } from "./NewSimulationModal";
 
+const MOVE_AWAY_PREVIEW: Scenario["preview"] = {
+  nodes: [{ id: "gnb", kind: "gnb" }, { id: "ue", kind: "ue" }],
+  bounds: { x: [0, 200], y: [0, 0] },
+  frames: [
+    { nodes: { gnb: [0, 0, 25], ue: [100, 0, 1.5] } },
+    { nodes: { gnb: [0, 0, 25], ue: [150, 0, 1.5] } },
+    { nodes: { gnb: [0, 0, 25], ue: [200, 0, 1.5] } },
+  ],
+};
+
+const CROSSING_PREVIEW: Scenario["preview"] = {
+  nodes: [{ id: "gnb", kind: "gnb" }, { id: "ue", kind: "ue" }],
+  bounds: { x: [50, 50], y: [-150, 150] },
+  frames: [
+    { nodes: { gnb: [50, 0, 25], ue: [50, -150, 1.5] } },
+    { nodes: { gnb: [50, 0, 25], ue: [50, 0, 1.5] } },
+    { nodes: { gnb: [50, 0, 25], ue: [50, 150, 1.5] } },
+  ],
+};
+
+const TWO_UE_PREVIEW: Scenario["preview"] = {
+  nodes: [
+    { id: "gnb", kind: "gnb" },
+    { id: "ue-1", kind: "ue" },
+    { id: "ue-2", kind: "ue" },
+  ],
+  bounds: { x: [0, 200], y: [0, 100] },
+  frames: [
+    { nodes: { gnb: [0, 0, 25], "ue-1": [100, 0, 1.5], "ue-2": [150, 100, 1.5] } },
+    { nodes: { gnb: [0, 0, 25], "ue-1": [200, 0, 1.5], "ue-2": [150, 100, 1.5] } },
+  ],
+};
+
 const CATALOG: Scenario[] = [
   {
     id: "move-away",
@@ -13,6 +46,7 @@ const CATALOG: Scenario[] = [
     trajectory: "linear-x",
     tick_count: 20_000,
     ue_count: 1,
+    preview: MOVE_AWAY_PREVIEW,
   },
   {
     id: "perpendicular-crossing",
@@ -22,6 +56,7 @@ const CATALOG: Scenario[] = [
     trajectory: "linear-y",
     tick_count: 30_000,
     ue_count: 1,
+    preview: CROSSING_PREVIEW,
   },
   {
     id: "two-ue",
@@ -31,6 +66,7 @@ const CATALOG: Scenario[] = [
     trajectory: "linear-x-plus-static",
     tick_count: 20_000,
     ue_count: 2,
+    preview: TWO_UE_PREVIEW,
   },
 ];
 
@@ -83,7 +119,53 @@ function cardText(label: string): (string | null | undefined)[] {
   ];
 }
 
+function previewSummary(label: string): Record<string, unknown> {
+  const card = screen.getByText(label).closest(".pcard") as HTMLElement;
+  const previews = card.querySelectorAll(".scenario-preview");
+  const preview = previews[0];
+  const name = card.querySelector(".preset-name");
+  return {
+    count: previews.length,
+    role: preview?.getAttribute("role"),
+    label: preview?.getAttribute("aria-label"),
+    aboveName: preview !== undefined && name !== null
+      && (preview.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+  };
+}
+
 describe("NewSimulationModal", () => {
+  it("renders_one_labelled_svg_preview_above_the_name_of_every_card", async () => {
+    serveCatalog();
+    render(<Harness />);
+
+    await screen.findByText("Perpendicular Crossing");
+
+    expect({
+      moveAway: previewSummary("Move Away"),
+      crossing: previewSummary("Perpendicular Crossing"),
+      twoUe: previewSummary("Two UEs"),
+    }).toEqual({
+      moveAway: {
+        count: 1,
+        role: "img",
+        label: "Scenario preview: Move Away",
+        aboveName: true,
+      },
+      crossing: {
+        count: 1,
+        role: "img",
+        label: "Scenario preview: Perpendicular Crossing",
+        aboveName: true,
+      },
+      twoUe: {
+        count: 1,
+        role: "img",
+        label: "Scenario preview: Two UEs",
+        aboveName: true,
+      },
+    });
+  });
+
   it("lists_one_card_per_served_scenario_with_its_metadata", async () => {
     serveCatalog();
     render(<Harness />);

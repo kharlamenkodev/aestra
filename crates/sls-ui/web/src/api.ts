@@ -78,6 +78,17 @@ export async function openProject(root: string): Promise<Project> {
   return { id: opened.id, root: opened.root, name: lastSegment(opened.root) };
 }
 
+export type ScenarioPreviewNode = {
+  id: string;
+  kind: string;
+};
+
+export type ScenarioPreview = {
+  nodes: ScenarioPreviewNode[];
+  bounds: { x: [number, number]; y: [number, number] };
+  frames: { nodes: Record<string, [number, number, number]> }[];
+};
+
 export type Scenario = {
   id: string;
   label: string;
@@ -86,6 +97,7 @@ export type Scenario = {
   trajectory: string;
   tick_count: number;
   ue_count: number;
+  preview: ScenarioPreview;
 };
 
 export function listScenarios(): Promise<Scenario[]> {
