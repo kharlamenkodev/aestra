@@ -85,7 +85,7 @@ fn serves_the_ui_index_at_the_web_root() {
 #[test]
 fn serves_a_hashed_asset_with_its_content_type() {
     assert_eq!(
-        WebAsset::new("/assets/index-_tSB0R0D.js")
+        WebAsset::new("/assets/index-zmQs8Oeq.js")
             .observe()
             .expect("read the hashed script"),
         json!({"status":200,"media":"application/javascript","cache":"no-store","declared":248966,"bytes":248966,"detail":null,"shell":true}),

@@ -45,6 +45,14 @@ test("D15: the New Simulation modal lists exactly the scenarios served by the ca
         const nameBox = await card.locator(".preset-name").boundingBox();
         expect(previewBox?.y ?? Infinity).toBeLessThan(nameBox?.y ?? 0);
       }
+      const cardTops = await Promise.all(
+        catalog.map(async (scenario) =>
+          Math.round(
+            (await modal.locator(".pcard", { hasText: scenario.label }).boundingBox())?.y ?? -1,
+          )
+        ),
+      );
+      expect(cardTops).toEqual(cardTops.map(() => cardTops[0]));
     } finally {
       await server.stop();
     }
