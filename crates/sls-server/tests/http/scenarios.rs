@@ -101,7 +101,6 @@ fn carries_every_required_metadata_field() {
             "label",
             "description",
             "tags",
-            "trajectory",
             "tick_count",
             "ue_count",
             "preview",
@@ -111,7 +110,19 @@ fn carries_every_required_metadata_field() {
     });
     assert!(
         all_fields_present,
-        "every scenario must carry id, label, description, tags, trajectory, tick_count, ue_count and preview"
+        "every scenario must carry id, label, description, tags, tick_count, ue_count and preview"
+    );
+}
+
+#[test]
+fn omits_the_retired_free_text_trajectory_field() {
+    let service = CatalogService::launch().expect("launch catalog service");
+    let body = service.list().expect("list scenarios");
+    let items = body.as_array().expect("scenario list array");
+    let trajectory_absent = items.iter().all(|item| item.get("trajectory").is_none());
+    assert!(
+        trajectory_absent,
+        "no scenario may carry the retired free-text trajectory field; the preview is the single depiction"
     );
 }
 

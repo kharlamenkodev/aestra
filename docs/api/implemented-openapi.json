@@ -155,7 +155,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Metadata for each bundled scenario: id, label, description, tags, trajectory, tick_count, the roster-derived ue_count and the server-derived geometry preview. No configuration or tick content is ever returned.",
+            "description": "Metadata for each bundled scenario: id, label, description, tags, tick_count, the roster-derived ue_count and the server-derived geometry preview. No configuration or tick content is ever returned.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1129,9 +1129,6 @@
               "type": "string"
             }
           },
-          "trajectory": {
-            "type": "string"
-          },
           "tick_count": {
             "type": "integer",
             "minimum": 1
@@ -1150,7 +1147,6 @@
           "label",
           "description",
           "tags",
-          "trajectory",
           "tick_count",
           "ue_count",
           "preview"

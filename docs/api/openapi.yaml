@@ -113,7 +113,7 @@ paths:
         - Server
       responses:
         "200":
-          description: "Metadata for each bundled scenario: id, label, description, tags, trajectory,
+          description: "Metadata for each bundled scenario: id, label, description, tags,
             tick_count and the roster-derived ue_count. No configuration or tick content is ever returned."
           content:
             application/json:
@@ -776,8 +776,6 @@ components:
           type: array
           items:
             type: string
-        trajectory:
-          type: string
         tick_count:
           type: integer
           minimum: 1
@@ -791,7 +789,6 @@ components:
         - label
         - description
         - tags
-        - trajectory
         - tick_count
         - ue_count
       additionalProperties: false

@@ -31,7 +31,6 @@ function ScenarioCard(
       </div>
       <div className="preset-name">{scenario.label}</div>
       <p className="preset-desc muted">{scenario.description}</p>
-      <div className="preset-path muted mono">{scenario.trajectory}</div>
       <div className="legend">
         <span>
           <span className="dot" style={{ background: "#22c55e" }} />

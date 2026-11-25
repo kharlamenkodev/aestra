@@ -14,7 +14,6 @@ pub(crate) struct ScenarioMetadata {
     label: &'static str,
     description: &'static str,
     tags: Vec<&'static str>,
-    trajectory: &'static str,
     tick_count: u64,
     ue_count: u64,
     preview: ScenarioPreview,
@@ -208,7 +207,6 @@ struct ScenarioDefinition {
     label: &'static str,
     description: &'static str,
     tags: Vec<&'static str>,
-    trajectory: &'static str,
     text: &'static str,
 }
 
@@ -225,7 +223,6 @@ impl ScenarioDefinition {
             label: self.label,
             description: self.description,
             tags: self.tags.clone(),
-            trajectory: self.trajectory,
             tick_count: definition.tick_count,
             ue_count: definition.ue_count,
             preview,
@@ -256,7 +253,6 @@ impl ScenarioCatalog {
                 label: "Test Definition",
                 description: "A test-only catalog definition.",
                 tags: vec!["test"],
-                trajectory: "test",
                 text,
             }],
         }
@@ -272,7 +268,6 @@ impl ScenarioCatalog {
                     description: "A UE moves away from a fixed gNodeB along the x-axis; \
                                    the SNR falls as distance grows.",
                     tags: vec!["timeline", "uma-los", "move-away"],
-                    trajectory: "linear-x",
                     text: include_str!("../../../docs/science/reference/scenario/evaluation.toml"),
                 },
                 ScenarioDefinition {
@@ -281,7 +276,6 @@ impl ScenarioCatalog {
                     description: "A UE crosses the gNodeB boresight perpendicularly along \
                                    the y-axis; the SNR peaks at the closest approach.",
                     tags: vec!["timeline", "uma-los", "boresight-crossing"],
-                    trajectory: "linear-y",
                     text: include_str!(
                         "../../../docs/examples/boresight-crossing/boresight-crossing.toml"
                     ),
@@ -293,7 +287,6 @@ impl ScenarioCatalog {
                                    stays stationary; each link is evaluated independently \
                                    at full configured power.",
                     tags: vec!["timeline", "uma-los", "multi-ue"],
-                    trajectory: "linear-x-plus-static",
                     text: include_str!("../../../docs/science/reference/two-ue/evaluation.toml"),
                 },
             ],
@@ -363,7 +356,6 @@ impl ParsedScenarios {
                 label: scenario.metadata.label,
                 description: scenario.metadata.description,
                 tags: scenario.metadata.tags.clone(),
-                trajectory: scenario.metadata.trajectory,
                 tick_count: scenario.metadata.tick_count,
                 ue_count: scenario.metadata.ue_count,
                 preview: scenario.metadata.preview.clone(),

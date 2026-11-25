@@ -7,7 +7,6 @@ type ScenarioMetadata = {
   label: string;
   description: string;
   tags: string[];
-  trajectory: string;
   tick_count: number;
   ue_count: number;
 };
@@ -41,7 +40,6 @@ test("D15: the New Simulation modal lists exactly the scenarios served by the ca
           ueChip(scenario.ue_count),
         ]);
         await expect(card.locator(".preset-desc")).toHaveText(scenario.description);
-        await expect(card.locator(".preset-path")).toHaveText(scenario.trajectory);
         await expect(card.locator(".scenario-preview")).toHaveCount(1);
         const previewBox = await card.locator(".scenario-preview").boundingBox();
         const nameBox = await card.locator(".preset-name").boundingBox();

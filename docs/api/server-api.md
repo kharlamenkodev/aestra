@@ -86,7 +86,7 @@ publicly admissible.
 
 `GET /v1/scenarios` returns metadata for each bundled scenario, in catalog
 order: `id` (`move-away`, `perpendicular-crossing`, `two-ue`), human-readable
-`label`, `description`, `tags`, a `trajectory` identifier, the committed
+`label`, `description`, `tags`, the committed
 `tick_count`, the roster-derived `ue_count` (1, 1 and 2) and a server-derived
 `preview` of the scenario geometry: the fixed node roster (one `gnb`, then the
 UEs in catalog order), the plan-view `bounds` rectangle spanning the sampled

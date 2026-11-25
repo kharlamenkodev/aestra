@@ -524,10 +524,6 @@ body {
   flex: 1 1 auto;
 }
 
-.preset-path {
-  font-size: 10.5px;
-}
-
 .screen {
   background: #0b0c0f;
   border-radius: 8px;

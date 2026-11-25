@@ -43,7 +43,6 @@ const CATALOG: Scenario[] = [
     label: "Move Away",
     description: "A UE moves away from a fixed gNodeB along the x-axis.",
     tags: ["timeline", "uma-los", "move-away"],
-    trajectory: "linear-x",
     tick_count: 20_000,
     ue_count: 1,
     preview: MOVE_AWAY_PREVIEW,
@@ -53,7 +52,6 @@ const CATALOG: Scenario[] = [
     label: "Perpendicular Crossing",
     description: "A UE crosses the gNodeB boresight perpendicularly.",
     tags: ["timeline", "uma-los", "boresight-crossing"],
-    trajectory: "linear-y",
     tick_count: 30_000,
     ue_count: 1,
     preview: CROSSING_PREVIEW,
@@ -63,7 +61,6 @@ const CATALOG: Scenario[] = [
     label: "Two UEs",
     description: "One UE moves away while a second UE stays stationary.",
     tags: ["timeline", "uma-los", "multi-ue"],
-    trajectory: "linear-x-plus-static",
     tick_count: 20_000,
     ue_count: 2,
     preview: TWO_UE_PREVIEW,
@@ -114,7 +111,6 @@ function cardText(label: string): (string | null | undefined)[] {
       ? []
       : Array.from(card.querySelectorAll(".tag"), (node) => node.textContent)),
     card?.querySelector(".preset-desc")?.textContent,
-    card?.querySelector(".preset-path")?.textContent,
     card?.querySelector(".start")?.textContent,
   ];
 }
@@ -184,7 +180,6 @@ describe("NewSimulationModal", () => {
         "20 000 ticks",
         "1 UE",
         "A UE moves away from a fixed gNodeB along the x-axis.",
-        "linear-x",
         "Start simulation",
       ],
       crossing: [
@@ -194,7 +189,6 @@ describe("NewSimulationModal", () => {
         "30 000 ticks",
         "1 UE",
         "A UE crosses the gNodeB boresight perpendicularly.",
-        "linear-y",
         "Start simulation",
       ],
       twoUe: [
@@ -204,7 +198,6 @@ describe("NewSimulationModal", () => {
         "20 000 ticks",
         "2 UEs",
         "One UE moves away while a second UE stays stationary.",
-        "linear-x-plus-static",
         "Start simulation",
       ],
     });

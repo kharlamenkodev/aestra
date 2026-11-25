@@ -94,7 +94,6 @@ export type Scenario = {
   label: string;
   description: string;
   tags: string[];
-  trajectory: string;
   tick_count: number;
   ue_count: number;
   preview: ScenarioPreview;
