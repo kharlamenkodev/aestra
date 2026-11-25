@@ -17,6 +17,9 @@ UMa = "UMa"
 PDSCH = "PDSCH"
 gNodeB = "gNodeB"
 Sionna = "Sionna"
+# OMNeT++ domain terms: the NED network-description language and the `.anf` analysis-file extension.
+NED = "NED"
+anf = "anf"
 
 [default.extend-identifiers]
 # Opaque BB review reference, not an English word.

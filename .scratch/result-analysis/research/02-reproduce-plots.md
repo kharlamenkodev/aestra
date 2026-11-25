@@ -20,7 +20,7 @@ data it reads. The data and the recipe are two distinct artifacts:
 The pattern is uniform: **discovery → selection/filter/pair → encode+mark → render → save
 (spec + data reference) → re-run**. Metric discovery is free whenever the result format is
 self-describing (the SLS CSV header already carries field names and units). Selection (filter by
-UE/direction, pair columns) is *declarative* in the mature tools — it is data, not code. Only two
+UE/direction, pair columns) is _declarative_ in the mature tools — it is data, not code. Only two
 steps genuinely require code: (a) the first renderer/query-builder, and (b) the render step itself
 (the plotting library or a JS runtime). Everything else can be a data file.
 
@@ -38,7 +38,7 @@ CLI or notebook — with **no result data ever crossing the HTTP boundary**.
 ### 1.1 ns-3 (discrete-event network simulator)
 
 ns-3 ships a first-class **data-collection framework** whose stated goal is "to marshal data out of
-*ns-3* trace sources into gnuplot plots or text files, without a high degree of output
+_ns-3_ trace sources into gnuplot plots or text files, without a high degree of output
 customization or statistical processing (initially)" ([ns-3 Manual §3.5.2, "Data Collection
 Helpers"](https://www.nsnam.org/docs/manual/html/data-collection-helpers.html)).
 
@@ -50,12 +50,12 @@ Two helpers do the work:
   1. a space-separated **data file** (`*.dat`),
   2. a **gnuplot control file** (`*.plt`) — the recipe, and
   3. a **shell script** (`*.sh`) to run gnuplot against the control file.
-  The manual is explicit that "users can either hand edit the .plt file for further customizations,
-  or just run it through gnuplot" — i.e. the recipe is the editable, re-runnable artifact.
+     The manual is explicit that "users can either hand edit the .plt file for further customizations,
+     or just run it through gnuplot" — i.e. the recipe is the editable, re-runnable artifact.
 - **`FileHelper`** — writes formatted / space- / comma- / tab-separated text files, i.e. a plain
   column store for downstream tools ([ns-3 Manual §3.5.2.3](https://www.nsnam.org/docs/manual/html/data-collection-helpers.html)).
 
-The *selection* step is `PlotProbe(typeId, path, probeTraceSource, title)` — a config-namespace
+The _selection_ step is `PlotProbe(typeId, path, probeTraceSource, title)` — a config-namespace
 path (possibly wildcarded, one series per match) plus which probe output to plot. This is the
 "pick a metric" step, and it is declarative in the helper API. The `ConfigurePlot` call fixes
 filename, title, axis legends, and terminal (default `png`).
@@ -67,7 +67,7 @@ To reproduce: keep the `*.plt` (and `*.dat`). Rendering is a separate, repeatabl
 
 OMNeT++ has the most fully articulated "chart = recipe" model of any simulator examined.
 
-- **Recording**: simulations record *output scalars* (`.sca`) and *output vectors* (`.vec`) —
+- **Recording**: simulations record _output scalars_ (`.sca`) and _output vectors_ (`.vec`) —
   time-series vectors plus scalar summaries/histograms ([OMNeT++ Simulation Manual ch. 12 "Result
   Recording and Analysis"](https://doc.omnetpp.org/manual/ch-ana-sim)). Result files open with a
   header recording "run ID, the network NED type name, the experiment-measurement-replication
@@ -75,14 +75,14 @@ OMNeT++ has the most fully articulated "chart = recipe" model of any simulator e
   name, the process id … random number seeds, configuration options" — explicitly "to increase the
   reproducibility of the results." Iteration variables and (opt-in) module parameters are saved as
   scalars so "throughput vs. load" plots can join results to inputs without external bookkeeping.
-- **Analysis**: the *Analysis Tool* in the IDE "provides a user-friendly interface for selecting
+- **Analysis**: the _Analysis Tool_ in the IDE "provides a user-friendly interface for selecting
   result files, browsing their contents, selecting desired results, and creating plots." Crucially,
-  the manual defines the terminology: **"a *chart* … is a Python script with associated metadata and
-  parameterization that serves as a 'recipe' for producing a *plot*."** The recipe has properties
+  the manual defines the terminology: **"a _chart_ … is a Python script with associated metadata and
+  parameterization that serves as a 'recipe' for producing a _plot_."** The recipe has properties
   (`filter`, `groups`, `series`, confidence level, title) and runs a Python script against Pandas
   DataFrames from `omnetpp.scave.results` ([OMNeT++ Simulation Manual §12.4](https://doc.omnetpp.org/manual/ch-ana-sim)).
 - **Save/re-run**: chart scripts are saved inside **analysis files (`.anf`)** and can be run
-  *outside* the IDE via the **`opp_chartool`** CLI; the native plotting widgets are "emulated using
+  _outside_ the IDE via the **`opp_chartool`** CLI; the native plotting widgets are "emulated using
   Matplotlib" in that mode. The same chart scripts are plain Python (NumPy/Pandas/Matplotlib), so
   standalone scripts can reuse the `omnetpp.scave.*` packages.
 - **Interop/export**: **`opp_scavetool`** is a CLI to "query", "export", "index" result files,
@@ -103,7 +103,7 @@ variables). To re-run a plot: `.anf` + the result files; `opp_chartool` or the I
 
 ### 1.3 Sionna (Jupyter + matplotlib)
 
-Sionna is a Python library consumed through **Jupyter notebooks**; the notebook *is* the
+Sionna is a Python library consumed through **Jupyter notebooks**; the notebook _is_ the
 reproducible artifact. The RT "Introduction" tutorial
 ([Sionna RT tutorial](https://nvlabs.github.io/sionna/rt/tutorials/Introduction.html)) is
 published as an executable notebook with "Run in Google Colab" and "Download notebook" links —
@@ -153,7 +153,7 @@ results persisted to `.mat`:
 - The LTE-A downlink package "comes with numerous examples on how to use the simulator **and plot
   its results as well as files to reproduce published results**"
   ([Vienna LTE-A Downlink System Level Simulator page](https://tuwien.at/etit/tc/en/vienna-simulators/vienna-lte-a-simulators/lte-a-downlink-system-level-simulator)).
-- Reproducibility is achieved by *scripts*: "Figure 10 can be reproduced by executing the script
+- Reproducibility is achieved by _scripts_: "Figure 10 can be reproduced by executing the script
   `Physical_Layer_batch.m` provided in the Vienna LTE Link Level Simulator package" (Mehlführer et
   al., "The Vienna LTE simulators—Enabling reproducibility in wireless communications research,"
   EURASIP JWCN 2011, [article](https://link.springer.com/article/10.1186/1687-6180-2011-29)).
@@ -186,23 +186,23 @@ plots them.
 
 ## 2. Three workflow shapes compared
 
-| Axis | A. Simulator-native analysis | B. Browser workflow | C. Offline workflow |
-|---|---|---|---|
-| Example | Vienna MATLAB plots; OMNeT++ IDE Analysis Tool; ns-3 GnuplotHelper; Sionna `preview()` | Vega/Vega-Embed chart served by a web app; Plotly/Dash; (what SLS **cannot** do today) | Sionna notebooks; OAI `plot_*_dumps.m`; OMNeT++ `opp_scavetool`→Pandas/Matplotlib; ns-3 `*.plt`+`*.sh` |
-| Data location | In-process / result objects (`.mat`, `.sca/.vec`); UI reads the same files directly | Result data must cross an HTTP boundary into the browser | Files on disk read out-of-band by a local tool |
-| Selection step | Config flags or IDE dialog (`filter`, `groups`, `series`) | Server-side or client-side query over an API | Declarative in the tool (grammar/script/notebook) |
-| Reproducible artifact | Chart script / `.anf` / `.plt` / `.m` batch script | The spec JSON + data URL; often hidden behind a UI | The spec/script/notebook file + the data file |
-| Requires result data over HTTP | No (data is local to the tool) | **Yes** | No |
-| Fits SLS today | Partially (numerical engine must stay presentation-free; MATLAB-style in-process plotting is excluded) | **No** (contradicts ADR-0002/0003) | **Yes** |
+| Axis                           | A. Simulator-native analysis                                                                           | B. Browser workflow                                                                    | C. Offline workflow                                                                                    |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Example                        | Vienna MATLAB plots; OMNeT++ IDE Analysis Tool; ns-3 GnuplotHelper; Sionna `preview()`                 | Vega/Vega-Embed chart served by a web app; Plotly/Dash; (what SLS **cannot** do today) | Sionna notebooks; OAI `plot_*_dumps.m`; OMNeT++ `opp_scavetool`→Pandas/Matplotlib; ns-3 `*.plt`+`*.sh` |
+| Data location                  | In-process / result objects (`.mat`, `.sca/.vec`); UI reads the same files directly                    | Result data must cross an HTTP boundary into the browser                               | Files on disk read out-of-band by a local tool                                                         |
+| Selection step                 | Config flags or IDE dialog (`filter`, `groups`, `series`)                                              | Server-side or client-side query over an API                                           | Declarative in the tool (grammar/script/notebook)                                                      |
+| Reproducible artifact          | Chart script / `.anf` / `.plt` / `.m` batch script                                                     | The spec JSON + data URL; often hidden behind a UI                                     | The spec/script/notebook file + the data file                                                          |
+| Requires result data over HTTP | No (data is local to the tool)                                                                         | **Yes**                                                                                | No                                                                                                     |
+| Fits SLS today                 | Partially (numerical engine must stay presentation-free; MATLAB-style in-process plotting is excluded) | **No** (contradicts ADR-0002/0003)                                                     | **Yes**                                                                                                |
 
 Key observation: **A and C converge on the same artifact** — a serializable recipe — and differ only
-in *where the renderer runs*. The browser workflow (B) is the outlier: it is the only shape whose
+in _where the renderer runs_. The browser workflow (B) is the outlier: it is the only shape whose
 reproducibility depends on serving result data over HTTP and on a JS runtime, and it is the only
 shape SLS's accepted boundary explicitly forbids.
 
 ---
 
-## 3. What makes a plot reproducible *and* flexible (the generic data-tool view)
+## 3. What makes a plot reproducible _and_ flexible (the generic data-tool view)
 
 ### 3.1 Vega / Vega-Lite (declarative grammar, JSON spec)
 
@@ -214,14 +214,14 @@ A spec has four orthogonal parts, which is exactly the "flexible" decomposition 
 - **`data`** — inline `values` or a URL/format (a CSV file reference),
 - **`transform`** — `filter`, `calculate`, `aggregate`, `bin`, `fold`, `pivot`, `lookup`, `window`, …,
 - **`mark`** — point/line/bar/…,
-- **`encoding`** — `x`, `y`, `color`, `tooltip`, … mapping *fields* to channels.
+- **`encoding`** — `x`, `y`, `color`, `tooltip`, … mapping _fields_ to channels.
 
-A Vega-Lite spec is *data* (JSON), can be hand-authored, validated against a published schema, and
+A Vega-Lite spec is _data_ (JSON), can be hand-authored, validated against a published schema, and
 rendered by a JS runtime via [Vega-Embed](https://github.com/vega/vega-embed). The selection step
 (filter by UE, pair columns) is **declarative** — no imperative code. "Metric discovery" is just
 the list of field names, which for SLS is the CSV header.
 
-### 3.2 Vega-Altair (Python API that *emits* Vega-Lite specs)
+### 3.2 Vega-Altair (Python API that _emits_ Vega-Lite specs)
 
 Altair "provides a Python API for generating **validated** Vega-Lite specifications"; its central
 methods are `to_dict()` / `to_json()`, and `Chart.save()` writes the spec to `.json`, `.html`
@@ -249,27 +249,27 @@ recipe separates cleanly from the data file (`*.dat`).
 
 ### 3.5 Jupyter notebooks
 
-A notebook is a **JSON file** (`nbformat`) whose cells carry code, markdown, and *outputs*; image
+A notebook is a **JSON file** (`nbformat`) whose cells carry code, markdown, and _outputs_; image
 outputs are stored inline as base64 `image/png` mime-bundles
 ([nbformat "The Notebook file format"](https://nbformat.readthedocs.io/en/latest/format_description.html)).
-So a notebook is both recipe *and* rendered artifact in one file, versionable and re-runnable with
-the pinned kernel. Its downside versus Vega-Lite/gnuplot is that the recipe is *imperative code*,
+So a notebook is both recipe _and_ rendered artifact in one file, versionable and re-runnable with
+the pinned kernel. Its downside versus Vega-Lite/gnuplot is that the recipe is _imperative code_,
 not declarative data — selection and encoding are not introspectable without executing the cells.
 
 ### 3.6 Synthesized requirements
 
 A flexible, repeatable plot needs four things, and only two require code:
 
-1. **Discovery** — an enumerated, self-describing field list (name + unit + type). *Data, not code.*
+1. **Discovery** — an enumerated, self-describing field list (name + unit + type). _Data, not code._
    SLS already has this in its unit-bearing CSV header.
 2. **Selection / transform** — filter rows (`ue_id == "ue_1"`), choose x/y pairs, optional
-   aggregate/binning. *Declarative, not code* (Vega-Lite `transform`+`encoding`, OMNeT++ `filter`,
+   aggregate/binning. _Declarative, not code_ (Vega-Lite `transform`+`encoding`, OMNeT++ `filter`,
    ns-3 `PlotProbe` path).
 3. **Encode + mark + render** — map fields to x/y/color and render to an image or interactive view.
-   *Requires code* (a renderer: matplotlib, gnuplot, or a Vega JS runtime).
+   _Requires code_ (a renderer: matplotlib, gnuplot, or a Vega JS runtime).
 4. **Save + re-run** — persist (a) the spec and (b) a reference to the data (or the data itself),
-   plus enough environment/version provenance to re-render. *Spec is data; the first query-builder
-   and renderer require code.*
+   plus enough environment/version provenance to re-render. _Spec is data; the first query-builder
+   and renderer require code._
 
 The reusable lesson: **separate the spec from the data, and make the spec declarative.** Then the
 "flexible" part is free (any two columns), the "reproducible" part is just "keep the spec + the
@@ -295,17 +295,17 @@ presentation.
   spec already anticipates it — the accepted milestone test produces "a static SNR-versus-distance
   PNG … from the exported CSV/JSON by an offline plotting script" and promises "the Rust runtime
   gains no plotting or Python dependency" (spec.md "Evaluation scenario").
-- **Simulator-native analysis (A)** is only acceptable in the *OMNeT++/ns-3* sense (a recipe the
-  simulator can emit and re-run), **not** the *Vienna/MATLAB* sense (in-process plotting requiring
+- **Simulator-native analysis (A)** is only acceptable in the _OMNeT++/ns-3_ sense (a recipe the
+  simulator can emit and re-run), **not** the _Vienna/MATLAB_ sense (in-process plotting requiring
   a foreign runtime). SLS's Rust engine must stay presentation-free.
 
 ### What "reproducible and flexible" maps to, given the boundary
 
 - **What must be saved:** a **plot spec** (Vega-Lite JSON, or a thin SLS selection grammar
   serialized to it), plus an **immutable reference to the job-owned CSV** (job id + provenance).
-  The spec should *reference* the data, not embed it, so it re-runs against any job with the same
+  The spec should _reference_ the data, not embed it, so it re-runs against any job with the same
   column vocabulary — but the spec must also record the data's identity so re-running is
-  reproducible, not merely "same shape". A PNG is an *output*, never the saved artifact.
+  reproducible, not merely "same shape". A PNG is an _output_, never the saved artifact.
 - **Where data must be accessible:** the CSV already is — on the server filesystem, read
   out-of-band. The plot tool only needs a filesystem path, exactly like the milestone E2E test and
   the scenario READMEs read it today. No new serving surface is required.

@@ -6,6 +6,7 @@ mod evaluation;
 mod executor;
 mod fs;
 mod jobs;
+mod plot;
 mod port;
 mod project;
 mod record;

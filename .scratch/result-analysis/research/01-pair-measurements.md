@@ -11,15 +11,15 @@ MATLAB 5G Toolbox), or a **snapshot / drop** in Monte-Carlo simulators (Vienna 5
 re-associate an outcome with geometry or another measurement:
 
 1. **A stable per-UE identifier** that survives across time (IMSI in ns-3; `ue_id` in SLS).
-2. **A cell/scoped identifier** that is *not* the UE identity (RNTI / Cell ID / nodeId / BWP id), used to tie the
+2. **A cell/scoped identifier** that is _not_ the UE identity (RNTI / Cell ID / nodeId / BWP id), used to tie the
    sample to the serving cell, beam, and link.
 3. **An explicit direction** — either as a separate file/column or embedded in the trace/signal name (`Dl`/`Ul`).
-   Direction is almost never a boolean column; it is a *dimension of the metric name or file*.
-4. **A time axis** that is a *slot counter* (frame/subframe/slot) *and/or* simulation seconds, and a **geometry
+   Direction is almost never a boolean column; it is a _dimension of the metric name or file_.
+4. **A time axis** that is a _slot counter_ (frame/subframe/slot) _and/or_ simulation seconds, and a **geometry
    reference** (2D vs 3D position) that shares that same clock so quality and distance can be joined on
    `(identity, time)`.
 
-SLS's current wide CSV already *pre-joins* everything onto one row per `(tick, ue_id)` — the analyst's pairing
+SLS's current wide CSV already _pre-joins_ everything onto one row per `(tick, ue_id)` — the analyst's pairing
 problem is solved at write time, which is the opposite of ns-3/OMNeT++ (which force the analyst to join across
 files or signals). SLS's real gaps relative to competitors are: **no explicit direction dimension** (DL-only is
 implicit), **no cell/beam identifier** (single gNB is implicit), and **flattened geometry** that must be
@@ -45,15 +45,14 @@ academic license (Vienna), the first-party feature list and the team's own journ
 > — <https://www.nsnam.org/docs/models/html/lte-design.html>
 
 MAC KPIs are "a trace of the resource allocation reported by the scheduler upon the **start of every subframe**".
-RLC/PDCP KPIs are *different*: they are **aggregated over a time interval** whose duration is the
-`RadioBearerStatsCalculator::EpochDuration` attribute. So ns-3 mixes per-subframe *events* (MAC, PHY) and
-per-epoch *aggregates* (RLC/PDCP). — <https://www.nsnam.org/docs/models/html/lte-user.html>
+RLC/PDCP KPIs are _different_: they are **aggregated over a time interval** whose duration is the
+`RadioBearerStatsCalculator::EpochDuration` attribute. So ns-3 mixes per-subframe _events_ (MAC, PHY) and
+per-epoch _aggregates_ (RLC/PDCP). — <https://www.nsnam.org/docs/models/html/lte-user.html>
 
 **Identifiers.** The MAC KPI column layout is explicit (downlink):
 
-> 1. Simulation time in seconds … 2. Cell ID 3. **unique UE ID (IMSI)** 4. Frame number 5. Subframe number
-> 6. **cell-specific UE ID (RNTI)** 7. MCS of TB 1 8. size of TB 1 9. MCS of TB 2 10. size of TB 2
-> — <https://www.nsnam.org/docs/models/html/lte-user.html>
+> 1. Simulation time in seconds … 2. Cell ID 3. **unique UE ID (IMSI)** 4. Frame number 5. Subframe number 6. **cell-specific UE ID (RNTI)** 7. MCS of TB 1 8. size of TB 1 9. MCS of TB 2 10. size of TB 2
+>    — <https://www.nsnam.org/docs/models/html/lte-user.html>
 
 So ns-3 carries **two** UE identifiers with distinct scopes: `IMSI` (globally unique) and `C-RNTI`
 (cell-scoped, can change at handover), plus `Cell ID`, `Frame number`, `Subframe number`, and (in PHY/RLC/PDCP
@@ -67,7 +66,7 @@ traces) a `Logical Channel ID` and `componentCarrierId`. The `PhyTransmissionSta
 `UlSinrFilename`). — <https://www.nsnam.org/docs/models/html/lte-user.html> ;
 <https://www.nsnam.org/docs/release/3.29/doxygen/classns3_1_1_phy_stats_calculator.html>
 
-**Unit conventions.** Time is recorded *both* as "simulation time in seconds" and as a `(frame, subframe)`
+**Unit conventions.** Time is recorded _both_ as "simulation time in seconds" and as a `(frame, subframe)`
 counter. Signal/quality units are recorded raw: RSRP in dBm, SINR "in linear units" (RSRP/SINR file), MCS as an
 integer index, TB size in bytes. — <https://www.nsnam.org/docs/models/html/lte-user.html>
 
@@ -155,7 +154,7 @@ running "once per TS (for FDD) or only in alternating TSs for TDD". —
 <https://www.tuwien.at/etit/tc/wp-content/uploads/2023/11/listoffeatures-v1-4.pdf> ;
 <https://link.springer.com/article/10.1186/s13638-018-1238-7>
 
-**Identifiers / pairing.** Base stations and users are first-class typed objects; the *results* themselves are the
+**Identifiers / pairing.** Base stations and users are first-class typed objects; the _results_ themselves are the
 pairing mechanism — outputs include "**link properties: LOS/NLOS, path loss, scheduling, cell association**",
 i.e. a per-link/per-cell association ties each UE to its serving BS. — (list of features, above).
 
@@ -182,7 +181,7 @@ GUI) must re-assemble into a per-UE series by RNTI/frame/subframe.
 
 ## Event-driven example in depth: ns-3 trace sources → per-UE curve
 
-ns-3 is the canonical *event-driven* system-level simulator: nothing is pre-aggregated into a per-UE table; each
+ns-3 is the canonical _event-driven_ system-level simulator: nothing is pre-aggregated into a per-UE table; each
 trace source fires once per transmission-time unit, and the analyst reassembles.
 
 **Step 1 — collect events.** Enable traces; each `LteEnbMac/DlScheduling` event is a row
@@ -192,7 +191,7 @@ ccId, rv, txMode)`; the DL RSRP/SINR trace yields `(time, cellId, imsi, rsrp_dBm
 — <https://www.nsnam.org/docs/models/html/lte-user.html> ;
 <https://www.nsnam.org/docs/release/3.36/doxygen/lte-enb-phy_8cc_source.html>
 
-**Step 2 — key by stable identity.** The analyst keys on **IMSI** (globally unique), *not* RNTI, because RNTI is
+**Step 2 — key by stable identity.** The analyst keys on **IMSI** (globally unique), _not_ RNTI, because RNTI is
 cell-scoped and reassigned at handover. ns-3's own stats helpers do exactly this: `LteStatsCalculator::FindImsiForEnb`
 walks `DlPhyTransmission/…/UeMap/<RNTI>` to recover the IMSI from a path. —
 <https://www.nsnam.org/docs/release/3.36/doxygen/lte-stats-calculator_8cc_source.html>
@@ -200,7 +199,7 @@ walks `DlPhyTransmission/…/UeMap/<RNTI>` to recover the IMSI from a path. —
 **Step 3 — sort → time series.** Sort by `(imsi, time)` to get a per-UE MCS/throughput/SINR series. The subframe
 counter and the seconds column are redundant clocks; either orders the events.
 
-**Step 4 — join geometry at a different cadence.** Position is *not* in the same trace. Geometry lives in
+**Step 4 — join geometry at a different cadence.** Position is _not_ in the same trace. Geometry lives in
 `MobilityModel` (a `Vector3D` in meters); the analyst samples `GetPosition()` at the same simulation times (or
 subscribes to the mobility `CourseChange` trace), computes distance with `GetDistanceFrom` (3-D Euclidean,
 `CalculateDistance` on `Vector3D`), then **joins on `(imsi, time)`**. Because the scheduler event and the position
@@ -209,7 +208,7 @@ sampled per-TTI, the analyst resamples or snaps position to the subframe boundar
 <https://www.nsnam.org/docs/release/3.49/doxygen/db/ddb/classns3_1_1_mobility_model.html>
 
 **Step 5 — account for interval vs instant.** If the analyst wants RLC/PDCP throughput, those KPIs are already
-per-epoch aggregates with an explicit `(start time, end time)` window, so the join to a *point* geometry is a
+per-epoch aggregates with an explicit `(start time, end time)` window, so the join to a _point_ geometry is a
 window↔point match, not a point↔point match — a subtlety SLS will hit when MCS/throughput become windowed metrics.
 
 Net: the reassembly contract is **"join on (stable-UE-id, time); treat direction and cell as dimensions of the
@@ -231,32 +230,32 @@ source, not values"**.
   derived quantity paired with per-slot SINR/MCS.
 - **Reference points.** Universally, "distance" is **node-to-node** (BS/antenna position ↔ UE position); the only
   variance is whether the antenna phase center vs the node origin is used, and whether the metric is 2-D
-  horizontal or 3-D Euclidean. SLS already records *both* `propagation_horizontal_distance_m` (2-D) and
+  horizontal or 3-D Euclidean. SLS already records _both_ `propagation_horizontal_distance_m` (2-D) and
   `propagation_spatial_distance_m` (3-D), which is the same 2-D/3-D split 3GPP path-loss models make.
 
 **Pairing geometry with a different cadence.** Geometry changes continuously (mobility) while quality is sampled
-per slot/TTI. Every tool solves this by *sharing one clock* and joining on `(identity, time)` — ns-3 joins by
+per slot/TTI. Every tool solves this by _sharing one clock_ and joining on `(identity, time)` — ns-3 joins by
 simulation seconds, Sionna by the same slot tensor index, Vienna by the same TS iteration. No tool records
-geometry *inside* the quality sample; they either record it in a parallel trace (ns-3) or an aligned tensor
+geometry _inside_ the quality sample; they either record it in a parallel trace (ns-3) or an aligned tensor
 (Sionna) and join later.
 
 ---
 
 ## Limits of transferring these techniques to SLS's wide CSV
 
-SLS's CSV is the *mirror image* of ns-3/OMNeT++: instead of sparse per-event traces that force an analyst to
+SLS's CSV is the _mirror image_ of ns-3/OMNeT++: instead of sparse per-event traces that force an analyst to
 join, SLS **pre-joins** every measurement onto one row per `(tick, ue_id)`. The pairing problem is therefore
 already solved at write time for same-row values. The gaps are the dimensions SLS does **not** carry:
 
 1. **No direction column.** Every competitor makes DL/UL explicit — via separate files/columns (ns-3), a
    name suffix (Simu5G), or a required constructor parameter (Sionna). SLS is DL-only, so direction is a
-   *scenario-level constant* recorded only in provenance, not per row. A consumer cannot tell from a row that
+   _scenario-level constant_ recorded only in provenance, not per row. A consumer cannot tell from a row that
    `snr_db` is downlink; and when UL arrives, there is no place to put it without a schema change. Vienna 5G SL
    shows the same DL-only/UL-lite simplification is survivable, but it names it ("downlink … uplink lite SINR").
 
 2. **No cell/beam identifier.** ns-3/5G-LENA/Simu5G all carry a serving-cell id (`cellId`, `nodeId`) and, in NR, a
    `bwpId`, distinct from the UE identity. SLS has a single gNB, so there is no cell id and no serving-beam id;
-   `ue_id` is the *only* identity. The antenna/orientation columns are per-entity *static* attributes, not a
+   `ue_id` is the _only_ identity. The antenna/orientation columns are per-entity _static_ attributes, not a
    per-sample beam/link identifier, so a future beamformed or multi-cell run has no join key for "which beam
    produced this SNR".
 
@@ -269,11 +268,11 @@ already solved at write time for same-row values. The gaps are the dimensions SL
    `gnb_position_m_x/y/z` and `ue_position_m_x/y/z`. This is composable (axis columns can be recombined), but it
    means "distance" is not a first-class field an analyst can select directly — SLS compensates by precomputing
    `propagation_horizontal_distance_m` (2-D) and `propagation_spatial_distance_m` (3-D). That convenience
-   couples a *derived* quantity (distance) into the *propagation* columns; it can drift from the axis columns
+   couples a _derived_ quantity (distance) into the _propagation_ columns; it can drift from the axis columns
    unless the schema asserts the invariant `spatial_distance = ‖gnb_pos − ue_pos‖`.
 
 5. **Snapshot vs window is unstated.** SLS rows are per-tick snapshots (like ns-3 MAC/PHY per-subframe events),
-   *not* interval aggregates (unlike ns-3 RLC/PDCP KPIs, which carry an explicit `(start, end)` window). When
+   _not_ interval aggregates (unlike ns-3 RLC/PDCP KPIs, which carry an explicit `(start, end)` window). When
    MCS/throughput arrive, SLS must decide whether they are per-tick or per-window and record the window
    explicitly — otherwise a windowed value will be mistaken for an instant value, exactly the ns-3 pitfall.
 
