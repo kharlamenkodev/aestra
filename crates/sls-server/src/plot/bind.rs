@@ -256,7 +256,7 @@ fn validated_equality(items: &[Item], expr: &str, field: &Field) -> Result<(), F
     } else {
         &items[0]
     };
-    if !matches!(literal, Item::Text(_)) {
+    if !matches!(literal, Item::Text) {
         return Err(format!(
             "plot spec filter `{expr}` compares the dimension `{}` to a non-text value",
             field.key
@@ -282,9 +282,10 @@ fn validated_range(items: &[Item], expr: &str, field: &Field) -> Result<(), Fail
         )
         .into());
     }
-    let operands_are_numbers = items.iter().enumerate().all(|(position, item)| {
-        position % 2 == 1 || matches!(item, Item::Field(_) | Item::Number(_))
-    });
+    let operands_are_numbers = items
+        .iter()
+        .enumerate()
+        .all(|(position, item)| position % 2 == 1 || matches!(item, Item::Field(_) | Item::Number));
     if !operands_are_numbers {
         return Err(format!(
             "plot spec filter `{expr}` compares the measure `{}` to a non-numeric value",
@@ -299,10 +300,10 @@ fn validated_range(items: &[Item], expr: &str, field: &Field) -> Result<(), Fail
 enum Item<'a> {
     /// A `datum.field` reference.
     Field(&'a str),
-    /// A numeric literal.
-    Number(f64),
+    /// A numeric literal, validated at tokenization.
+    Number,
     /// A single-quoted text literal.
-    Text(String),
+    Text,
     /// A comparison operator.
     Op(Operator),
     /// A logical `&&`.
@@ -342,7 +343,7 @@ fn tokenized(expr: &str) -> Result<Vec<Item<'_>>, Failure> {
             let len = tail.find('\'').ok_or_else(|| {
                 format!("plot spec filter `{expr}` has an unterminated text literal")
             })?;
-            items.push(Item::Text(tail[..len].to_owned()));
+            items.push(Item::Text);
             rest = &tail[len + 1..];
         } else if ch.is_ascii_digit()
             || (ch == '-' && rest[1..].starts_with(|c: char| c.is_ascii_digit() || c == '.'))
@@ -350,13 +351,13 @@ fn tokenized(expr: &str) -> Result<Vec<Item<'_>>, Failure> {
             let len = rest
                 .find(|c: char| !(c.is_ascii_digit() || matches!(c, '-' | '+' | '.' | 'e' | 'E')))
                 .unwrap_or(rest.len());
-            let number = rest[..len].parse::<f64>().map_err(|_| {
+            rest[..len].parse::<f64>().map_err(|_| {
                 format!(
                     "plot spec filter `{expr}` has a malformed number `{}`",
                     &rest[..len]
                 )
             })?;
-            items.push(Item::Number(number));
+            items.push(Item::Number);
             rest = &rest[len..];
         } else {
             let (op, len) = operator(rest).ok_or_else(|| {

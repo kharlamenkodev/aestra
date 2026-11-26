@@ -255,6 +255,28 @@ url = "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9
 url_api = "https://api.github.com/repos/nextest-rs/nextest/releases/assets/745423352"
 provenance = "github-attestations"
 
+[[tools."github:vega/vl-convert"]]
+version = "1.9.0"
+backend = "github:vega/vl-convert"
+specifiers = ["1.9.0"]
+
+[tools."github:vega/vl-convert"."platforms.linux-x64"]
+checksum = "sha256:f557637a159c7510a1486e1e41a86c3919abd71c18abc0826b499c76c712aa53"
+url = "https://github.com/vega/vl-convert/releases/download/v1.9.0/vl-convert_linux-64.zip"
+url_api = "https://api.github.com/repos/vega/vl-convert/releases/assets/355908861"
+
+[tools."github:vega/vl-convert"."platforms.macos-arm64"]
+checksum = "sha256:794a4182f3717a4730eb0dc8c08f290880a6a56c010f7335e32ceda7a1a3178e"
+checksum_source = "mise-versions"
+url = "https://github.com/vega/vl-convert/releases/download/v1.9.0/vl-convert_osx-arm64.zip"
+url_api = "https://api.github.com/repos/vega/vl-convert/releases/assets/355908864"
+
+[tools."github:vega/vl-convert"."platforms.macos-x64"]
+checksum = "sha256:16c3e64b41fa80dbab219efe1eeb88700cf1ae421c566dbf799f17ecf9ea1084"
+checksum_source = "mise-versions"
+url = "https://github.com/vega/vl-convert/releases/download/v1.9.0/vl-convert_osx-64.zip"
+url_api = "https://api.github.com/repos/vega/vl-convert/releases/assets/355908863"
+
 [[tools.node]]
 version = "22.23.5"
 backend = "core:node"

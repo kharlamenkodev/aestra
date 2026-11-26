@@ -15,10 +15,8 @@ time = { workspace = true, features = ["parsing"] }
 tiny_http.workspace = true
 ureq.workspace = true
 rustix.workspace = true
-toml = "1.2"
-
-[dev-dependencies]
 tempfile.workspace = true
+toml = "1.2"
 
 [lints]
 workspace = true

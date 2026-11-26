@@ -59,23 +59,6 @@ pub(crate) fn field_catalog(header: &[String]) -> Result<FieldCatalog, Failure> 
     Ok(FieldCatalog { fields })
 }
 
-/// Map every unit-bearing header cell to its bare field key, the header row
-/// of the field-key data binding the renderer consumes.
-///
-/// Shares the header's loud rejection rules with [`field_catalog`], so the
-/// binding never maps an invalid header to guessed keys.
-pub(crate) fn field_keys(header: &[String]) -> Result<Vec<String>, Failure> {
-    let mut bound = Vec::with_capacity(header.len());
-    for cell in header {
-        let key = parse(cell)?.key;
-        if bound.contains(&key) {
-            return Err(format!("result header repeats the field key: {key}").into());
-        }
-        bound.push(key);
-    }
-    Ok(bound)
-}
-
 /// Decode one header cell into its key, unit, and kind.
 fn parse(cell: &str) -> Result<Field, Failure> {
     match cell.find('[') {

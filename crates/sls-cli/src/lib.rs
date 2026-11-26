@@ -8,8 +8,10 @@ mod browser;
 pub use application::{Application, Execution};
 
 use std::ffi::OsString;
+use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
+use sls_server::PlotFormat;
 
 /// Command-line transport record.
 #[derive(Debug, Parser)]
@@ -33,6 +35,39 @@ enum Commands {
         #[command(subcommand)]
         action: ServerAction,
     },
+    /// Plot a job's Result as a static image, offline.
+    Plot {
+        /// Immutable id of the job owning the Result.
+        job: String,
+        /// Vega-Lite JSON spec referencing the Result's field keys.
+        spec: PathBuf,
+        /// Project directory owning the job store.
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+        /// Static image format to render.
+        #[arg(long, value_enum)]
+        format: ImageFormat,
+        /// Destination path of the rendered image.
+        #[arg(long)]
+        output: PathBuf,
+    },
+}
+
+/// Command-line spelling of the static image formats.
+#[derive(Clone, Copy, Debug, clap::ValueEnum)]
+enum ImageFormat {
+    /// A raster PNG image.
+    Png,
+    /// A vector SVG image.
+    Svg,
+}
+impl From<ImageFormat> for PlotFormat {
+    fn from(format: ImageFormat) -> Self {
+        match format {
+            ImageFormat::Png => Self::Png,
+            ImageFormat::Svg => Self::Svg,
+        }
+    }
 }
 
 #[derive(Debug, Subcommand)]
@@ -52,6 +87,19 @@ pub enum Action {
     Serve,
     /// Shut down an existing service without starting one.
     Shutdown,
+    /// Render one job's Result as a static image, offline.
+    Plot {
+        /// Immutable id of the job owning the Result.
+        job: String,
+        /// Vega-Lite JSON spec referencing the Result's field keys.
+        spec: PathBuf,
+        /// Project directory owning the job store.
+        project: PathBuf,
+        /// Static image format to render.
+        format: PlotFormat,
+        /// Destination path of the rendered image.
+        output: PathBuf,
+    },
 }
 
 /// Public argument-evaluation contract used by the executable.
@@ -86,6 +134,19 @@ where
             Some(Commands::Server {
                 action: ServerAction::Shutdown,
             }) => Action::Shutdown,
+            Some(Commands::Plot {
+                job,
+                spec,
+                project,
+                format,
+                output,
+            }) => Action::Plot {
+                job,
+                spec,
+                project,
+                format: format.into(),
+                output,
+            },
         })
     }
 }
@@ -167,6 +228,81 @@ mod tests {
             "version information must bypass runtime discovery and execution"
         );
     }
+    #[test]
+    fn selects_the_offline_plot_operation() {
+        assert_eq!(
+            CommandLine::new([
+                "sls",
+                "plot",
+                "1ad42c72-5b5e-4f4c-9c3d-2f0a1b2c3d4e",
+                "plot.vl.json",
+                "--project",
+                "runs",
+                "--format",
+                "svg",
+                "--output",
+                "snr.svg",
+            ])
+            .action()
+            .expect("parse the plot command"),
+            Action::Plot {
+                job: "1ad42c72-5b5e-4f4c-9c3d-2f0a1b2c3d4e".to_owned(),
+                spec: std::path::PathBuf::from("plot.vl.json"),
+                project: std::path::PathBuf::from("runs"),
+                format: sls_server::PlotFormat::Svg,
+                output: std::path::PathBuf::from("snr.svg"),
+            },
+            "the plot command must bind the job, spec, project, format, and output",
+        );
+    }
+
+    #[test]
+    fn defaults_the_plot_project_to_the_current_directory() {
+        assert_eq!(
+            CommandLine::new([
+                "sls",
+                "plot",
+                "1ad42c72-5b5e-4f4c-9c3d-2f0a1b2c3d4e",
+                "plot.vl.json",
+                "--format",
+                "png",
+                "--output",
+                "snr.png",
+            ])
+            .action()
+            .expect("parse the plot command"),
+            Action::Plot {
+                job: "1ad42c72-5b5e-4f4c-9c3d-2f0a1b2c3d4e".to_owned(),
+                spec: std::path::PathBuf::from("plot.vl.json"),
+                project: std::path::PathBuf::from("."),
+                format: sls_server::PlotFormat::Png,
+                output: std::path::PathBuf::from("snr.png"),
+            },
+            "an unscoped plot must read the job store of the current project",
+        );
+    }
+
+    #[test]
+    fn rejects_an_unknown_plot_format() {
+        assert_eq!(
+            CommandLine::new([
+                "sls",
+                "plot",
+                "1ad42c72-5b5e-4f4c-9c3d-2f0a1b2c3d4e",
+                "plot.vl.json",
+                "--format",
+                "gif",
+                "--output",
+                "snr.gif",
+            ])
+            .action()
+            .expect_err("reject an unsupported image format")
+            .kind(),
+            ErrorKind::InvalidValue,
+            "only the static PNG and SVG formats must be accepted",
+        );
+    }
+
     #[test]
     fn rejects_the_retired_run_subcommand() {
         assert_eq!(

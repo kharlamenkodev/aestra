@@ -10,6 +10,7 @@ mod pipeline;
 mod pipeline_fixture;
 
 mod invocation;
+mod plot;
 mod scenario;
 mod stopped;
 use conflict::{ConflictObservation, HeldPort};

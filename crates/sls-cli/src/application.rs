@@ -1,13 +1,15 @@
 use crate::Action;
 use crate::browser::{BrowserOpening, SystemBrowser};
 use sls_server::{
-    Exchange, Failure, HttpClient, HttpService, LocalService, Service, ServiceLocation,
+    Exchange, Failure, HttpClient, HttpService, LocalService, OfflinePlot, Plot, Service,
+    ServiceLocation,
 };
 use std::path::PathBuf;
 
 /// Executable behavior after argument parsing.
 pub trait Execution {
-    /// Run the browser surface or an explicit server lifecycle operation.
+    /// Run the browser surface, an explicit server lifecycle operation, or an
+    /// offline plot.
     fn execute(&self) -> Result<(), Failure>;
 }
 
@@ -68,6 +70,13 @@ impl Execution for Application {
                 println!("SLS UI: {url}");
                 SystemBrowser::new().open(&url)
             }
+            Action::Plot {
+                job,
+                spec,
+                project,
+                format,
+                output,
+            } => OfflinePlot::new(project, job, spec, *format, output).render(),
         }
     }
 }

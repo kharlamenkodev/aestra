@@ -22,6 +22,7 @@ pub use discovery::{
     ServiceRecord, UserRuntime,
 };
 pub use evaluation::{EvaluationOutcome, EvaluationProgress, JobEvaluation, NumericalEvaluation};
+pub use plot::{OfflinePlot, Plot, PlotFormat};
 pub use project::{Directory, ProjectDirectory};
 pub use record::{LocalRecord, Publish};
 pub use run_record::{RunRecord, RunRecordError, RunValidity};

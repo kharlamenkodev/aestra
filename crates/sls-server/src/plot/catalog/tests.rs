@@ -1,4 +1,4 @@
-use super::{FieldKind, field_catalog, field_keys};
+use super::{FieldKind, field_catalog};
 
 fn header(cells: &[&str]) -> Vec<String> {
     cells.iter().map(|cell| (*cell).to_owned()).collect()
@@ -34,15 +34,6 @@ fn treats_explicit_unity_unit_as_measure() {
         (field.key.as_str(), field.unit.as_deref(), field.kind),
         ("gain", Some("1"), FieldKind::Measure),
         "an explicit `[1]` unit must stay a numeric measure, not collapse to a bare key"
-    );
-}
-
-#[test]
-fn maps_unit_bearing_header_to_bare_keys() {
-    assert_eq!(
-        field_keys(&header(&["tick", "ue_id", "distance [m]"])).expect("a self-describing header"),
-        vec!["tick", "ue_id", "distance"],
-        "the data binding must strip every unit suffix and keep header order"
     );
 }
 
@@ -109,28 +100,6 @@ fn rejects_repeated_field_key() {
             .to_string(),
         "result header repeats the field key: distance",
         "a repeated field key must be rejected loudly"
-    );
-}
-
-#[test]
-fn rejects_repeated_field_key_in_the_binding() {
-    assert_eq!(
-        field_keys(&header(&["distance [m]", "distance [km]"]))
-            .expect_err("the binding must not alias two columns to one field key")
-            .to_string(),
-        "result header repeats the field key: distance",
-        "a repeated field key must be rejected by the data binding as loudly as by the catalog"
-    );
-}
-
-#[test]
-fn rejects_invalid_cell_in_the_binding() {
-    assert_eq!(
-        field_keys(&header(&["42"]))
-            .expect_err("the binding must reject an invalid cell as loudly as the catalog")
-            .to_string(),
-        "result header cell `42` is a bare numeric-looking key, not a self-describing label",
-        "an invalid header cell must be rejected by the data binding as loudly as by the catalog"
     );
 }
 

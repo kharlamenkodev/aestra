@@ -66,6 +66,16 @@ EditorConfig supplies basic editor
 conventions. Cargo-deny uses RustSec for advisories and an explicit dependency-license allowlist.
 That allowlist is a project dependency policy, not a selection of our own distribution license.
 
+## Offline result plotting
+
+`sls plot <job-id> <spec.json> --format png|svg --output <path>` renders a job's Result as a static
+plot, offline: it reads the job-owned CSV at `<project>/.sls/jobs/<job-id>.csv` (option `--project`
+selects another project root) and never contacts a running server. The spec is a Vega-Lite JSON
+document referencing the Result's field keys; the command validates and binds it against the
+self-describing header before rendering. Rendering is delegated to the `vl-convert` binary, pinned
+as a mise tool and invoked as a subprocess — a tool dependency only, so the numerical engine, the
+server, and the browser stay plotting-free.
+
 ## Frontend tooling
 
 The UI in `crates/sls-ui/web/` is a Vite + React + TypeScript app managed by npm, with Node pinned
