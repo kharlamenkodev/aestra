@@ -32,7 +32,7 @@ fn spec() -> Value {
 
 #[test]
 fn binds_a_spec_that_pairs_measures_and_filters_by_kind() {
-    let bound = bind_spec(&spec(), &catalog()).expect("a valid spec must bind");
+    let bound = bind_spec(&spec(), &catalog(), &[]).expect("a valid spec must bind");
     assert_eq!(
         (
             bound.spec["encoding"]["x"]["title"].as_str(),
@@ -57,7 +57,7 @@ fn keeps_an_author_supplied_axis_title() {
         }
     });
     assert_eq!(
-        bind_spec(&authored, &catalog())
+        bind_spec(&authored, &catalog(), &[])
             .expect("a spec with its own titles must bind")
             .spec["encoding"]["x"]["title"]
             .as_str(),
@@ -75,7 +75,7 @@ fn rejects_unknown_field_on_an_axis() {
         }
     });
     assert_eq!(
-        bind_spec(&typo, &catalog())
+        bind_spec(&typo, &catalog(), &[])
             .expect_err("an unknown axis field must not bind")
             .to_string(),
         "plot spec references unknown field: horizontal_distance_m",
@@ -93,7 +93,7 @@ fn rejects_unknown_field_in_a_filter() {
         "transform": [{ "filter": "datum.banana == 'ue_1'" }]
     });
     assert_eq!(
-        bind_spec(&typo, &catalog())
+        bind_spec(&typo, &catalog(), &[])
             .expect_err("an unknown filter field must not bind")
             .to_string(),
         "plot spec references unknown field: banana",
@@ -111,7 +111,7 @@ fn rejects_unknown_field_in_a_tooltip_channel() {
         }
     });
     assert_eq!(
-        bind_spec(&typo, &catalog())
+        bind_spec(&typo, &catalog(), &[])
             .expect_err("an unknown tooltip field must not bind")
             .to_string(),
         "plot spec references unknown field: banana",
@@ -132,7 +132,7 @@ fn rejects_unknown_field_in_a_tooltip_channel_array() {
         }
     });
     assert_eq!(
-        bind_spec(&typo, &catalog())
+        bind_spec(&typo, &catalog(), &[])
             .expect_err("an unknown field in a tooltip array must not bind")
             .to_string(),
         "plot spec references unknown field: banana",
@@ -149,7 +149,7 @@ fn rejects_dimension_on_an_axis() {
         }
     });
     assert_eq!(
-        bind_spec(&misplaced, &catalog())
+        bind_spec(&misplaced, &catalog(), &[])
             .expect_err("a dimension must not plot on an axis")
             .to_string(),
         "plot spec puts the dimension `ue_id` on the `x` axis; only measures plot on axes",
@@ -167,7 +167,7 @@ fn rejects_measure_as_a_grouping_channel() {
         }
     });
     assert_eq!(
-        bind_spec(&misplaced, &catalog())
+        bind_spec(&misplaced, &catalog(), &[])
             .expect_err("a measure must not split series")
             .to_string(),
         "plot spec groups by the measure `snr`; only dimensions split a series",
@@ -185,7 +185,7 @@ fn rejects_equality_filter_on_a_measure() {
         "transform": [{ "filter": "datum.snr == 'ue_1'" }]
     });
     assert_eq!(
-        bind_spec(&misplaced, &catalog())
+        bind_spec(&misplaced, &catalog(), &[])
             .expect_err("equality on a measure must not bind")
             .to_string(),
         "plot spec applies an equality filter to the measure `snr`; \
@@ -204,7 +204,7 @@ fn rejects_range_filter_on_a_dimension() {
         "transform": [{ "filter": "datum.ue_id >= 120" }]
     });
     assert_eq!(
-        bind_spec(&misplaced, &catalog())
+        bind_spec(&misplaced, &catalog(), &[])
             .expect_err("a range on a dimension must not bind")
             .to_string(),
         "plot spec applies a range filter to the dimension `ue_id`; \
@@ -223,7 +223,7 @@ fn accepts_a_reversed_range_chain() {
         "transform": [{ "filter": "120 <= datum.horizontal_distance <= 180" }]
     });
     assert_eq!(
-        bind_spec(&reversed, &catalog())
+        bind_spec(&reversed, &catalog(), &[])
             .expect("a reversed range chain must bind")
             .spec["transform"][0]["filter"]
             .as_str(),
@@ -242,7 +242,7 @@ fn rejects_a_range_chain_spanning_two_fields() {
         "transform": [{ "filter": "datum.tick <= datum.snr" }]
     });
     assert_eq!(
-        bind_spec(&crossed, &catalog())
+        bind_spec(&crossed, &catalog(), &[])
             .expect_err("a chain over two fields must not bind")
             .to_string(),
         "plot spec filter `datum.tick <= datum.snr` chains comparisons over different fields",
@@ -296,6 +296,119 @@ fn binds_measure_cells_as_numbers() {
         ),
         (Some(17.0), Some(120.5)),
         "numeric measure cells must bind to their parsed values"
+    );
+}
+
+#[test]
+fn defaults_color_and_detail_to_ue_id_for_a_multi_ue_result() {
+    let rows = vec![
+        vec![
+            "0".to_owned(),
+            "ue_1".to_owned(),
+            "100".to_owned(),
+            "12.5".to_owned(),
+        ],
+        vec![
+            "0".to_owned(),
+            "ue_2".to_owned(),
+            "100".to_owned(),
+            "8".to_owned(),
+        ],
+    ];
+    let bare = json!({
+        "encoding": {
+            "x": { "field": "horizontal_distance", "type": "quantitative" },
+            "y": { "field": "snr", "type": "quantitative" }
+        }
+    });
+    let bound = bind_spec(&bare, &catalog(), &rows).expect("a multi-UE spec must bind");
+    assert_eq!(
+        (
+            bound.spec["encoding"]["color"]["field"].as_str(),
+            bound.spec["encoding"]["detail"]["field"].as_str()
+        ),
+        (Some("ue_id"), Some("ue_id")),
+        "a multi-UE result must default the grouping channels to `ue_id`"
+    );
+}
+
+#[test]
+fn leaves_grouping_channels_out_for_a_single_ue_result() {
+    let rows = vec![vec![
+        "0".to_owned(),
+        "ue_1".to_owned(),
+        "100".to_owned(),
+        "12.5".to_owned(),
+    ]];
+    let bare = json!({
+        "encoding": {
+            "x": { "field": "horizontal_distance", "type": "quantitative" },
+            "y": { "field": "snr", "type": "quantitative" }
+        }
+    });
+    let bound = bind_spec(&bare, &catalog(), &rows).expect("a single-UE spec must bind");
+    assert_eq!(
+        (
+            bound.spec["encoding"].get("color"),
+            bound.spec["encoding"].get("detail")
+        ),
+        (None, None),
+        "a single-UE result must not gain grouping channels"
+    );
+}
+
+#[test]
+fn keeps_an_author_supplied_grouping_channel() {
+    let rows = vec![
+        vec![
+            "0".to_owned(),
+            "ue_1".to_owned(),
+            "100".to_owned(),
+            "12.5".to_owned(),
+        ],
+        vec![
+            "0".to_owned(),
+            "ue_2".to_owned(),
+            "100".to_owned(),
+            "8".to_owned(),
+        ],
+    ];
+    let authored = json!({
+        "encoding": {
+            "x": { "field": "horizontal_distance", "type": "quantitative" },
+            "y": { "field": "snr", "type": "quantitative" },
+            "color": { "field": "ue_id", "type": "nominal" }
+        }
+    });
+    let bound = bind_spec(&authored, &catalog(), &rows).expect("an authored grouping must bind");
+    assert_eq!(
+        bound.spec["encoding"].get("detail"),
+        None,
+        "an author-supplied grouping channel must suppress the default"
+    );
+}
+
+#[test]
+fn ignores_grouping_default_without_a_ue_id_dimension() {
+    let catalog = field_catalog(
+        &["tick [1]", "horizontal_distance [m]", "snr [dB]"]
+            .iter()
+            .map(|cell| (*cell).to_owned())
+            .collect::<Vec<_>>(),
+    )
+    .expect("a self-describing header");
+    let rows = vec![vec!["0".to_owned(), "100".to_owned(), "12.5".to_owned()]];
+    let bare = json!({
+        "encoding": {
+            "x": { "field": "horizontal_distance", "type": "quantitative" },
+            "y": { "field": "snr", "type": "quantitative" }
+        }
+    });
+    let bound = bind_spec(&bare, &catalog, &rows).expect("a spec without `ue_id` must bind");
+    assert_eq!(
+        bound.spec["encoding"].get("color"),
+        None,
+        "no `ue_id` dimension must mean no grouping default"
     );
 }
 

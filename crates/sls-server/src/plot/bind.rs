@@ -34,10 +34,17 @@ pub(crate) struct BoundSpec {
 /// every field reference, in any channel, must exist in the catalog; axis
 /// fields must be known measures, grouping fields must be known dimensions,
 /// equality filters apply only to dimensions, range filters only to measures.
-/// On success the returned spec carries unit-bearing axis titles; on failure
-/// the error names the offending field or clause.
-pub(crate) fn bind_spec(spec: &Value, catalog: &FieldCatalog) -> Result<BoundSpec, Failure> {
+/// When the result carries more than one `ue_id` and the spec sets neither
+/// grouping channel, `color` and `detail` default to `ue_id`, one series per
+/// UE. On success the returned spec carries unit-bearing axis titles; on
+/// failure the error names the offending field or clause.
+pub(crate) fn bind_spec(
+    spec: &Value,
+    catalog: &FieldCatalog,
+    rows: &[Vec<String>],
+) -> Result<BoundSpec, Failure> {
     let mut bound = spec.clone();
+    defaulted_grouping(&mut bound, catalog, rows)?;
     bind_axis_titles(&mut bound, catalog)?;
     validated_field_references(&bound, catalog)?;
     validated_grouping(&bound, catalog)?;
@@ -57,6 +64,40 @@ pub(crate) fn bind_rows(
     catalog: &FieldCatalog,
 ) -> Result<Vec<Value>, Failure> {
     rows.iter().map(|row| bound_row(row, catalog)).collect()
+}
+
+/// Default the `color` and `detail` channels to `ue_id` when the result
+/// carries more than one UE, so a multi-UE plot shows one series per UE
+/// without author input. An author-supplied grouping channel always wins.
+fn defaulted_grouping(
+    spec: &mut Value,
+    catalog: &FieldCatalog,
+    rows: &[Vec<String>],
+) -> Result<(), Failure> {
+    let Some(index) = catalog
+        .fields
+        .iter()
+        .position(|field| field.key == "ue_id" && field.kind == FieldKind::Dimension)
+    else {
+        return Ok(());
+    };
+    let distinct_ids = rows
+        .iter()
+        .filter_map(|row| row.get(index))
+        .collect::<std::collections::BTreeSet<_>>();
+    let Some(encoding) = spec.get_mut("encoding").and_then(Value::as_object_mut) else {
+        return Ok(());
+    };
+    if distinct_ids.len() > 1 && !encoding.contains_key("color") && !encoding.contains_key("detail")
+    {
+        for channel in GROUP_CHANNELS {
+            encoding.insert(
+                channel.to_owned(),
+                serde_json::json!({ "field": "ue_id", "type": "nominal" }),
+            );
+        }
+    }
+    Ok(())
 }
 
 /// Resolve the `x` and `y` channels to known measures and give each a

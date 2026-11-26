@@ -109,7 +109,7 @@ impl Plot for OfflinePlot<'_> {
     fn render(&self) -> Result<(), Failure> {
         let result = self.result()?;
         let catalog = field_catalog(&result.header)?;
-        let bound = bind_spec(&self.document()?, &catalog)?;
+        let bound = bind_spec(&self.document()?, &catalog, &result.rows)?;
         let rows = bind_rows(&result.rows, &catalog)?;
         let mut input = bound.spec;
         input
