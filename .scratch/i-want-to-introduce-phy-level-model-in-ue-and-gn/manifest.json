@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "id": "i-want-to-introduce-phy-level-model-in-ue-and-gn",
+  "title": "I want to introduce phy level model in ue and gnodeb units stack. We must introduce stack abstraction and add phy layer. Phy layer of both must support pdsch channel only at the first time. When packet received on phy layer - miss detection rate based on BLER vs SNR tables must be activated for deciding wheter data will be successfully received or no. \nMy concern is i don't have any link level simulator and i don't know from where i can take BLER vs SNR tables for PDSCH reception on the UE. Maybe some tables based on implemented 3gpp radiochannel model exists, i want you to research.",
+  "spec": {
+    "path": "spec.md",
+    "sha256": "08711f1b8caeae7d6ce5cbf8b4fc5982404ac65bbae657299d051f89105edfad"
+  },
+  "structure": {
+    "sha256": "f639b0c3721ef79be2da840929bc223b682475773efb5a61874ed3845ca514fd"
+  },
+  "tickets": [
+    {
+      "id": "01",
+      "title": "Generate versioned PDSCH BLER curves offline",
+      "path": "issues/01-generate-versioned-pdsch-bler-curves-offline.md",
+      "blockedBy": [],
+      "sha256": "7da2f7e1fa0c169237e7095cca5200763afef65684cd9e0c0d3cadfd6022bc4a"
+    },
+    {
+      "id": "02",
+      "title": "Core PHY model: node, stack, PDSCH PHY, channel-aware lookup, seeded verdict",
+      "path": "issues/02-core-phy-model-stack-pdsch-phy-channel-aware-ble.md",
+      "blockedBy": [
+        "01"
+      ],
+      "sha256": "c1972d534640536fe5479827efc1bcc7cfda2e28059e089218bcd91574b4f941"
+    },
+    {
+      "id": "03",
+      "title": "CBR traffic source layer above the gNodeB PHY",
+      "path": "issues/03-server-timeline-integration-for-a-single-ue.md",
+      "blockedBy": [
+        "02"
+      ],
+      "sha256": "668f7b9da6e3e54f07e1d4d4d533d5cac300a91790736bfb0a2a3b4cd3fe34de"
+    },
+    {
+      "id": "04",
+      "title": "Server timeline integration for a single UE with traffic load",
+      "path": "issues/04-multi-ue-one-phy-layer-per-node.md",
+      "blockedBy": [
+        "02",
+        "03"
+      ],
+      "sha256": "ac3b37ddea8508faabc522008206cac4da915c909e54405768544406d39e52c5"
+    },
+    {
+      "id": "05",
+      "title": "Multi-UE: one node and PHY per UE",
+      "path": "issues/05-scientific-acceptance-and-full-verification-gate.md",
+      "blockedBy": [
+        "04"
+      ],
+      "sha256": "47136e534134bc3fb39e3d37c3efbb7589878248fdfec780200babb367defea2"
+    },
+    {
+      "id": "06",
+      "title": "Scientific acceptance and full verification gate",
+      "path": "issues/06-scientific-acceptance-and-full-verification-gate.md",
+      "blockedBy": [
+        "05"
+      ],
+      "sha256": "eff693fed24bb4456f392f09a8fdc95ead84d2a69ace3b7be617da354d0098b2"
+    }
+  ],
+  "approvals": {
+    "spec": "approved",
+    "structure": "approved",
+    "detailedBatch": "approved"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "i-want-to-allow-users-to-build-and-see-charts-on",
+  "title": "I want to allow users to build and see charts on the web ui using sls plot introduced earlier. I see this like user opens project->job and on the jobs page there is section with \"plot results\" and several pre-defined results card, for example \"ue snr vs distance\". When user click this card plot results settings tab must be opened when user can give a name for plot (default name must be presented), which ue results plot must include (several ue results on one plot available).",
+  "spec": {
+    "path": "spec.md",
+    "sha256": "1056ee86d9a1477adaed9bea20642acd4d7a019c0c112ad24b7007dc4a9fc928"
+  },
+  "structure": {
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "tickets": [],
+  "approvals": {
+    "spec": "pending",
+    "structure": "pending",
+    "detailedBatch": "pending"
+  }
+}
