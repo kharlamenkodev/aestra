@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "i-want-to-introduce-phy-level-model-in-ue-and-gn",
-  "title": "I want to introduce phy level model in ue and gnodeb units stack. We must introduce stack abstraction and add phy layer. Phy layer of both must support pdsch channel only at the first time. When packet received on phy layer - miss detection rate based on BLER vs SNR tables must be activated for deciding wheter data will be successfully received or no.",
+  "title": "I want to introduce phy level model in ue and gnodeb units stack. We must introduce stack abstraction and add phy layer. Phy layer of both must support pdsch channel only at the first time. When packet received on phy layer - miss detection rate based on BLER vs SNR tables must be activated for deciding whether data will be successfully received or no.",
   "spec": {
     "path": "spec.md",
     "sha256": "495066609e9d8ec70bbe889af293e5e741189ca3a151ae6b781f7dbba4e38868"
@@ -61,7 +61,7 @@
       "blockedBy": [
         "05"
       ],
-      "sha256": "850ac1fe4befe9f03bd35869bc1e03620ae30fb22e45cb55a6bc1bfb8fd21ea2"
+      "sha256": "c1c82f548adc102ee9b999ea59141a8eceb8cc2aecefdd2e1169b1281ce42bad"
     }
   ],
   "approvals": {

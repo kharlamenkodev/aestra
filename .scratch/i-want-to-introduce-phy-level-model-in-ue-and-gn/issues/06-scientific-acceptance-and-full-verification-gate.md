@@ -60,7 +60,7 @@ Traffic tests drive several bitrates (below, near, above capacity) and assert go
 Notes for the implementer:
 
 - The independent route must not reuse Sionna or the production equations; document it in `source`.
-- The reproducibility test narrows the guarantee: deterministic *given the recorded seed*, and the
+- The reproducibility test narrows the guarantee: deterministic _given the recorded seed_, and the
   seed + curve version must be visible in provenance (recorded by tickets 03–04).
 - Keep tests Angry-Test compliant: one declarative assertion per test, fixture-owned observations.
 
