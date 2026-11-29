@@ -18,8 +18,8 @@
       "mcs": 16,
       "qm": 4,
       "tbs_bits": 2048,
-      "waterfall_snr_db": 9.821428571428571,
-      "capacity_snr_db": 7.510258741147159
+      "waterfall_snr_db": 8.90909090909091,
+      "capacity_snr_db": 6.936724972453869
     },
     {
       "mcs": 28,
