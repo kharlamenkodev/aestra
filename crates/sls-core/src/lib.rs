@@ -166,6 +166,12 @@ pub use propagation::{
 
 pub use array::{BudgetError, BudgetEvaluation, BudgetRadio, BudgetReport, LinkBudget};
 
+mod phy;
+pub use phy::{
+    BlerCurve, BlerCurveRepository, CurveFamilies, DrawStream, Node, PdschPhy, PhyChannel,
+    PhyError, PhyLayer, PhyMessage, Prng, Stack, TickEvaluation, Verdict,
+};
+
 pub use array::{
     DistanceError, DistanceEvaluation, DistanceGrid, DistanceReport, DistanceResolution,
     DistanceSweep, DistanceTrack,
