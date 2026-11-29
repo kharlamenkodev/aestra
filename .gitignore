@@ -11,5 +11,8 @@ mise.local.lock
 **/node_modules/
 *.tsbuildinfo
 
+# Offline reference generators create Python bytecode caches when run manually.
+__pycache__/
+
 # Playwright browser-test scratch output.
 crates/sls-ui/web/test-results/

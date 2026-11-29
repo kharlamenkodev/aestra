@@ -24,7 +24,7 @@ See [research.md](../research.md) for full citations. Summary:
   (indexed by MCS and block size) plus an effective-SINR mapping. Confirmed by 5G-LENA
   `NrEesmErrorModel`, InterDigital ICC 2020 (arXiv:2001.10309), and Sionna's PHY abstraction.
 - **License decides the source.** Repo allowlist is MIT/Apache-2.0/Unicode-3.0. 5G-LENA/ns-3 is
-  GPLv2 (excluded). Sionna is Apache-2.0 and can *generate* the curves.
+  GPLv2 (excluded). Sionna is Apache-2.0 and can _generate_ the curves.
 
 **Decision:** generate AWGN BLER-vs-SNR curves **offline with a pinned Sionna release**, import as
 versioned JSON/CSV with provenance under `docs/science/reference/`, Python only at generation time.

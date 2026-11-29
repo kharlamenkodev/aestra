@@ -25,7 +25,7 @@ consume and emit, and how does the existing link-budget SNR feed it?
 - The BLER **curve repository** is a versioned, immutable data type + loader (provenance attached),
   fed by the offline Sionna-generated data; the server resolves/supplies it, the core stays data-agnostic
   except for the typed curve contract.
-- gNodeB side is the transmit half (it *sends* the PDSCH transport block); the miss-detection decision
+- gNodeB side is the transmit half (it _sends_ the PDSCH transport block); the miss-detection decision
   belongs to the **UE receive** side only.
 
 ## Open sub-decisions the human must settle

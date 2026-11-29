@@ -20,7 +20,7 @@ cannot show the plot.
 Add a **plot results** section to the browser's job list (the simulations page). It presents
 **pre-defined plot-spec cards** such as "UE SNR vs distance". Clicking a card opens a **plot results
 settings** tab where the user gives the plot a name (a default name is pre-filled) and chooses which
-UE results the plot includes (several UEs on one plot). The browser authors the *same* Vega-Lite plot
+UE results the plot includes (several UEs on one plot). The browser authors the _same_ Vega-Lite plot
 spec the offline `sls plot` command consumes; the server renders that spec to a static PNG/SVG through
 the existing `vl-convert` path and serves only the image. Raw result rows never cross HTTP. This
 preserves ADR-0002's raw-data boundary and amends ADR-0003's 'browser never shows results'

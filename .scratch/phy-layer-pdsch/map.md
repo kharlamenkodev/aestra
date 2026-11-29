@@ -17,7 +17,7 @@ first MCS/TBS scope are all decided — a spec to hand to `/to-spec`, not the bu
   pinned versions + provenance for every imported reference; license allowlist is
   `MIT`/`Apache-2.0`/`Unicode-3.0` (so 5G-LENA/ns-3 GPLv2 is out); the current milestone guarantees
   deterministic ticks — any stochasticity is a deliberate, recorded decision.
-- The PDSCH abstraction is already declared *deferred* in the initial spec; this effort re-scopes it.
+- The PDSCH abstraction is already declared _deferred_ in the initial spec; this effort re-scopes it.
 
 ## Decisions so far
 

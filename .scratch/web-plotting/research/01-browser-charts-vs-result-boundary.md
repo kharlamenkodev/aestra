@@ -16,18 +16,18 @@ require of the accepted "results never cross HTTP" boundary?
   note (`research/02-reproduce-plots.md` §4) concluded: "Serving result data to a browser would
   require reversing ADR-0002 and ADR-0003… The recommendation is to not reopen it."
 
-So a browser chart that *reads result rows into a JS runtime* is the one shape the accepted boundary
+So a browser chart that _reads result rows into a JS runtime_ is the one shape the accepted boundary
 forbids. But there is a second, precedent-consistent shape.
 
 ## 2. The precedent: a bounded, server-derived visual (ADR-0005)
 
-ADR-0005 `docs/adr/0005-server-derived-scenario-previews.md` already serves a *derived visual* to the
+ADR-0005 `docs/adr/0005-server-derived-scenario-previews.md` already serves a _derived visual_ to the
 browser without raw data: the server derives a scenario **preview** (fixed gNodeB + downsampled UE
 positions, at most 120 frames) from its own parsed TOML and serves it as a `preview` field on
 `GET /v1/scenarios`. The browser renders that bounded geometry as plan-view SVG. Consequence: "The
 full TOML and tick stream still never leave the server… the preview is bounded catalog metadata."
 
-This is the exact template for a plot: the server derives a *bounded, rendered image* from a Result
+This is the exact template for a plot: the server derives a _bounded, rendered image_ from a Result
 it already owns, and serves the image — never the rows.
 
 ## 3. What already exists (primary sources, this repo's code)
@@ -48,11 +48,11 @@ not a new rendering subsystem.
 
 ## 4. The three delivery modes
 
-| Mode | How the chart reaches the browser | What crosses HTTP | Boundary impact |
-| ---- | --------------------------------- | ----------------- | --------------- |
-| A. Browser renders | Serve result rows; browser draws via Vega-Embed | Raw result rows | Reopens ADR-0002 (re-adds a `/result`-like surface), plus a JS chart runtime and result-read concerns the loopback design avoids |
-| B. Server renders | Server renders PNG/SVG from the spec via `vl-convert`; serves the image | A static image only | Amends the "browser never shows results" consequence of ADR-0002/0003; raw rows stay server-side; follows ADR-0005 |
-| C. Offline only | Browser only authors/saves the spec; rendering stays in `sls plot` | Nothing | No change, but the user never sees a chart in the browser |
+| Mode               | How the chart reaches the browser                                       | What crosses HTTP   | Boundary impact                                                                                                                  |
+| ------------------ | ----------------------------------------------------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| A. Browser renders | Serve result rows; browser draws via Vega-Embed                         | Raw result rows     | Reopens ADR-0002 (re-adds a `/result`-like surface), plus a JS chart runtime and result-read concerns the loopback design avoids |
+| B. Server renders  | Server renders PNG/SVG from the spec via `vl-convert`; serves the image | A static image only | Amends the "browser never shows results" consequence of ADR-0002/0003; raw rows stay server-side; follows ADR-0005               |
+| C. Offline only    | Browser only authors/saves the spec; rendering stays in `sls plot`      | Nothing             | No change, but the user never sees a chart in the browser                                                                        |
 
 Mode B is the sweet spot: it delivers "see charts in the web UI" while keeping the strongest part of
 the boundary (raw result rows never leave the server), reuses the already-implemented render path,

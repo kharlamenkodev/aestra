@@ -7,7 +7,7 @@ Status: recommended (one product decision pending the user — see "Decision to 
 Add a **plot results** section to the browser's job list (the "simulations" page), made of
 **pre-defined plot-spec cards** ("UE SNR vs distance", etc.). Clicking a card opens a **plot results
 settings** tab where the user names the plot (a default name is pre-filled) and chooses which UE
-results it includes (several UEs on one plot). The browser authors the *same* Vega-Lite plot spec the
+results it includes (several UEs on one plot). The browser authors the _same_ Vega-Lite plot spec the
 offline `sls plot` command consumes; the server renders it to a static PNG/SVG through the
 already-implemented `vl-convert` path and serves only the image — raw result rows never cross HTTP.
 
@@ -50,8 +50,8 @@ artifact; the browser and the CLI are two surfaces over one grammar.
 ## Decision to confirm (the user's call)
 
 The feature requires amending the accepted "browser never shows results" consequence of ADR-0002 and
-ADR-0003 to: *the browser may show a bounded, server-derived rendered plot image, but never raw
-result rows.* This mirrors the ADR-0005 scenario-preview amendment and is the only way to "see charts
+ADR-0003 to: _the browser may show a bounded, server-derived rendered plot image, but never raw
+result rows._ This mirrors the ADR-0005 scenario-preview amendment and is the only way to "see charts
 in the browser" without reopening the raw-data boundary. Recommended: accept the amendment and
 proceed with the server-rendered image; do not re-add a `/result`-style raw-row route.
 

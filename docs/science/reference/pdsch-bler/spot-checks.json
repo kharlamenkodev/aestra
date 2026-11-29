@@ -1,0 +1,32 @@
+{
+  "checks": {
+    "monotonic_non_increasing": true,
+    "bler_within_unit_interval": true,
+    "waterfall_ordered_by_mcs": true,
+    "waterfall_ordered_by_tbs": true,
+    "shannon_lower_bound_holds": true
+  },
+  "subset": [
+    {
+      "mcs": 3,
+      "qm": 2,
+      "tbs_bits": 2048,
+      "waterfall_snr_db": -2.175438596491228,
+      "capacity_snr_db": -3.9289571166682
+    },
+    {
+      "mcs": 16,
+      "qm": 4,
+      "tbs_bits": 2048,
+      "waterfall_snr_db": 9.821428571428571,
+      "capacity_snr_db": 7.510258741147159
+    },
+    {
+      "mcs": 28,
+      "qm": 6,
+      "tbs_bits": 2048,
+      "waterfall_snr_db": 19.848,
+      "capacity_snr_db": 16.62788173330556
+    }
+  ]
+}

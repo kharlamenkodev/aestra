@@ -10,7 +10,7 @@
 
 ## Question
 
-The BLER lookup yields a *probability* of miss-detection. "Deciding whether data is successfully
+The BLER lookup yields a _probability_ of miss-detection. "Deciding whether data is successfully
 received or not" from a rate implies drawing an outcome. The current milestone guarantees
 **deterministic ticks** (identical inputs → identical ticks, no seed or fading). How is the
 pass/fail decision made, and how does reproducibility survive?
@@ -20,7 +20,7 @@ pass/fail decision made, and how does reproducibility survive?
 - Draw the verdict stochastically: `fail if u < BLER(SNR, MCS, TBS)` for a uniform `u ∈ [0,1)` from an
   explicit, seeded **PRNG** owned by the PHY layer.
 - Preserve reproducibility by recording the **seed** in the job's resolved configuration and
-  provenance, so a re-run reproduces the same packet outcomes. This *narrows* the existing
+  provenance, so a re-run reproduces the same packet outcomes. This _narrows_ the existing
   determinism guarantee (now "deterministic given a seed") rather than silently breaking it.
 - Do **not** use a fixed BLER threshold (e.g. `BLER ≥ 0.1 → fail`); a rate is a probability, and a
   threshold would misrepresent it as a hard SNR cutoff.

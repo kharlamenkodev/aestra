@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
   "id": "i-want-to-introduce-phy-level-model-in-ue-and-gn",
-  "title": "I want to introduce phy level model in ue and gnodeb units stack. We must introduce stack abstraction and add phy layer. Phy layer of both must support pdsch channel only at the first time. When packet received on phy layer - miss detection rate based on BLER vs SNR tables must be activated for deciding wheter data will be successfully received or no. \nMy concern is i don't have any link level simulator and i don't know from where i can take BLER vs SNR tables for PDSCH reception on the UE. Maybe some tables based on implemented 3gpp radiochannel model exists, i want you to research.",
+  "title": "I want to introduce phy level model in ue and gnodeb units stack. We must introduce stack abstraction and add phy layer. Phy layer of both must support pdsch channel only at the first time. When packet received on phy layer - miss detection rate based on BLER vs SNR tables must be activated for deciding wheter data will be successfully received or no.",
   "spec": {
     "path": "spec.md",
-    "sha256": "08711f1b8caeae7d6ce5cbf8b4fc5982404ac65bbae657299d051f89105edfad"
+    "sha256": "495066609e9d8ec70bbe889af293e5e741189ca3a151ae6b781f7dbba4e38868"
   },
   "structure": {
     "sha256": "f639b0c3721ef79be2da840929bc223b682475773efb5a61874ed3845ca514fd"
@@ -15,44 +15,44 @@
       "title": "Generate versioned PDSCH BLER curves offline",
       "path": "issues/01-generate-versioned-pdsch-bler-curves-offline.md",
       "blockedBy": [],
-      "sha256": "7da2f7e1fa0c169237e7095cca5200763afef65684cd9e0c0d3cadfd6022bc4a"
+      "sha256": "a6a7960c8bdab2c60fbe493a47d066e5260a77c8ceac86bd5545c13fa2d19492"
     },
     {
       "id": "02",
       "title": "Core PHY model: node, stack, PDSCH PHY, channel-aware lookup, seeded verdict",
-      "path": "issues/02-core-phy-model-stack-pdsch-phy-channel-aware-ble.md",
+      "path": "issues/02-core-phy-model-node-stack-pdsch-phy-channel-aware-lookup-seeded-verdict.md",
       "blockedBy": [
         "01"
       ],
-      "sha256": "c1972d534640536fe5479827efc1bcc7cfda2e28059e089218bcd91574b4f941"
+      "sha256": "da92bd2ad7cebd2924159bfe990d841c0cba35ca9459479584dbddbaedac4e19"
     },
     {
       "id": "03",
       "title": "CBR traffic source layer above the gNodeB PHY",
-      "path": "issues/03-server-timeline-integration-for-a-single-ue.md",
+      "path": "issues/03-cbr-traffic-source-layer.md",
       "blockedBy": [
         "02"
       ],
-      "sha256": "668f7b9da6e3e54f07e1d4d4d533d5cac300a91790736bfb0a2a3b4cd3fe34de"
+      "sha256": "545d19392365b9837c706080b81ec926059f1c39e05c7991d19101b59e9fab4f"
     },
     {
       "id": "04",
       "title": "Server timeline integration for a single UE with traffic load",
-      "path": "issues/04-multi-ue-one-phy-layer-per-node.md",
+      "path": "issues/04-server-timeline-integration-for-a-single-ue-with-traffic-load.md",
       "blockedBy": [
         "02",
         "03"
       ],
-      "sha256": "ac3b37ddea8508faabc522008206cac4da915c909e54405768544406d39e52c5"
+      "sha256": "f5ffa2db6cf7b3732e314083d528f9ebacfdd3e0f8487b09cf8402687c9d14b0"
     },
     {
       "id": "05",
       "title": "Multi-UE: one node and PHY per UE",
-      "path": "issues/05-scientific-acceptance-and-full-verification-gate.md",
+      "path": "issues/05-multi-ue-one-node-and-phy-per-ue.md",
       "blockedBy": [
         "04"
       ],
-      "sha256": "47136e534134bc3fb39e3d37c3efbb7589878248fdfec780200babb367defea2"
+      "sha256": "526cf301e90f7e22339ae95a3aac515696ab96348a13fb9a5f79cee38276f191"
     },
     {
       "id": "06",
@@ -61,7 +61,7 @@
       "blockedBy": [
         "05"
       ],
-      "sha256": "eff693fed24bb4456f392f09a8fdc95ead84d2a69ace3b7be617da354d0098b2"
+      "sha256": "850ac1fe4befe9f03bd35869bc1e03620ae30fb22e45cb55a6bc1bfb8fd21ea2"
     }
   ],
   "approvals": {
