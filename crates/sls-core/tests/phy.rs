@@ -1,8 +1,10 @@
-//! PHY stack, channel-aware BLER lookup, and seeded verdict contracts.
+//! PHY stack, channel-aware BLER lookup, seeded verdict, and CBR load contracts.
 use serde_json::Value;
 use sls_core::{
-    BlerCurve, BlerCurveRepository, CurveFamilies, DrawStream, Node, PdschPhy, PhyChannel,
-    PhyError, PhyLayer, PhyMessage, Prng, Stack, Verdict,
+    Antenna, ArrayLink, BlerCurve, BlerCurveRepository, BudgetRadio, CbrTrafficSource,
+    CurveFamilies, DownlinkLoad, DrawStream, LinkBudget, Node, Orientation, Panel, Parameters,
+    PdschPhy, PhyChannel, PhyError, PhyLayer, PhyMessage, PositionedArray, Prng, Stack, Steering,
+    TickEvaluation, TrafficSource, Verdict,
 };
 use std::sync::Arc;
 
@@ -264,5 +266,142 @@ fn node_owns_its_stack() {
             goodput: 1024,
         }),
         "the node must deliver a verdict through its encapsulated stack"
+    );
+}
+
+struct Load {
+    bitrate_bps: f64,
+}
+impl Load {
+    const SLOT_S: f64 = 0.001;
+    const TBS: u64 = 1024;
+    fn new(bitrate_bps: f64) -> Self {
+        Self { bitrate_bps }
+    }
+    fn source(&self) -> CbrTrafficSource {
+        CbrTrafficSource::new(self.bitrate_bps, 3)
+    }
+    fn blocks(&self) -> Vec<PhyMessage> {
+        self.source().blocks_for_tick(0, Self::SLOT_S, Self::TBS)
+    }
+    fn gnb(&self) -> Node {
+        Node::new(
+            "gnb",
+            Stack::transmitting(
+                Box::new(MarkingPhy::new(Receiver::new(1).phy())),
+                DownlinkLoad::new(Box::new(self.source()), Self::SLOT_S, Self::TBS),
+            ),
+        )
+    }
+}
+
+struct MarkingPhy {
+    inner: PdschPhy,
+}
+impl MarkingPhy {
+    fn new(inner: PdschPhy) -> Self {
+        Self { inner }
+    }
+}
+impl PhyLayer for MarkingPhy {
+    fn transmit(&self, mut block: PhyMessage) -> PhyMessage {
+        block.payload = b"transmitted".to_vec();
+        block
+    }
+    fn receive(&mut self, message: &PhyMessage, snr_db: f64) -> Result<Verdict, PhyError> {
+        self.inner.receive(message, snr_db)
+    }
+}
+
+fn idle_link() -> LinkBudget {
+    let endpoint = |position: [f64; 3], steering: Steering| {
+        PositionedArray::new(
+            position,
+            Antenna::new(
+                Orientation::new(0.0, 0.0, 0.0),
+                Parameters::new(65.0, 65.0, 8.0, 30.0, 30.0),
+            ),
+            Panel::new(1, 1, 0.5, 0.5),
+            steering,
+        )
+    };
+    LinkBudget::new(
+        ArrayLink::new(
+            3.5e9,
+            endpoint([0.0, 0.0, 10.0], Steering::Geometric),
+            endpoint([100.0, 0.0, 1.5], Steering::LocalBoresight),
+        ),
+        BudgetRadio::new(43.0, 20e6, 30_000.0, 290.0, 7.0),
+    )
+}
+
+#[test]
+fn cbr_emits_floor_of_bits_over_tbs() {
+    assert_eq!(
+        Load::new(768_000.0).blocks().len(),
+        0,
+        "three quarters of a block's bits per tick must emit no block; \
+         the fractional remainder is dropped, never rounded up"
+    );
+}
+
+#[test]
+fn cbr_emits_a_whole_block_at_capacity() {
+    assert_eq!(
+        Load::new(1_100_000.0).blocks(),
+        vec![PhyMessage {
+            channel: PhyChannel::Pdsch,
+            mcs: 3,
+            tbs: 1024,
+            payload: vec![],
+        }],
+        "a bitrate just above one block per slot must emit exactly one \
+         whole PDSCH-tagged transport block at the configured MCS and TBS"
+    );
+}
+
+#[test]
+fn cbr_saturates_at_capacity() {
+    assert_eq!(
+        Load::new(8_192_000.0).blocks().len(),
+        1,
+        "a bitrate eight times the one-block-per-slot capacity must \
+         saturate at exactly one block per tick, never more"
+    );
+}
+
+#[test]
+fn cbr_is_deterministic() {
+    assert_eq!(
+        Load::new(1_100_000.0).blocks(),
+        Load::new(1_100_000.0).blocks(),
+        "the same bitrate, slot duration, and TBS must replay identical blocks"
+    );
+}
+
+#[test]
+fn gnb_node_composes_the_source_above_the_phy() {
+    let mut gnb = Load::new(1_100_000.0).gnb();
+    assert_eq!(
+        gnb.simulate_tick(&(), &idle_link()),
+        Ok(vec![PhyMessage {
+            channel: PhyChannel::Pdsch,
+            mcs: 3,
+            tbs: 1024,
+            payload: b"transmitted".to_vec(),
+        }]),
+        "a gNB tick must hand each sourced block to the stack PHY's transmit \
+         half: only a PHY-transmitted message carries the marker payload, so \
+         a tick that bypasses the PHY fails this assertion"
+    );
+}
+
+#[test]
+fn ue_node_transmits_nothing_on_the_downlink() {
+    let mut ue = Node::new("ue_1", Stack::new(Box::new(Receiver::new(1).phy())));
+    assert_eq!(
+        ue.simulate_tick(&(), &idle_link()),
+        Ok(Vec::new()),
+        "a UE has no traffic source layer, so its tick must emit no messages"
     );
 }

@@ -9,12 +9,17 @@
 //! `u < BLER`. BLER is a probability, never a hard SNR threshold, and the
 //! effective SNR equals the deterministic link-budget SNR — no
 //! effective-SINR aggregation is introduced for the single-path LOS link.
+//! The gNodeB stack adds a [`TrafficSource`] layer above the PHY: the first
+//! model is constant bitrate, emitting whole transport blocks per tick and
+//! saturating at the one-block-per-slot capacity.
 
 mod bler;
 mod prng;
+mod traffic;
 
 pub use bler::{BlerCurve, BlerCurveRepository, CurveFamilies, PhyError};
 pub use prng::{DrawStream, Prng};
+pub use traffic::{CbrTrafficSource, TrafficSource};
 
 use crate::LinkBudget;
 use std::sync::Arc;
@@ -83,10 +88,13 @@ pub enum Verdict {
     },
 }
 
-/// The receiving PHY contract: message plus link-budget SNR in, verdict out.
+/// The PHY-layer contract: a transmit half (gNodeB) and a receive half (UE).
 pub trait PhyLayer {
-    /// Demultiplex the message on its channel tag, look up the BLER, and
-    /// decide delivery with the seeded draw.
+    /// The transmit half: emit a transport block offered by the layer above
+    /// as the message this PHY puts on the channel.
+    fn transmit(&self, block: PhyMessage) -> PhyMessage;
+    /// The receive half: demultiplex the message on its channel tag, look up
+    /// the BLER, and decide delivery with the seeded draw.
     fn receive(&mut self, message: &PhyMessage, snr_db: f64) -> Result<Verdict, PhyError>;
 }
 
@@ -107,6 +115,11 @@ impl PdschPhy {
     }
 }
 impl PhyLayer for PdschPhy {
+    fn transmit(&self, block: PhyMessage) -> PhyMessage {
+        // The system-level model has no waveform: emitting the channel-tagged
+        // message is the whole transmission.
+        block
+    }
     fn receive(&mut self, message: &PhyMessage, snr_db: f64) -> Result<Verdict, PhyError> {
         if message.channel != PhyChannel::Pdsch {
             return Err(PhyError::UnknownChannel(message.channel));
@@ -127,20 +140,50 @@ impl PhyLayer for PdschPhy {
 
 /// One node's protocol stack; its first layer is the PDSCH-only PHY.
 ///
-/// The gNodeB stack gains a traffic source layer above the PHY in a later
-/// milestone; the UE stacks stay PHY-only.
+/// The gNodeB stack owns a traffic source layer above its PHY (see
+/// [`DownlinkLoad`]); a UE genuinely has no downlink load, so a UE stack is
+/// PHY-only and the absent source is an explicit configuration choice, not a
+/// missing dependency.
 pub struct Stack {
     phy: Box<dyn PhyLayer>,
+    load: Option<DownlinkLoad>,
 }
 impl Stack {
-    /// Bind the stack's first layer without evaluating it.
+    /// Bind a receiving stack (a UE): PHY-only, without evaluating it.
     pub fn new(phy: Box<dyn PhyLayer>) -> Self {
-        Self { phy }
+        Self { phy, load: None }
+    }
+    /// Bind a transmitting stack (the gNodeB): the traffic source layer
+    /// above the PHY, without evaluating either.
+    pub fn transmitting(phy: Box<dyn PhyLayer>, load: DownlinkLoad) -> Self {
+        Self {
+            phy,
+            load: Some(load),
+        }
     }
 }
 impl PhyLayer for Stack {
+    fn transmit(&self, block: PhyMessage) -> PhyMessage {
+        self.phy.transmit(block)
+    }
     fn receive(&mut self, message: &PhyMessage, snr_db: f64) -> Result<Verdict, PhyError> {
         self.phy.receive(message, snr_db)
+    }
+}
+impl TickEvaluation for Stack {
+    fn simulate_tick<F>(
+        &mut self,
+        _frame: &F,
+        _link: &LinkBudget,
+    ) -> Result<Vec<PhyMessage>, PhyError> {
+        let Some(load) = &mut self.load else {
+            return Ok(Vec::new());
+        };
+        let offered = load.offer();
+        Ok(offered
+            .into_iter()
+            .map(|block| self.phy.transmit(block))
+            .collect())
     }
 }
 
@@ -151,10 +194,11 @@ impl PhyLayer for Stack {
 pub trait TickEvaluation {
     /// Drive this node for one tick.
     ///
-    /// The gNB transmit half (traffic source, then PDSCH transmission) and
-    /// the UE receive half are both reached through this one method; the
-    /// frame and link are the caller's per-tick inputs. A later milestone
-    /// composes the gNB traffic source here.
+    /// A gNB tick runs the traffic source above the PHY and yields the PDSCH
+    /// messages the caller routes to the UEs; a UE transmits nothing on the
+    /// PDSCH-only downlink, so its tick yields no messages and its receive
+    /// half is driven per emitted block. The frame and link are the caller's
+    /// per-tick inputs.
     fn simulate_tick<F>(
         &mut self,
         frame: &F,
@@ -162,11 +206,46 @@ pub trait TickEvaluation {
     ) -> Result<Vec<PhyMessage>, PhyError>;
 }
 
+/// The gNodeB stack's layer above the PHY: the traffic source bound to the
+/// immutable per-job slot duration and block size, driven by the stack's
+/// tick clock.
+///
+/// The source is composed here, above the PHY, rather than per tick: the
+/// bitrate, MCS, slot duration, and TBS are per-job immutable inputs, and
+/// the tick clock is the only state the load carries — never a queue.
+pub struct DownlinkLoad {
+    source: Box<dyn TrafficSource>,
+    slot_s: f64,
+    tbs: u64,
+    tick_index: u64,
+}
+impl DownlinkLoad {
+    /// Bind the traffic source and the immutable per-job timing without
+    /// emitting.
+    pub fn new(source: Box<dyn TrafficSource>, slot_s: f64, tbs: u64) -> Self {
+        Self {
+            source,
+            slot_s,
+            tbs,
+            tick_index: 0,
+        }
+    }
+    /// The transport blocks the source offers for the next tick.
+    fn offer(&mut self) -> Vec<PhyMessage> {
+        let blocks = self
+            .source
+            .blocks_for_tick(self.tick_index, self.slot_s, self.tbs);
+        self.tick_index += 1;
+        blocks
+    }
+}
+
 /// One endpoint of the scenario: the gNodeB or a UE.
 ///
 /// The node owns its protocol machinery end to end: it encapsulates exactly
-/// one stack, and per-tick simulation is driven through the tick-simulation
-/// contract rather than by reaching into the layers.
+/// one stack — including the gNodeB's traffic source layer above the PHY —
+/// and per-tick simulation is driven through the tick-simulation contract
+/// rather than by reaching into the layers.
 pub struct Node {
     node_id: String,
     stack: Stack,
@@ -186,6 +265,9 @@ impl std::fmt::Display for Node {
     }
 }
 impl PhyLayer for Node {
+    fn transmit(&self, block: PhyMessage) -> PhyMessage {
+        self.stack.transmit(block)
+    }
     fn receive(&mut self, message: &PhyMessage, snr_db: f64) -> Result<Verdict, PhyError> {
         self.stack.receive(message, snr_db)
     }
@@ -193,9 +275,9 @@ impl PhyLayer for Node {
 impl TickEvaluation for Node {
     fn simulate_tick<F>(
         &mut self,
-        _frame: &F,
-        _link: &LinkBudget,
+        frame: &F,
+        link: &LinkBudget,
     ) -> Result<Vec<PhyMessage>, PhyError> {
-        todo!("a later milestone composes the gNB traffic source and the timeline wiring")
+        self.stack.simulate_tick(frame, link)
     }
 }

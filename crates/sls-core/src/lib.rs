@@ -168,8 +168,9 @@ pub use array::{BudgetError, BudgetEvaluation, BudgetRadio, BudgetReport, LinkBu
 
 mod phy;
 pub use phy::{
-    BlerCurve, BlerCurveRepository, CurveFamilies, DrawStream, Node, PdschPhy, PhyChannel,
-    PhyError, PhyLayer, PhyMessage, Prng, Stack, TickEvaluation, Verdict,
+    BlerCurve, BlerCurveRepository, CbrTrafficSource, CurveFamilies, DownlinkLoad, DrawStream,
+    Node, PdschPhy, PhyChannel, PhyError, PhyLayer, PhyMessage, Prng, Stack, TickEvaluation,
+    TrafficSource, Verdict,
 };
 
 pub use array::{
