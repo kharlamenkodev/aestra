@@ -1,5 +1,7 @@
 [files]
 # Generated frontend dependency trees and build output.
+# Planning artifacts (.scratch) are authored by the Feature Planner, not by
+# implementers; exclude them so a ticket run never "fixes" them mid-run.
 extend-exclude = [
   ".git/",
   "Cargo.lock",
@@ -8,6 +10,7 @@ extend-exclude = [
   ".sls/",
   "node_modules",
   "crates/sls-ui/dist",
+  ".scratch/",
 ]
 
 [default.extend-words]
