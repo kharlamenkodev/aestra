@@ -159,6 +159,43 @@ fn bler_lookup_rejects_a_channel_without_a_generated_family() {
     );
 }
 
+/// One per-node draw stream derived from the job seed and the node identity.
+struct NodeStream {
+    seed: u64,
+    node_id: &'static str,
+}
+impl NodeStream {
+    /// Bind the job seed and node identity without drawing.
+    fn new(seed: u64, node_id: &'static str) -> Self {
+        Self { seed, node_id }
+    }
+    /// The bit patterns of this node's first draws, exactly comparable.
+    fn draws(&self, count: usize) -> Vec<u64> {
+        let mut stream = Prng::for_node(self.seed, self.node_id);
+        (0..count)
+            .map(|_| stream.next_uniform().to_bits())
+            .collect()
+    }
+}
+
+#[test]
+fn each_ue_has_an_independent_stream() {
+    assert_ne!(
+        NodeStream::new(42, "ue_1").draws(32),
+        NodeStream::new(42, "ue_2").draws(32),
+        "two node identities under the same job seed must never share a draw stream"
+    );
+}
+
+#[test]
+fn a_node_stream_reproduces_from_its_inputs() {
+    assert_eq!(
+        NodeStream::new(42, "ue_1").draws(32),
+        NodeStream::new(42, "ue_1").draws(32),
+        "the same (job seed, node identity) pair must replay the identical draw sequence"
+    );
+}
+
 #[test]
 fn seeded_draw_is_reproducible() {
     assert_eq!(

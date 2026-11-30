@@ -6,10 +6,10 @@
 //! admitted per-job PHY and traffic configuration (`channel`, `mcs`,
 //! `tbs_bits`, `seed`, `bitrate_bps`), and the per-tick drive of the gNodeB
 //! and UE nodes through their core tick-simulation contract. The seeded draw
-//! is deterministic given the recorded seed: the receiving PHY draws from a
-//! stream seeded with the job seed, so a re-run reproduces the identical
-//! verdicts; one node and PRNG stream per UE arrives with the multi-UE
-//! milestone.
+//! is deterministic given the recorded seed: every node owns its own PRNG
+//! stream derived from the job seed and the node identity, so verdicts are
+//! independent across UEs while a re-run reproduces the identical verdicts
+//! from the single recorded seed.
 //!
 //! A BLER lookup outside the generated curve grid is a rejected lookup, never
 //! a fabricated verdict: the core `PhyError` propagates and fails the job, so
@@ -24,6 +24,7 @@ use sls_core::{
     BlerCurve, BlerCurveRepository, CbrTrafficSource, CurveFamilies, DownlinkLoad, LinkBudget,
     Node, PdschPhy, PhyChannel, PhyLayer, PhyMessage, Prng, Stack, TickEvaluation, Verdict,
 };
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// The authored per-job PHY and traffic configuration of one timeline
@@ -214,23 +215,38 @@ impl ResolvedPhy {
         })
     }
     /// Construct the job's node ensemble: the gNodeB node with its
-    /// constant-bitrate source above the transmit PHY, and the receiving UE
-    /// node, sharing one immutable curve repository. The transmit half never
-    /// draws, so its stream stays untouched; the receive half draws the
-    /// seeded verdicts from its stream seeded with the job seed.
+    /// constant-bitrate source above the transmit PHY, and one receiving
+    /// node per UE, all sharing one immutable curve repository. Every node's
+    /// stream is derived from the job seed and its own node identity, so one
+    /// UE's draws can never consume another UE's stream; the transmit half
+    /// never draws, so its stream stays untouched.
     pub(in crate::workload) fn drive(
         &self,
         curves: &PdschCurves,
         slot_s: f64,
+        ue_ids: &[&str],
     ) -> Result<PhyDrive, Failure> {
         let repository = curves.repository()?;
+        let mut ue_nodes = BTreeMap::new();
+        for ue_id in ue_ids {
+            ue_nodes.insert(
+                (*ue_id).to_owned(),
+                Node::new(
+                    ue_id,
+                    Stack::new(Box::new(PdschPhy::new(
+                        repository.clone(),
+                        Box::new(Prng::for_node(self.seed, ue_id)),
+                    ))),
+                ),
+            );
+        }
         Ok(PhyDrive {
             gnb: Node::new(
                 "gnb",
                 Stack::transmitting(
                     Box::new(PdschPhy::new(
-                        repository.clone(),
-                        Box::new(Prng::new(self.seed)),
+                        repository,
+                        Box::new(Prng::for_node(self.seed, "gnb")),
                     )),
                     DownlinkLoad::new(
                         Box::new(CbrTrafficSource::new(self.bitrate_bps, self.mcs)),
@@ -239,25 +255,19 @@ impl ResolvedPhy {
                     ),
                 ),
             ),
-            ue: Node::new(
-                "ue",
-                Stack::new(Box::new(PdschPhy::new(
-                    repository,
-                    Box::new(Prng::new(self.seed)),
-                ))),
-            ),
+            ue_nodes,
             tbs: self.tbs,
         })
     }
 }
 
 /// The job-owned node ensemble of one timeline evaluation: the gNodeB node
-/// (traffic source plus transmit PHY) and the receiving UE node. The
+/// (traffic source plus transmit PHY) and one receiving node per UE. The
 /// timeline drives it through explicit mutable calls at the tick loop; it
 /// never reaches into the stacks' layers.
 pub(in crate::workload) struct PhyDrive {
     gnb: Node,
-    ue: Node,
+    ue_nodes: BTreeMap<String, Node>,
     tbs: u64,
 }
 impl PhyDrive {
@@ -272,23 +282,27 @@ impl PhyDrive {
             .simulate_tick(frame, link)
             .map_err(|cause| -> Failure { Box::new(cause) })
     }
-    /// Run the UE receive half for one link observation: every block the
-    /// gNodeB tick emitted is decided against this link's budget SNR. A
-    /// rejected lookup — including an SNR outside the generated grid —
-    /// propagates and fails the evaluation; no verdict is fabricated.
+    /// Run one UE node's receive half for one link observation: every block
+    /// the gNodeB tick emitted is decided against this link's budget SNR by
+    /// that UE's own node, drawing from its own per-node stream. A rejected
+    /// lookup — including an SNR outside the generated grid — propagates and
+    /// fails the evaluation; no verdict is fabricated.
     pub(in crate::workload) fn receive(
         &mut self,
+        ue_id: &str,
         blocks: &[PhyMessage],
         snr_db: f64,
     ) -> Result<PhyObservation, Failure> {
+        let ue = self.ue_nodes.get_mut(ue_id).ok_or_else(|| -> Failure {
+            format!("the PHY node ensemble has no node for UE {ue_id}").into()
+        })?;
         let mut observation = PhyObservation::offered(
             u64::try_from(blocks.len())?
                 .checked_mul(self.tbs)
                 .ok_or("offered PHY bits overflow")?,
         );
         for block in blocks {
-            let verdict = self
-                .ue
+            let verdict = ue
                 .receive(block, snr_db)
                 .map_err(|cause| -> Failure { Box::new(cause) })?;
             observation.absorb(&verdict);

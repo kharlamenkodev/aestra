@@ -413,15 +413,16 @@ impl TimelineWorkload<'_> {
             .map_err(EvaluationFailure::ResultStore)?;
         let ue_ids = self.ue_ids();
         // The PHY node ensemble is built once per job: one immutable curve
-        // repository, the gNodeB node with its traffic source, and the
-        // receiving UE node, seeded from the resolved job seed. The admitted
-        // configuration was validated at admission; a direct evaluation
-        // re-validates it here before any row is written.
+        // repository shared by every node, the gNodeB node with its traffic
+        // source, and one receiving node per UE, each drawing from its own
+        // stream derived from the resolved job seed and its node identity.
+        // The admitted configuration was validated at admission; a direct
+        // evaluation re-validates it here before any row is written.
         let curves = PdschCurves::load().map_err(EvaluationFailure::Runtime)?;
         let phy = ResolvedPhy::admitted(&self.input.phy, &curves)
             .map_err(|cause| EvaluationFailure::Runtime(cause.to_string().into()))?;
         let mut drive = phy
-            .drive(&curves, slot_s)
+            .drive(&curves, slot_s, &ue_ids)
             .map_err(EvaluationFailure::Runtime)?;
         let mut completed_ticks: u64 = 0;
         let mut written_rows: u64 = 0;
@@ -504,17 +505,19 @@ impl TimelineWorkload<'_> {
                     })?;
                 let mut row = observation.row;
                 let phy_observation =
-                    drive.receive(blocks, observation.snr_db).map_err(|cause| {
-                        EvaluationFailure::Runtime(
-                            PhyTickFailure::new(
-                                execution.scenario_id,
-                                completed_ticks,
-                                ue_id,
-                                cause,
+                    drive
+                        .receive(ue_id, blocks, observation.snr_db)
+                        .map_err(|cause| {
+                            EvaluationFailure::Runtime(
+                                PhyTickFailure::new(
+                                    execution.scenario_id,
+                                    completed_ticks,
+                                    ue_id,
+                                    cause,
+                                )
+                                .into(),
                             )
-                            .into(),
-                        )
-                    })?;
+                        })?;
                 phy_observation.decorate(&mut row);
                 let values = layout
                     .values(&row)

@@ -11,7 +11,7 @@ pub trait DrawStream {
 ///
 /// The stream is the splitmix64 generator: deterministic given its seed,
 /// so a cloned or re-seeded stream replays the identical draw sequence.
-/// A later milestone derives one stream per node from the job seed and the
+/// [`Prng::for_node`] derives one stream per node from the job seed and the
 /// node identity, keeping verdicts independent across nodes while the whole
 /// run stays reproducible from the recorded seed.
 #[derive(Clone)]
@@ -22,6 +22,18 @@ impl Prng {
     /// Bind the stream seed without drawing.
     pub fn new(seed: u64) -> Self {
         Self { state: seed }
+    }
+    /// Derive a per-node stream from the job seed and the node identity.
+    ///
+    /// The seed is the job seed folded with the FNV-1a hash of the node
+    /// identity, so two node identities never share a stream, yet each
+    /// stream reproduces exactly from `(job_seed, node_id)`.
+    pub fn for_node(job_seed: u64, node_id: &str) -> Self {
+        let mut identity: u64 = 0xcbf2_9ce4_8422_2325;
+        for byte in node_id.as_bytes() {
+            identity = (identity ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01B3);
+        }
+        Self::new(job_seed ^ identity)
     }
 }
 impl DrawStream for Prng {

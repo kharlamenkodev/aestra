@@ -2639,6 +2639,145 @@ fn verdict_is_seeded_and_reproducible() {
     );
 }
 
+/// A multi-UE scenario on the MCS 28 mid-waterfall link at the bound static
+/// UE positions, loaded at the one-block-per-tick capacity: the seeded draw
+/// actually decides a verdict every tick, so any cross-UE stream coupling
+/// would surface in the verdict columns.
+fn waterfall_roster(ue_positions: &[(&str, Vec<Value>)]) -> Scenario {
+    let mut scenario = Scenario::roster(ue_positions);
+    scenario.configuration["phy"]["mcs"] = json!(28);
+    scenario.configuration["phy"]["bitrate_bps"] = json!(2048000.0);
+    scenario.configuration["radio"] = json!({"total_conducted_power_dbm": -18.6});
+    scenario
+}
+
+/// One UE's per-row PHY verdict columns inside one scenario: the immutable
+/// scenario-and-identity pair whose observation is the seeded verdict trail.
+struct UeVerdicts<'a> {
+    scenario: &'a Scenario,
+    ue_id: &'a str,
+}
+impl<'a> UeVerdicts<'a> {
+    /// Bind the scenario and the observed UE identity without evaluating.
+    fn new(scenario: &'a Scenario, ue_id: &'a str) -> Self {
+        Self { scenario, ue_id }
+    }
+    /// This UE's verdict cells over every row of the bound scenario.
+    fn cells(&self) -> Vec<Value> {
+        self.scenario
+            .rows()
+            .iter()
+            .filter(|row| row["ue_id"] == json!(self.ue_id))
+            .map(|row| {
+                json!([
+                    row["phy_delivered"],
+                    row["phy_errored"],
+                    row["phy_bler"],
+                    row["phy_offered_bits"],
+                    row["phy_goodput_bits"],
+                ])
+            })
+            .collect()
+    }
+    /// Whether this UE's verdict trail is genuinely draw-driven: at least
+    /// one delivered and one errored block, so an all-zero or all-delivered
+    /// trail — which any shared or misderived stream would also produce —
+    /// cannot pass as independence or reproducibility evidence.
+    fn drawn(&self) -> bool {
+        let cells = self.cells();
+        let summed = |index: usize| {
+            cells
+                .iter()
+                .filter_map(|row| row[index].as_f64())
+                .sum::<f64>()
+        };
+        summed(0) > 0.0 && summed(1) > 0.0
+    }
+}
+
+/// The per-row PHY verdict columns of one retained UE inside a paired
+/// roster, compared against the same UE's standalone scenario under the
+/// identical mid-waterfall load.
+struct UeVerdictPreservation {
+    paired: Scenario,
+    single: Scenario,
+    ue_id: &'static str,
+}
+impl UeVerdictPreservation {
+    /// Bind the paired roster, the standalone scenario and the retained UE.
+    fn new(paired: Scenario, single: Scenario, ue_id: &'static str) -> Self {
+        Self {
+            paired,
+            single,
+            ue_id,
+        }
+    }
+    /// The retained UE's verdict cells inside the paired roster.
+    fn retained_verdicts(&self) -> Vec<Value> {
+        UeVerdicts::new(&self.paired, self.ue_id).cells()
+    }
+    /// Whether the retained UE's paired-roster trail is draw-driven.
+    fn retained_drawn(&self) -> bool {
+        UeVerdicts::new(&self.paired, self.ue_id).drawn()
+    }
+    /// The same UE's verdict cells in its standalone scenario.
+    fn standalone_verdicts(&self) -> Vec<Value> {
+        UeVerdicts::new(&self.single, self.ue_id).cells()
+    }
+}
+
+/// The two mid-waterfall UE positions of the preservation trials: both links
+/// sit on the MCS 28 waterfall, so both verdict columns are draw-driven.
+fn waterfall_pair() -> [(&'static str, Vec<Value>); 2] {
+    [
+        ("ue_1", vec![json!([100.0, 0.0, 1.5]); 200]),
+        ("ue_2", vec![json!([110.0, 0.0, 1.5]); 200]),
+    ]
+}
+
+#[test]
+fn adding_or_removing_a_ue_does_not_change_other_verdicts() {
+    let pair = waterfall_pair();
+    let added = UeVerdictPreservation::new(
+        waterfall_roster(&pair),
+        waterfall_roster(&[pair[0].clone()]),
+        "ue_1",
+    );
+    let removed = UeVerdictPreservation::new(
+        waterfall_roster(&pair),
+        waterfall_roster(&[pair[1].clone()]),
+        "ue_2",
+    );
+    assert_eq!(
+        json!({
+            "added": added.retained_verdicts() == added.standalone_verdicts(),
+            "removed": removed.retained_verdicts() == removed.standalone_verdicts(),
+            "drawn": added.retained_drawn() && removed.retained_drawn(),
+        }),
+        json!({"added": true, "removed": true, "drawn": true}),
+        "each UE draws from its own per-node stream, so adding ue_2 must leave ue_1's \
+         verdict columns unchanged and removing ue_1 must leave ue_2's unchanged, with \
+         both retained trails mixing delivered and errored blocks"
+    );
+}
+
+#[test]
+fn multi_ue_result_reproduces_from_the_seed() {
+    let scenario = waterfall_roster(&waterfall_pair());
+    let every_ue_drawn = ["ue_1", "ue_2"]
+        .into_iter()
+        .all(|ue| UeVerdicts::new(&scenario, ue).drawn());
+    assert_eq!(
+        json!({
+            "reproduced": json!(scenario.rows()) == json!(scenario.rows()),
+            "drawn": every_ue_drawn,
+        }),
+        json!({"reproduced": true, "drawn": true}),
+        "re-running the same multi-UE job must replay every UE's draw-driven verdict \
+         columns from the single recorded seed"
+    );
+}
+
 #[test]
 fn admission_rejects_unknown_phy_scope() {
     let verdict = |field: &str, value: Value| {
