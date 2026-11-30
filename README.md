@@ -5,7 +5,7 @@ Rust workspace for a one-gNodeB, one-UE downlink simulator. The agreed scope is 
 
 Running `sls` (or `sls ui`) opens the **SLS UI** in your default browser through an automatically
 discovered or started shared loopback server, served at `http://localhost:8935` (port
-configurable): pick a project, launch one of the two bundled scenarios, follow progress, cancel,
+configurable): pick a project, launch one of the four bundled scenarios, follow progress, cancel,
 and inspect the frozen configuration and provenance. A succeeded run's result is the job-owned
 CSV file `.sls/jobs/<job-id>.csv` in the project directory, read and plotted offline; results are
 not served over HTTP. Closing a browser tab never stops the server or its jobs; use

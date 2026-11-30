@@ -289,6 +289,17 @@ impl ScenarioCatalog {
                     tags: vec!["timeline", "uma-los", "multi-ue"],
                     text: include_str!("../../../docs/science/reference/two-ue/evaluation.toml"),
                 },
+                ScenarioDefinition {
+                    id: "throughput-falloff",
+                    label: "Throughput Falloff",
+                    description: "A UE moves away from a fixed gNodeB at a full one-block-per-slot \
+                                   downlink load; the delivered goodput falls from 6.1 Mbps to \
+                                   zero as the link SNR crosses the MCS 28 BLER threshold.",
+                    tags: vec!["timeline", "uma-los", "throughput", "pdsch"],
+                    text: include_str!(
+                        "../../../docs/science/reference/throughput-falloff/evaluation.toml"
+                    ),
+                },
             ],
         }
     }

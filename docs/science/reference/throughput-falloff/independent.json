@@ -1,0 +1,261 @@
+{
+  "configuration": {
+    "schema_version": 2,
+    "kind": "link.uma-los.timeline",
+    "carrier_hz": 3500000000,
+    "polarization": "matched-single",
+    "model": {
+      "id": "uma-los-link-budget",
+      "revision": "uma-los-timeline-v3"
+    },
+    "radio": {
+      "subcarrier_spacing_hz": 30000,
+      "channel_bandwidth_hz": 20000000,
+      "total_conducted_power_dbm": 46,
+      "source_temperature_k": 290,
+      "ue_noise_figure_db": 7
+    },
+    "phy": {
+      "channel": "pdsch",
+      "mcs": 28,
+      "tbs_bits": 3072,
+      "seed": 42,
+      "bitrate_bps": 6144000
+    },
+    "nodes": {
+      "gnb": {
+        "panel": {
+          "rows": 4,
+          "columns": 4,
+          "horizontal_spacing_wavelengths": 0.5,
+          "vertical_spacing_wavelengths": 0.5
+        }
+      },
+      "ue": {
+        "panel": {
+          "rows": 1,
+          "columns": 1,
+          "horizontal_spacing_wavelengths": 0.5,
+          "vertical_spacing_wavelengths": 0.5
+        }
+      }
+    }
+  },
+  "precision_digits": 70,
+  "tick_count": 20000,
+  "slot_duration_s": 0.0005,
+  "arithmetic": "mpmath 1.3.0 70-digit; accepted ticket08 Budget generator composed directly on each endpoint geometry",
+  "tolerance_db": "1e-8",
+  "endpoints": {
+    "start": {
+      "tick": 0,
+      "t_s": 0.0,
+      "ue_position_m": [
+        1000.0,
+        0.0,
+        1.5
+      ],
+      "configuration": {
+        "schema_version": 2,
+        "kind": "link.uma-los.timeline",
+        "carrier_hz": 3500000000,
+        "polarization": "matched-single",
+        "model": {
+          "id": "uma-los-link-budget",
+          "revision": "uma-los-timeline-v3"
+        },
+        "radio": {
+          "subcarrier_spacing_hz": 30000,
+          "channel_bandwidth_hz": 20000000,
+          "total_conducted_power_dbm": 46,
+          "source_temperature_k": 290,
+          "ue_noise_figure_db": 7
+        },
+        "phy": {
+          "channel": "pdsch",
+          "mcs": 28,
+          "tbs_bits": 3072,
+          "seed": 42,
+          "bitrate_bps": 6144000
+        },
+        "nodes": {
+          "gnb": {
+            "panel": {
+              "rows": 4,
+              "columns": 4,
+              "horizontal_spacing_wavelengths": 0.5,
+              "vertical_spacing_wavelengths": 0.5
+            }
+          },
+          "ue": {
+            "panel": {
+              "rows": 1,
+              "columns": 1,
+              "horizontal_spacing_wavelengths": 0.5,
+              "vertical_spacing_wavelengths": 0.5
+            }
+          }
+        },
+        "gnb": {
+          "panel": {
+            "rows": 4,
+            "columns": 4,
+            "horizontal_spacing_wavelengths": 0.5,
+            "vertical_spacing_wavelengths": 0.5
+          },
+          "position_m": [
+            0,
+            0,
+            25
+          ],
+          "orientation": {
+            "bearing_deg": 0,
+            "downtilt_deg": 0,
+            "slant_deg": 0
+          }
+        },
+        "ue": {
+          "panel": {
+            "rows": 1,
+            "columns": 1,
+            "horizontal_spacing_wavelengths": 0.5,
+            "vertical_spacing_wavelengths": 0.5
+          },
+          "position_m": [
+            1000.0,
+            0.0,
+            1.5
+          ],
+          "orientation": {
+            "bearing_deg": 0,
+            "downtilt_deg": 0,
+            "slant_deg": 0
+          }
+        }
+      },
+      "expected": {
+        "path_loss_db": "109.411894774695001620958787673359436891027945813901265997258750842886",
+        "gnb": {
+          "element_gain_dbi": "7.994852745195911867224537765755794223050100483701909941875603563733452",
+          "array_power_gain_linear": "16.0",
+          "total_gain_dbi": "20.03605257175515967577409355473551529377769574218625159429270200881778"
+        },
+        "ue": {
+          "element_gain_dbi": "-22.0",
+          "array_power_gain_linear": "1.0",
+          "total_gain_dbi": "-22.0"
+        },
+        "received_signal_dbm": "-65.37584220293984194518469411862392159725025007171501440296604883406822",
+        "received_signal_w": "0.0000000002900118740390044420014672853769201359174289570504958786684595696294099",
+        "noise_dbm": "-93.96488723758829246468366678614536994442140564534137280264056766659683",
+        "noise_w": "0.0000000000004013389186937507147487642562097378240416151035286014086766582604099103",
+        "snr_db": "28.58904503464845051949897266752144834717115557362635839967451883252861"
+      }
+    },
+    "end": {
+      "tick": 19999,
+      "t_s": 9.9995,
+      "ue_position_m": [
+        2500.0,
+        0.0,
+        1.5
+      ],
+      "configuration": {
+        "schema_version": 2,
+        "kind": "link.uma-los.timeline",
+        "carrier_hz": 3500000000,
+        "polarization": "matched-single",
+        "model": {
+          "id": "uma-los-link-budget",
+          "revision": "uma-los-timeline-v3"
+        },
+        "radio": {
+          "subcarrier_spacing_hz": 30000,
+          "channel_bandwidth_hz": 20000000,
+          "total_conducted_power_dbm": 46,
+          "source_temperature_k": 290,
+          "ue_noise_figure_db": 7
+        },
+        "phy": {
+          "channel": "pdsch",
+          "mcs": 28,
+          "tbs_bits": 3072,
+          "seed": 42,
+          "bitrate_bps": 6144000
+        },
+        "nodes": {
+          "gnb": {
+            "panel": {
+              "rows": 4,
+              "columns": 4,
+              "horizontal_spacing_wavelengths": 0.5,
+              "vertical_spacing_wavelengths": 0.5
+            }
+          },
+          "ue": {
+            "panel": {
+              "rows": 1,
+              "columns": 1,
+              "horizontal_spacing_wavelengths": 0.5,
+              "vertical_spacing_wavelengths": 0.5
+            }
+          }
+        },
+        "gnb": {
+          "panel": {
+            "rows": 4,
+            "columns": 4,
+            "horizontal_spacing_wavelengths": 0.5,
+            "vertical_spacing_wavelengths": 0.5
+          },
+          "position_m": [
+            0,
+            0,
+            25
+          ],
+          "orientation": {
+            "bearing_deg": 0,
+            "downtilt_deg": 0,
+            "slant_deg": 0
+          }
+        },
+        "ue": {
+          "panel": {
+            "rows": 1,
+            "columns": 1,
+            "horizontal_spacing_wavelengths": 0.5,
+            "vertical_spacing_wavelengths": 0.5
+          },
+          "position_m": [
+            2500.0,
+            0.0,
+            1.5
+          ],
+          "orientation": {
+            "bearing_deg": 0,
+            "downtilt_deg": 0,
+            "slant_deg": 0
+          }
+        }
+      },
+      "expected": {
+        "path_loss_db": "125.3254671143509479652975717234339868345849453245869089057669356286518",
+        "gnb": {
+          "element_gain_dbi": "7.999176184568255108090106942834518378775870892303645742023744991355909",
+          "array_power_gain_linear": "16.0",
+          "total_gain_dbi": "20.04037601112750291663966273181423944950346615078798739444084343644024"
+        },
+        "ue": {
+          "element_gain_dbi": "-22.0",
+          "array_power_gain_linear": "1.0",
+          "total_gain_dbi": "-22.0"
+        },
+        "received_signal_dbm": "-81.28509110322344504865790899161974738508147917379892151132609219221156",
+        "received_signal_w": "0.000000000007438594585865150675419042125453980306649737516068760222683262105761318",
+        "noise_dbm": "-93.96488723758829246468366678614536994442140564534137280264056766659683",
+        "noise_w": "0.0000000000004013389186937507147487642562097378240416151035286014086766582604099103",
+        "snr_db": "12.67979613436484741602575779452562255933992647154245129131447547438526"
+      }
+    }
+  }
+}

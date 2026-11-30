@@ -1,7 +1,7 @@
 # SLS local server API v1
 
 Status: current build. The server-owned timeline scenario is the only public job
-admission: a client launches one of the three bundled scenarios by id through the
+admission: a client launches one of the four bundled scenarios by id through the
 scenario route, follows the job to a terminal state, and reads the result as the
 job-owned CSV file in the project's job store. Results are never served over
 HTTP. The browser is the sole interactive user surface; the CLI is `sls ui` plus
@@ -20,7 +20,7 @@ submission (`POST /v1/projects/{project_id}/jobs`), tick upload
 | GET    | `/v1/health`                                             | 200 `{status: "ready", server_id: UUID}`                                           |
 | GET    | `/v1/server`                                             | Boot UUID, build version, API major 1, ready state, capability flags               |
 | GET    | `/v1/openapi.json`                                       | This build's OpenAPI 3.1 document as JSON                                          |
-| GET    | `/v1/scenarios`                                          | Metadata-only catalog of the three bundled timeline scenarios                      |
+| GET    | `/v1/scenarios`                                          | Metadata-only catalog of the four bundled timeline scenarios                       |
 | GET    | `/v1/fs`                                                 | Read-only directory listing for the project picker; defaults to the user's home    |
 | POST   | `/v1/projects`                                           | `{root: "/absolute/existing/directory"}`; 201 on first registration, 200 on reopen |
 | GET    | `/v1/projects/{project_id}`                              | Project UUID, canonical root, UTC RFC 3339 created_at                              |

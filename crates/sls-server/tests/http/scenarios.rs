@@ -6,10 +6,11 @@
 //! reference samples, each launched by its catalog ID.
 //!
 //! Deep suite: the launch tests below run the committed 20 000-tick
-//! move-away, 30 000-tick perpendicular-crossing and 20 000-tick two-UE
-//! scenarios through the real service code (the independence test launches
-//! move-away twice, the parity test additionally reads the full result table,
-//! the crossing and two-UE tests read the full result tables), so they are
+//! move-away, 30 000-tick perpendicular-crossing, 20 000-tick two-UE and
+//! 20 000-tick throughput-falloff scenarios through the real service code
+//! (the independence test launches move-away twice, the parity test
+//! additionally reads the full result table, the crossing, two-UE and
+//! throughput-falloff tests read the full result tables), so they are
 //! classified deep (a full process/resource check), not fast isolated checks;
 //! the catalog listing and lifecycle-shape tests are fast.
 
@@ -79,14 +80,14 @@ impl CatalogService {
 }
 
 #[test]
-fn lists_exactly_three_scenarios() {
+fn lists_exactly_four_scenarios() {
     let service = CatalogService::launch().expect("launch catalog service");
     let body = service.list().expect("list scenarios");
     let items = body.as_array().expect("scenario list array");
     assert_eq!(
         items.len(),
-        3,
-        "the catalog must list exactly three scenarios"
+        4,
+        "the catalog must list exactly four scenarios"
     );
 }
 
@@ -199,7 +200,8 @@ fn lists_every_bundled_scenario_id() {
     assert!(
         ids.contains(&"move-away")
             && ids.contains(&"perpendicular-crossing")
-            && ids.contains(&"two-ue"),
+            && ids.contains(&"two-ue")
+            && ids.contains(&"throughput-falloff"),
         "every bundled scenario id must be present; observed {ids:?}"
     );
 }
@@ -225,6 +227,7 @@ fn reports_the_committed_tick_and_ue_counts() {
             ("move-away", 20_000, 1),
             ("perpendicular-crossing", 30_000, 1),
             ("two-ue", 20_000, 2),
+            ("throughput-falloff", 20_000, 1),
         ],
         "each bundled id must report its own committed tick count and roster-derived UE count"
     );
@@ -959,6 +962,139 @@ fn keeps_the_stationary_ue_observations_constant_over_the_run() {
          observed first {:.12} dB, last {:.12} dB",
         stationary[0],
         stationary.last().copied().unwrap_or(f64::NAN)
+    );
+}
+
+const THROUGHPUT_FALLOFF_TICKS: usize = 20_000;
+
+/// The first and last row of one launched throughput-falloff run: the
+/// delivered and errored block counts and the goodput bits at both ends.
+struct ThroughputFalloffEdges {
+    evidence: Value,
+}
+
+impl ThroughputFalloffEdges {
+    fn observed() -> Result<Self, Failure> {
+        let mut service = ServiceBoot::new("sls throughput-falloff scenario").start()?;
+        let project = service.open_project()?;
+        let job = project.launch("throughput-falloff")?;
+        let terminal = job.terminal()?;
+        if terminal["state"] != json!("succeeded") {
+            return Err(format!(
+                "launched throughput-falloff scenario did not succeed: {terminal}"
+            )
+            .into());
+        }
+        let rows = job.csv().observed()?.rows().to_vec();
+        let edge = |row: &Value| {
+            json!({
+                "delivered": row["phy_delivered"],
+                "errored": row["phy_errored"],
+                "goodput_bits": row["phy_goodput_bits"],
+            })
+        };
+        Ok(Self {
+            evidence: json!({
+                "rows": rows.len(),
+                "first": edge(&rows[0]),
+                "last": edge(&rows[THROUGHPUT_FALLOFF_TICKS - 1]),
+            }),
+        })
+    }
+}
+
+#[test]
+fn falls_from_full_goodput_to_zero_over_the_run() {
+    let edges =
+        ThroughputFalloffEdges::observed().expect("launch throughput-falloff and read its edges");
+    assert_eq!(
+        edges.evidence,
+        json!({
+            "rows": THROUGHPUT_FALLOFF_TICKS,
+            "first": {"delivered": 1.0, "errored": 0.0, "goodput_bits": 3072.0},
+            "last": {"delivered": 0.0, "errored": 1.0, "goodput_bits": 0.0},
+        }),
+        "the first tick must deliver the full 3072-bit block and the last must error, \
+         falling the delivered goodput from 6.144 Mbps to zero"
+    );
+}
+
+/// The committed throughput-falloff independent reference's expected SNR at
+/// both trajectory ends, in dB.
+struct ThroughputFalloffReference {
+    start_db: f64,
+    end_db: f64,
+}
+
+impl ThroughputFalloffReference {
+    fn committed() -> Self {
+        let reference: Value = serde_json::from_slice(
+            &std::fs::read(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../docs/science/reference/throughput-falloff/independent.json"),
+            )
+            .expect("read the committed throughput-falloff independent reference"),
+        )
+        .expect("decode the committed throughput-falloff independent reference");
+        let snr_db = |endpoint: &str| {
+            reference["endpoints"][endpoint]["expected"]["snr_db"]
+                .as_str()
+                .expect("reference snr_db")
+                .parse::<f64>()
+                .expect("reference snr_db decimal")
+        };
+        Self {
+            start_db: snr_db("start"),
+            end_db: snr_db("end"),
+        }
+    }
+}
+
+/// The observed SNR of one launched throughput-falloff run at both ends.
+struct LaunchedThroughputFalloffSnr {
+    start_db: f64,
+    end_db: f64,
+}
+
+impl LaunchedThroughputFalloffSnr {
+    fn observed() -> Result<Self, Failure> {
+        let mut service = ServiceBoot::new("sls throughput-falloff scenario").start()?;
+        let project = service.open_project()?;
+        let job = project.launch("throughput-falloff")?;
+        let terminal = job.terminal()?;
+        if terminal["state"] != json!("succeeded") {
+            return Err(format!(
+                "launched throughput-falloff scenario did not succeed: {terminal}"
+            )
+            .into());
+        }
+        let rows = job.csv().observed()?.rows().to_vec();
+        Ok(Self {
+            start_db: rows[0]["snr_db"]
+                .as_f64()
+                .ok_or("first row snr_db missing")?,
+            end_db: rows[THROUGHPUT_FALLOFF_TICKS - 1]["snr_db"]
+                .as_f64()
+                .ok_or("last row snr_db missing")?,
+        })
+    }
+}
+
+#[test]
+fn matches_the_committed_independent_reference_snr_at_both_ends() {
+    let reference = ThroughputFalloffReference::committed();
+    let launched = LaunchedThroughputFalloffSnr::observed()
+        .expect("launch throughput-falloff and read the SNR at both ends");
+    assert_eq!(
+        json!({
+            "start_within_tolerance": (launched.start_db - reference.start_db).abs()
+                <= REFERENCE_TOLERANCE_DB,
+            "end_within_tolerance": (launched.end_db - reference.end_db).abs()
+                <= REFERENCE_TOLERANCE_DB
+        }),
+        json!({"start_within_tolerance": true, "end_within_tolerance": true}),
+        "the two-sample SNR spot check at both ends must match the committed \
+         independent reference within {REFERENCE_TOLERANCE_DB} dB"
     );
 }
 

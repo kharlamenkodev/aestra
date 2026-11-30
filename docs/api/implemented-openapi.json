@@ -450,7 +450,9 @@
               "type": "string",
               "enum": [
                 "move-away",
-                "perpendicular-crossing"
+                "perpendicular-crossing",
+                "two-ue",
+                "throughput-falloff"
               ]
             },
             "description": "Id of one bundled scenario from GET /v1/scenarios."
