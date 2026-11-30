@@ -81,7 +81,44 @@ Notes for the implementer:
 
 ## Acceptance criteria & definition of done
 
-- [ ] The BLER lookup matches independent reference data within tolerance (no self-comparison).
-- [ ] Boundary/rejection, traffic-load, and reproducibility coverage exist at the public core and HTTP boundaries.
-- [ ] The deterministic-given-a-seed guarantee is observable end-to-end; the seed is in provenance.
-- [ ] Full `mise run ci` is green with the EO/Angry Tests review recorded.
+- [x] The BLER lookup matches independent reference data within tolerance (no self-comparison).
+- [x] Boundary/rejection, traffic-load, and reproducibility coverage exist at the public core and HTTP boundaries.
+- [x] The deterministic-given-a-seed guarantee is observable end-to-end; the seed is in provenance.
+- [x] Full `mise run ci` is green with the EO/Angry Tests review recorded.
+
+## Verification record
+
+- **Independent route.** `docs/science/reference/pdsch-bler/reference.py` (Python standard
+  library only) derives 156 saturated anchor points — one per generated curve at each SNR
+  grid endpoint — from AWGN capacity with the strong converse, quantified by the
+  Polyanskiy–Poor–Verdú finite-blocklength refinement. It imports no Sionna code, model, or
+  Monte Carlo and no production lookup equations; the tightest margins (0.3527 bits/use at
+  −10 dB, 4.4171 bits/use at +30 dB) and their Gaussian Q-function deviation upper bounds
+  (1e-158, 1e-754) are committed in `reference-observations.json` under `certification`,
+  two orders under the 1e-6 tolerance. `bler_lookup_matches_the_independent_reference`
+  drives the production `BlerCurveRepository` at all 156 points.
+- **Boundaries.** The anchors pin every in-range grid endpoint across all 78 curves;
+  `bler_lookup_rejects_snr_just_outside_the_grid` and
+  `bler_lookup_rejects_the_neighbouring_mcs_and_tbs` reject just-outside inputs at the core
+  boundary, alongside the existing MCS/TBS/channel rejections. At the HTTP boundary the
+  seeded columns, seed, and curve version are observed on launched jobs; out-of-scope PHY
+  input cannot reach HTTP admission because the API launches only server-owned catalog
+  scenarios (admission rejects unknown PHY scope before any job exists, covered by
+  `admission_rejects_unknown_phy_scope` at the admission boundary).
+- **Traffic and reproducibility.** The committed scenario fixture
+  `crates/sls-server/tests/fixtures/phy-traffic.json` (static mid-waterfall MCS 28 link at
+  exactly the one-block-per-slot capacity) drives
+  `committed_phy_traffic_scenario_exercises_the_seeded_waterfall` (one seeded verdict per
+  tick, goodput = delivered bits) and
+  `committed_phy_traffic_scenario_replays_from_its_recorded_seed`; the existing
+  below/near/above-capacity trials cover goodput scaling and saturation. Through the HTTP
+  API, `a_relaunched_scenario_replays_its_seeded_columns` re-launches the seeded catalog
+  scenario and replays identical per-row PHY columns under the recorded seed.
+- **EO/Angry Tests review.** New tests follow the existing fixtures: immutable composed
+  fixture objects with code-free constructors (`IndependentReference`,
+  `Scenario::committed_phy_traffic`, `RelaunchedPhy` mirroring `LaunchedPhy`), behavioral
+  observation methods instead of getters, one assertion expression per test, one
+  contracted behavior per assertion, fixture-owned committed observations, and independent
+  temporary resources per launch. No production code changed.
+- **Full gate.** `mise run ci` PASS after the final edit; stage log at
+  `target/ci/stages.tsv`.

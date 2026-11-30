@@ -452,6 +452,63 @@ fn a_launched_scenario_carries_seeded_phy_and_traffic_columns() {
     );
 }
 
+/// Two launches of the same seeded catalog scenario observed through the HTTP
+/// API: the per-row PHY verdict cells of both runs plus the resolved seeds,
+/// compared for replay.
+struct RelaunchedPhy {
+    evidence: Value,
+}
+impl RelaunchedPhy {
+    fn observed() -> Result<Self, Failure> {
+        let mut service = ServiceBoot::new("sls scenario").start()?;
+        let project = service.open_project()?;
+        let mut runs = Vec::new();
+        let mut seeds = Vec::new();
+        for _ in 0..2 {
+            let job = project.launch("move-away")?;
+            let terminal = job.terminal()?;
+            if terminal["state"] != json!("succeeded") {
+                return Err(format!("launched scenario did not succeed: {terminal}").into());
+            }
+            let csv = job.csv().observed()?;
+            runs.push(
+                csv.rows()
+                    .iter()
+                    .map(|row| {
+                        json!([
+                            row["phy_delivered"],
+                            row["phy_errored"],
+                            row["phy_bler"],
+                            row["phy_offered_bits"],
+                            row["phy_goodput_bits"],
+                        ])
+                    })
+                    .collect::<Vec<_>>(),
+            );
+            seeds.push(terminal["configuration"]["phy"]["seed"].clone());
+        }
+        Ok(Self {
+            evidence: json!({
+                "replayed": runs[0] == runs[1],
+                "rows": runs[0].len(),
+                "seeds": seeds,
+            }),
+        })
+    }
+}
+
+#[test]
+fn a_relaunched_scenario_replays_its_seeded_columns() {
+    let evidence =
+        RelaunchedPhy::observed().expect("launch move-away twice and compare its PHY columns");
+    assert_eq!(
+        evidence.evidence,
+        json!({"replayed": true, "rows": MOVE_AWAY_TICKS, "seeds": [42, 42]}),
+        "re-launching the same seeded scenario through the HTTP API must replay identical \
+         per-row PHY verdict columns under the single recorded seed"
+    );
+}
+
 #[test]
 fn records_scenario_id_and_label_on_the_job() {
     let mut service = ServiceBoot::new("sls scenario")

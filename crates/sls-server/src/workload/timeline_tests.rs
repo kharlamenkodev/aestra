@@ -2639,6 +2639,70 @@ fn verdict_is_seeded_and_reproducible() {
     );
 }
 
+impl Scenario {
+    /// The committed PHY + traffic acceptance fixture: one static UE at
+    /// 100 m, mid-waterfall on the MCS 28 curve, loaded at exactly the
+    /// one-block-per-slot capacity, so every tick draws a seeded verdict.
+    fn committed_phy_traffic() -> Self {
+        let fixture: Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/phy-traffic.json"))
+                .expect("committed PHY traffic scenario fixture");
+        Self {
+            configuration: fixture["configuration"].clone(),
+            ticks: fixture["ticks"].clone(),
+        }
+    }
+}
+
+#[test]
+fn committed_phy_traffic_scenario_exercises_the_seeded_waterfall() {
+    let scenario = Scenario::committed_phy_traffic();
+    let verdicts = UeVerdicts::new(&scenario, "ue");
+    let cells = verdicts.cells();
+    let summed = |index: usize| {
+        cells
+            .iter()
+            .filter_map(|row| row[index].as_f64())
+            .sum::<f64>()
+    };
+    assert_eq!(
+        json!({
+            "ticks": cells.len(),
+            "one_verdict_per_tick": cells.iter().all(|row| {
+                row[3] == json!(1024.0)
+                    && row[0].as_f64().unwrap_or(0.0) + row[1].as_f64().unwrap_or(0.0) == 1.0
+            }),
+            "drawn": verdicts.drawn(),
+            "goodput_minus_delivered_bits": summed(4) - 1024.0 * summed(0),
+        }),
+        json!({
+            "ticks": 64,
+            "one_verdict_per_tick": true,
+            "drawn": true,
+            "goodput_minus_delivered_bits": 0.0,
+        }),
+        "the committed scenario must offer exactly one whole block per tick at capacity, \
+         decide every block by the seeded draw in both directions, and account goodput as \
+         exactly the delivered block bits"
+    );
+}
+
+#[test]
+fn committed_phy_traffic_scenario_replays_from_its_recorded_seed() {
+    let first = Scenario::committed_phy_traffic();
+    let second = Scenario::committed_phy_traffic();
+    assert_eq!(
+        json!({
+            "replayed": json!(first.rows()) == json!(second.rows()),
+            "seed": first.configuration()["phy"]["seed"],
+            "curve_version": first.provenance()["bler_curves"]["version"],
+        }),
+        json!({"replayed": true, "seed": 42, "curve_version": "pdsch-bler-v1"}),
+        "re-running the committed seeded scenario must replay identical rows, and the \
+         resolved configuration and provenance must record the seed and curve version"
+    );
+}
+
 /// A multi-UE scenario on the MCS 28 mid-waterfall link at the bound static
 /// UE positions, loaded at the one-block-per-tick capacity: the seeded draw
 /// actually decides a verdict every tick, so any cross-UE stream coupling

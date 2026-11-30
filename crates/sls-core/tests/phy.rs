@@ -1,5 +1,5 @@
 //! PHY stack, channel-aware BLER lookup, seeded verdict, and CBR load contracts.
-use serde_json::Value;
+use serde_json::{Value, json};
 use sls_core::{
     Antenna, ArrayLink, BlerCurve, BlerCurveRepository, BudgetRadio, CbrTrafficSource,
     CurveFamilies, DownlinkLoad, DrawStream, LinkBudget, Node, Orientation, Panel, Parameters,
@@ -147,6 +147,105 @@ fn bler_lookup_rejects_an_ungenerated_tbs() {
         CommittedCurves::repository().bler(PhyChannel::Pdsch, 0.0, 3, 4096),
         Err(PhyError::Tbs(4096)),
         "a TBS outside the generated block-size set must be rejected"
+    );
+}
+
+/// The committed analytic anchor observations: one saturated BLER point per
+/// generated curve at each SNR grid endpoint, produced by the independent
+/// capacity route of `docs/science/reference/pdsch-bler/reference.py`.
+struct IndependentReference;
+impl IndependentReference {
+    fn data() -> Value {
+        serde_json::from_str(include_str!(
+            "../../../docs/science/reference/pdsch-bler/reference-observations.json"
+        ))
+        .expect("committed reference observations")
+    }
+    /// The number of committed anchor points: one per generated curve at each
+    /// of the two SNR grid endpoints.
+    fn point_count() -> usize {
+        Self::data()["points"].as_array().expect("points").len()
+    }
+    /// Every anchor point where the production lookup disagrees with the
+    /// independent observation beyond the committed tolerance.
+    fn disagreements() -> Vec<Value> {
+        let data = Self::data();
+        let tolerance = data["tolerance"]["bler_abs"]
+            .as_f64()
+            .expect("absolute tolerance");
+        let repository = CommittedCurves::repository();
+        data["points"]
+            .as_array()
+            .expect("points")
+            .iter()
+            .filter_map(|point| {
+                let mcs = u8::try_from(point["mcs"].as_u64().expect("mcs")).expect("bounded mcs");
+                let tbs = point["tbs"].as_u64().expect("tbs");
+                let snr_db = point["snr_db"].as_f64().expect("snr");
+                let expected = point["bler"].as_f64().expect("bler");
+                match repository.bler(PhyChannel::Pdsch, snr_db, mcs, tbs) {
+                    Ok(observed) if (observed - expected).abs() <= tolerance => None,
+                    observed => Some(json!({
+                        "mcs": mcs,
+                        "tbs": tbs,
+                        "snr_db": snr_db,
+                        "expected": expected,
+                        "observed": format!("{observed:?}"),
+                    })),
+                }
+            })
+            .collect()
+    }
+}
+
+#[test]
+fn bler_lookup_matches_the_independent_reference() {
+    assert_eq!(
+        json!({
+            "points": IndependentReference::point_count(),
+            "disagreements": IndependentReference::disagreements(),
+        }),
+        json!({"points": 156, "disagreements": []}),
+        "every one of the 26 x 3 generated curves must agree with the independent analytic \
+         capacity anchors at both SNR grid endpoints within the committed tolerance, so a \
+         lookup against a wrong curve, axis, or grid cannot pass by self-comparison"
+    );
+}
+
+#[test]
+fn bler_lookup_rejects_snr_just_outside_the_grid() {
+    assert_eq!(
+        (
+            CommittedCurves::repository().bler(PhyChannel::Pdsch, -10.0000000001, 3, 1024),
+            CommittedCurves::repository().bler(PhyChannel::Pdsch, 30.0000000001, 28, 3072),
+        ),
+        (
+            Err(PhyError::Snr {
+                observed: -10.0000000001,
+                minimum: -10.0,
+                maximum: 30.0,
+            }),
+            Err(PhyError::Snr {
+                observed: 30.0000000001,
+                minimum: -10.0,
+                maximum: 30.0,
+            }),
+        ),
+        "an SNR one ten-billionth of a decibel beyond either grid endpoint must be \
+         rejected, so the accepted boundary is exactly the generated grid"
+    );
+}
+
+#[test]
+fn bler_lookup_rejects_the_neighbouring_mcs_and_tbs() {
+    assert_eq!(
+        (
+            CommittedCurves::repository().bler(PhyChannel::Pdsch, 0.0, 29, 1024),
+            CommittedCurves::repository().bler(PhyChannel::Pdsch, 0.0, 3, 3073),
+        ),
+        (Err(PhyError::Mcs(29)), Err(PhyError::Tbs(3073))),
+        "the immediate neighbours of the generated MCS and TBS extremes must be rejected \
+         explicitly, never silently mapped onto the boundary curves"
     );
 }
 

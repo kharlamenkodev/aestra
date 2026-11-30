@@ -76,6 +76,38 @@ CPython 3.12.3, sionna 2.2.0, sionna-rt 2.2.0, torch 2.15.0, numpy 2.5.5, scipy 
   SNR `10*log10(2^(qm*rate) - 1)` minus a 1 dB margin; no code beats capacity.
 
 The `subset` section records the crossing and capacity SNRs for one QPSK, one 16-QAM, and
-one 64-QAM curve at TBS 2048 as an at-a-glance sanity table. A full independent-reference
-acceptance against a published AWGN BLER dataset is deferred to a later ticket; these
-checks are structural and analytic, not a conformance calibration.
+one 64-QAM curve at TBS 2048 as an at-a-glance sanity table. These checks are structural
+and analytic, not a conformance calibration; the independent acceptance of the lookup
+against committed reference observations is described next.
+
+## Independent reference observations
+
+`reference-observations.json` is the committed independent acceptance data for the runtime
+BLER lookup: 156 saturated anchor points, one per generated curve at each SNR grid
+endpoint (−10 dB: BLER 1.0; +30 dB: BLER 0.0), with an absolute tolerance of 1e-6.
+`reference.py` derives them analytically — AWGN capacity with the strong converse,
+quantified by the Polyanskiy–Poor–Verdú finite-blocklength refinement and its Gaussian
+Q-function upper bound — using only the Python standard library and the pinned
+TS 38.214 Table 1 operating-point table (`mcs_table.py`). It imports no Sionna code,
+model, or Monte Carlo and no production lookup equations, so agreement between the
+committed Sionna curves and these anchors is evidence about the curve data and the
+lookup, never a self-comparison.
+
+At −10 dB every operating point transmits at least 0.3527 bits per channel use above
+capacity (MCS 3, TBS 1024) and at +30 dB at least 4.4171 bits per channel use below it
+(MCS 28, TBS 2048); the generator records these tightest margins and their Q-function
+deviation upper bounds (10⁻¹⁵⁸ and 10⁻⁷⁵⁴) in the artifact's `certification` section and
+refuses to write the file unless every point's bound sits at least two orders of
+magnitude under the tolerance. No receiver implementation can deviate from these
+anchors, so they pin the lookup's curve selection, axis, and grid boundaries across all
+78 curves; the mid-waterfall points between them remain seeded Monte Carlo estimates
+covered by the structural cross-checks above. The Rust acceptance test
+`bler_lookup_matches_the_independent_reference` (in `crates/sls-core/tests/phy.rs`)
+drives the production `BlerCurveRepository` at every committed point.
+
+Reproduction (standard library only, seconds):
+
+```sh
+python3 docs/science/reference/pdsch-bler/reference.py
+git diff --exit-code docs/science/reference/pdsch-bler/reference-observations.json
+```

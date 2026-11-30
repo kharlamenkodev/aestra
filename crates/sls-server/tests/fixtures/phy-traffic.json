@@ -1,0 +1,1704 @@
+{
+  "description": "Committed PHY + traffic acceptance scenario: one static UE at 100 m under a conducted power that places the link-budget SNR mid-waterfall on the MCS 28 / TBS 1024 curve, loaded at exactly the one-block-per-slot CBR capacity, so every one of the 64 ticks draws a seeded verdict.",
+  "configuration": {
+    "schema_version": 2,
+    "carrier_hz": 3500000000.0,
+    "model": {
+      "id": "uma-los-link-budget"
+    },
+    "radio": {
+      "total_conducted_power_dbm": -18.6
+    },
+    "phy": {
+      "channel": "pdsch",
+      "mcs": 28,
+      "tbs_bits": 1024,
+      "seed": 42,
+      "bitrate_bps": 2048000.0
+    },
+    "nodes": {
+      "gnb": {
+        "panel": {
+          "rows": 4,
+          "columns": 4,
+          "horizontal_spacing_wavelengths": 0.5,
+          "vertical_spacing_wavelengths": 0.5
+        }
+      },
+      "ue": {
+        "panel": {
+          "rows": 1,
+          "columns": 1,
+          "horizontal_spacing_wavelengths": 0.5,
+          "vertical_spacing_wavelengths": 0.5
+        }
+      }
+    }
+  },
+  "ticks": [
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    },
+    {
+      "gnb": {
+        "position_m": [
+          0.0,
+          0.0,
+          25.0
+        ],
+        "orientation": {
+          "bearing_deg": 0.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      },
+      "ue": {
+        "position_m": [
+          100.0,
+          0.0,
+          1.5
+        ],
+        "orientation": {
+          "bearing_deg": 180.0,
+          "downtilt_deg": 0.0,
+          "slant_deg": 0.0
+        }
+      }
+    }
+  ]
+}
