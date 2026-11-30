@@ -127,7 +127,7 @@ impl StoredRun<'_> {
                 return Err("persisted ue_count differs from the node roster".into());
             }
         }
-        let mut expected = workload.provenance();
+        let mut expected = workload.provenance()?;
         expected
             .as_object_mut()
             .ok_or("invalid provenance contract")?

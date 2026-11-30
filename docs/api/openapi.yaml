@@ -2258,6 +2258,28 @@ components:
           type: number
         noise_equivalent_bandwidth_hz:
           type: number
+        phy_delivered:
+          type: integer
+          minimum: 0
+          description: Transport blocks delivered by the UE PHY on this link in this tick.
+        phy_errored:
+          type: integer
+          minimum: 0
+          description: Transport blocks errored by the seeded miss-detection draw in this tick.
+        phy_bler:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: Mean looked-up BLER of the tick's blocks; 0 when no block was offered.
+        phy_offered_bits:
+          type: integer
+          minimum: 0
+          description: Bits offered by the constant-bitrate source this tick, at most the
+            one-block per-slot capacity.
+        phy_goodput_bits:
+          type: integer
+          minimum: 0
+          description: Bits delivered this tick, the delivered transport-block sizes summed.
         bandwidth_convention:
           const: matched-rectangular-channel-v1
         noise_convention:
@@ -2280,6 +2302,11 @@ components:
         - snr_db
         - signal_integration_bandwidth_hz
         - noise_equivalent_bandwidth_hz
+        - phy_delivered
+        - phy_errored
+        - phy_bler
+        - phy_offered_bits
+        - phy_goodput_bits
         - bandwidth_convention
         - noise_convention
       additionalProperties: false
@@ -2312,6 +2339,8 @@ components:
           const: matched-single
         radio:
           $ref: "#/components/schemas/ResolvedBudgetRadio"
+        phy:
+          $ref: "#/components/schemas/TimelineResolvedPhy"
         nodes:
           type: object
           properties:
@@ -2337,6 +2366,7 @@ components:
         - carrier_hz
         - polarization
         - radio
+        - phy
         - nodes
       additionalProperties: false
       description: Deterministic frozen snapshot of the validated scenario; identical bytes on
@@ -2346,6 +2376,41 @@ components:
         position and orientation of every node in every frame; they are read one at a time during execution;
         no per-job tick store is materialized. At admission the server records the known tick_count and
         the roster-derived ue_count under configuration.
+    TimelineResolvedPhy:
+      type: object
+      properties:
+        channel:
+          const: pdsch
+          description: The physical channel of the downlink load; only the generated PDSCH
+            curve family is admitted.
+        mcs:
+          type: integer
+          description: The TS 38.214 Table 1 MCS index; only indices with a generated BLER
+            curve are admitted.
+        tbs_bits:
+          type: integer
+          minimum: 1
+          description: The transport-block size in bits; only generated block sizes are
+            admitted.
+        seed:
+          type: integer
+          minimum: 0
+          description: The seeded-draw seed; every node's PRNG stream derives from it and its
+            node identity, so a re-run reproduces identical verdicts.
+        bitrate_bps:
+          type: number
+          exclusiveMinimum: 0
+          description: The constant-bitrate downlink load in bits per second, immutable per
+            job; a load above the per-slot capacity saturates at capacity.
+      required:
+        - channel
+        - mcs
+        - tbs_bits
+        - seed
+        - bitrate_bps
+      additionalProperties: false
+      description: The immutable per-job PHY and traffic configuration admitted against the
+        generated curve family.
     TimelineResolvedNode:
       type: object
       properties:
@@ -2391,6 +2456,30 @@ components:
           const: slot-aligned-ticks-v1
         link_interpretation:
           const: independent-full-power-links-v1
+        bler_curves:
+          type: object
+          properties:
+            channel:
+              const: PDSCH
+            version:
+              type: string
+              minLength: 1
+              description: The generator version of the committed BLER curve data.
+            source:
+              const: docs/science/reference/pdsch-bler/bler-curves.json
+            generator:
+              type: object
+              description: The complete offline generator provenance recorded in the committed
+                curve document (Sionna version, MCS table, coding, receiver assumptions,
+                supported MCS/TBS sets, SNR grid, Monte Carlo budget and tolerance). A lookup
+                outside the generated grid is rejected and fails the job; nothing is
+                extrapolated.
+          required:
+            - channel
+            - version
+            - source
+            - generator
+          additionalProperties: false
       required:
         - engine_version
         - model_id
@@ -2406,10 +2495,12 @@ components:
         - references
         - time_convention
         - link_interpretation
+        - bler_curves
       additionalProperties: false
-      description: Accepted link-budget provenance plus the slot-aligned tick time convention and the
-        independent-full-power-link interpretation; tick time derives from the tick index and the slot
-        duration implied by subcarrier_spacing_hz, and no timestamp is stored.
+      description: Accepted link-budget provenance plus the slot-aligned tick time convention, the
+        independent-full-power-link interpretation and the versioned BLER curve source; tick time
+        derives from the tick index and the slot duration implied by subcarrier_spacing_hz, and no
+        timestamp is stored.
   responses:
     Problem:
       description: Request or operation failed; inspect the stable code, not human-readable wording.

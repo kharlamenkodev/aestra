@@ -14,6 +14,13 @@ fn tiny_scenario_text() -> &'static str {
         id = "uma-los-link-budget"
         revision = "uma-los-timeline-v3"
 
+        [phy]
+        channel = "pdsch"
+        mcs = 3
+        tbs_bits = 1024
+        seed = 42
+        bitrate_bps = 1000
+
         [nodes.gnb]
         panel = { rows = 4, columns = 4, horizontal_spacing_wavelengths = 0.5, vertical_spacing_wavelengths = 0.5 }
 
@@ -48,6 +55,13 @@ fn frame_missing_node_text(omitted: &str) -> String {
 
         [model]
         id = "uma-los-link-budget"
+
+        [phy]
+        channel = "pdsch"
+        mcs = 3
+        tbs_bits = 1024
+        seed = 42
+        bitrate_bps = 1000
 
         [nodes.gnb]
 
@@ -90,6 +104,8 @@ fn resolves_an_identical_configuration_to_admission() {
             "carrier_hz": 3.5e9,
             "polarization": "matched-single",
             "model": {"id": "uma-los-link-budget", "revision": "uma-los-timeline-v3"},
+            "phy": {"channel": "pdsch", "mcs": 3, "tbs_bits": 1024, "seed": 42,
+                "bitrate_bps": 1000.0},
             "nodes": {
                 "gnb": {"panel": {"rows": 4, "columns": 4,
                     "horizontal_spacing_wavelengths": 0.5, "vertical_spacing_wavelengths": 0.5}},
@@ -403,6 +419,13 @@ carrier_hz = 3500000000
 id = "uma-los-link-budget"
 revision = "uma-los-timeline-v3"
 
+[phy]
+channel = "pdsch"
+mcs = 3
+tbs_bits = 1024
+seed = 42
+bitrate_bps = 1000
+
 [[ticks]]
 [ticks.gnb]
 position_m = [0.0, 0.0, 25.0]
@@ -498,6 +521,13 @@ impl LinearDocument {
 
             [model]
             id = "uma-los-link-budget"
+
+            [phy]
+            channel = "pdsch"
+            mcs = 3
+            tbs_bits = 1024
+            seed = 42
+            bitrate_bps = 1000
 
             [nodes.gnb]
 

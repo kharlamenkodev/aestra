@@ -141,8 +141,8 @@ impl Evaluation for BudgetWorkload<'_> {
             "radio":Radio::new(self.input.radio.as_ref()).resolved()}))
     }
 
-    fn provenance(&self) -> Value {
-        BudgetReference::new("uma-los-budget-v1").provenance()
+    fn provenance(&self) -> Result<Value, crate::Failure> {
+        Ok(BudgetReference::new("uma-los-budget-v1").provenance())
     }
 }
 pub(in crate::workload) struct BudgetReference {

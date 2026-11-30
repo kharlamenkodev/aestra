@@ -197,6 +197,13 @@ carrier_hz = 3500000000
 [model]
 id = "uma-los-link-budget"
 
+[phy]
+channel = "pdsch"
+mcs = 3
+tbs_bits = 1024
+seed = 42
+bitrate_bps = 1000
+
 [nodes.gnb]
 
 [nodes.ue]
@@ -245,6 +252,13 @@ carrier_hz = 3500000000
 
 [model]
 id = "uma-los-link-budget"
+
+[phy]
+channel = "pdsch"
+mcs = 3
+tbs_bits = 1024
+seed = 42
+bitrate_bps = 1000
 
 [nodes.gnb]
 

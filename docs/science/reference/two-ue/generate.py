@@ -70,6 +70,8 @@ class StaticIdentity(Configuration):
                 "radio": {"subcarrier_spacing_hz": 30000, "channel_bandwidth_hz": 20000000,
                           "total_conducted_power_dbm": 46, "source_temperature_k": 290,
                           "ue_noise_figure_db": 7},
+                "phy": {"channel": "pdsch", "mcs": 3, "tbs_bits": 1024, "seed": 42,
+                        "bitrate_bps": 1000000},
                 "nodes": {"gnb": {"panel": {"rows": 4, "columns": 4,
                                             "horizontal_spacing_wavelengths": 0.5,
                                             "vertical_spacing_wavelengths": 0.5}},
@@ -90,7 +92,13 @@ class TimelineArtifact(Publication):
                  "[model]", 'id = "uma-los-link-budget"', 'revision = "uma-los-timeline-v3"', "",
                  "[radio]", "subcarrier_spacing_hz = 30000", "channel_bandwidth_hz = 20000000",
                  "total_conducted_power_dbm = 46", "source_temperature_k = 290",
-                 "ue_noise_figure_db = 7", ""]
+                 "ue_noise_figure_db = 7", "",
+                 "# The reference trajectory's link-budget SNR lies above the generated BLER",
+                 "# grid (-10..30 dB), where every lookup is rejected; the load stays below",
+                 "# the one-block-per-slot capacity, so this scenario offers no whole",
+                 "# transport blocks and fabricates no out-of-grid verdict.",
+                 "[phy]", 'channel = "pdsch"', "mcs = 3", "tbs_bits = 1024", "seed = 42",
+                 "bitrate_bps = 1000000", ""]
         for node in ["gnb", "ue_1", "ue_2"]:
             lines += [f"[nodes.{node}]", f"[nodes.{node}.panel]", "rows = 4" if node == "gnb"
                       else "rows = 1", "columns = 4" if node == "gnb" else "columns = 1",

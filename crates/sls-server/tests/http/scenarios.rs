@@ -383,7 +383,9 @@ fn publishes_one_self_describing_csv_result() {
                 "received_signal_w [W]", "received_signal_dbm [dBm]",
                 "noise_w [W]", "noise_dbm [dBm]", "snr_db [dB]",
                 "signal_integration_bandwidth_hz [Hz]",
-                "noise_equivalent_bandwidth_hz [Hz]"
+                "noise_equivalent_bandwidth_hz [Hz]",
+                "phy_delivered [1]", "phy_errored [1]", "phy_bler [1]",
+                "phy_offered_bits [bit]", "phy_goodput_bits [bit]"
             ],
             "rows": MOVE_AWAY_TICKS,
             "legacy_store": false,
@@ -392,6 +394,61 @@ fn publishes_one_self_describing_csv_result() {
         }),
         "the CSV must round-trip the run's provenance and resolved configuration, carry \
          every column unit, hold one row per tick, and leave no JSON-lines store"
+    );
+}
+
+/// The PHY evidence of one launched scenario run: the first row's PHY and
+/// traffic cells, the recorded curve version and the resolved seed.
+struct LaunchedPhy {
+    evidence: Value,
+}
+impl LaunchedPhy {
+    fn observed() -> Result<Self, Failure> {
+        let mut service = ServiceBoot::new("sls scenario").start()?;
+        let project = service.open_project()?;
+        let job = project.launch("move-away")?;
+        let terminal = job.terminal()?;
+        if terminal["state"] != json!("succeeded") {
+            return Err(format!("launched scenario did not succeed: {terminal}").into());
+        }
+        let csv = job.csv().observed()?;
+        let first = csv
+            .rows()
+            .first()
+            .cloned()
+            .ok_or("the launched result has no rows")?;
+        Ok(Self {
+            evidence: json!({
+                "delivered": first["phy_delivered"],
+                "errored": first["phy_errored"],
+                "bler": first["phy_bler"],
+                "offered_bits": first["phy_offered_bits"],
+                "goodput_bits": first["phy_goodput_bits"],
+                "curve_version": terminal["provenance"]["bler_curves"]["version"],
+                "seed": terminal["configuration"]["phy"]["seed"],
+            }),
+        })
+    }
+}
+
+#[test]
+fn a_launched_scenario_carries_seeded_phy_and_traffic_columns() {
+    let evidence = LaunchedPhy::observed().expect("launch move-away and read its PHY columns");
+    assert_eq!(
+        evidence.evidence,
+        json!({
+            "delivered": 0.0,
+            "errored": 0.0,
+            "bler": 0.0,
+            "offered_bits": 0.0,
+            "goodput_bits": 0.0,
+            "curve_version": "pdsch-bler-v1",
+            "seed": 42
+        }),
+        "the launched run must carry its per-tick PHY columns through the HTTP API with the \
+         curve version in provenance and the seed in the resolved configuration; the \
+         reference trajectory's SNR lies above the generated grid, so its below-capacity \
+         load offers no whole block and no verdict is fabricated"
     );
 }
 

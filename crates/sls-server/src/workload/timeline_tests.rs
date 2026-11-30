@@ -128,6 +128,8 @@ impl Scenario {
                 "schema_version":2,
                 "carrier_hz":3.5e9,
                 "model":{"id":"uma-los-link-budget"},
+                "phy":{"channel":"pdsch","mcs":3,"tbs_bits":1024,"seed":42,
+                    "bitrate_bps":1000.0},
                 "nodes":{
                     "gnb":{"panel":{"rows":4,"columns":4,"horizontal_spacing_wavelengths":0.5,
                             "vertical_spacing_wavelengths":0.5}},
@@ -193,6 +195,8 @@ impl Scenario {
                 "schema_version":2,
                 "carrier_hz":3.5e9,
                 "model":{"id":"uma-los-link-budget"},
+                "phy":{"channel":"pdsch","mcs":3,"tbs_bits":1024,"seed":42,
+                    "bitrate_bps":1000.0},
                 "nodes": Value::Object(nodes)}),
             ticks: json!(ticks),
         }
@@ -264,7 +268,9 @@ impl Scenario {
         configuration
     }
     fn provenance(&self) -> Value {
-        TimelineWorkload::new(&self.decoded()).provenance()
+        TimelineWorkload::new(&self.decoded())
+            .provenance()
+            .expect("the fixture provenance")
     }
     /// Observe the CSV result rows one tick source produces for this scenario.
     fn rows_via(&self, stored: &Stored, ticks: &dyn crate::workload::TickFrames) -> Vec<Value> {
@@ -428,6 +434,7 @@ impl Scenario {
             "carrier_hz":3.5e9,"polarization":"matched-single",
             "radio":{"total_conducted_power_dbm":46.0,"channel_bandwidth_hz":20000000.0,
                 "subcarrier_spacing_hz":30000.0,"source_temperature_k":290.0,"ue_noise_figure_db":7.0},
+            "phy":{"channel":"pdsch","mcs":3,"tbs_bits":1024,"seed":42,"bitrate_bps":1000.0},
             "nodes":{
                 "gnb":{"element_parameters":{"horizontal_3db_beamwidth_deg":65.0,"vertical_3db_beamwidth_deg":65.0,
                         "peak_gain_dbi":8.0,"maximum_attenuation_db":30.0,"vertical_sidelobe_attenuation_db":30.0},
@@ -606,6 +613,13 @@ carrier_hz = 3500000000
 [model]
 id = "uma-los-link-budget"
 revision = "uma-los-timeline-v3"
+
+[phy]
+channel = "pdsch"
+mcs = 3
+tbs_bits = 1024
+seed = 42
+bitrate_bps = 1000
 
 [nodes.gnb]
 
@@ -841,6 +855,13 @@ carrier_hz = 3500000000
 
 [model]
 id = "uma-los-link-budget"
+
+[phy]
+channel = "pdsch"
+mcs = 3
+tbs_bits = 1024
+seed = 42
+bitrate_bps = 1000
 
 [nodes.gnb]
 
@@ -1078,7 +1099,12 @@ impl WritesTheCsvThroughTheSeamCase {
                     "noise_dbm [dBm]",
                     "snr_db [dB]",
                     "signal_integration_bandwidth_hz [Hz]",
-                    "noise_equivalent_bandwidth_hz [Hz]"
+                    "noise_equivalent_bandwidth_hz [Hz]",
+                    "phy_delivered [1]",
+                    "phy_errored [1]",
+                    "phy_bler [1]",
+                    "phy_offered_bits [bit]",
+                    "phy_goodput_bits [bit]"
                 ],
                 "rows": [
                     [0.0, 0.0, "ue", 100.0, 1.5, 83.87447947566167],
@@ -2442,5 +2468,205 @@ fn propagates_checkpoint_failure_before_the_next_ue() {
         json!({"outcome": "failed: controlled checkpoint fault", "rows": ["ue_1"]}),
         "a checkpoint fault at the inter-UE gate must retain the operational failure \
          and emit no second observation"
+    );
+}
+
+/// A single-UE scenario under a configured PHY load: static 100 m geometry,
+/// a chosen MCS, conducted power and constant bitrate, evaluated for its
+/// per-tick PHY and traffic columns. The conducted power places the link
+/// budget SNR inside the generated BLER grid: 46 dBm observes about 83.9 dB
+/// at 100 m with the fixture antennas, so -18.6 dBm lands mid-waterfall.
+struct PhyLoadTrial {
+    scenario: Scenario,
+}
+impl PhyLoadTrial {
+    /// Author the static one-UE scenario of `ticks` identical frames with the
+    /// bound MCS, conducted power and bitrate.
+    fn new(ticks: usize, mcs: u8, power_dbm: f64, bitrate_bps: f64) -> Self {
+        let mut scenario = Scenario::roster(&[("ue", vec![json!([100.0, 0.0, 1.5]); ticks])]);
+        scenario.configuration["phy"]["mcs"] = json!(mcs);
+        scenario.configuration["phy"]["bitrate_bps"] = json!(bitrate_bps);
+        scenario.configuration["radio"] = json!({"total_conducted_power_dbm": power_dbm});
+        Self { scenario }
+    }
+    /// The per-tick PHY columns of every written row.
+    fn observations(&self) -> Vec<Value> {
+        self.scenario
+            .rows()
+            .iter()
+            .map(|row| {
+                json!({
+                    "delivered": row["phy_delivered"],
+                    "errored": row["phy_errored"],
+                    "bler": row["phy_bler"],
+                    "offered_bits": row["phy_offered_bits"],
+                    "goodput_bits": row["phy_goodput_bits"],
+                })
+            })
+            .collect()
+    }
+    /// The evaluation verdict of the bound scenario: complete, cancelled or
+    /// failed.
+    fn verdict(&self) -> &'static str {
+        self.scenario.verdict(&Permit)
+    }
+    /// The summed delivered/errored counts and offered/goodput bits of the
+    /// whole run plus the constant per-tick BLER of the static link.
+    fn load(&self) -> Value {
+        let rows = self.observations();
+        let sum = |key: &str| rows.iter().filter_map(|row| row[key].as_f64()).sum::<f64>();
+        json!({
+            "ticks": rows.len(),
+            "delivered": sum("delivered"),
+            "errored": sum("errored"),
+            "offered_bits": sum("offered_bits"),
+            "goodput_bits": sum("goodput_bits"),
+            "bler": rows.first().and_then(|row| row["bler"].as_f64()),
+        })
+    }
+}
+
+#[test]
+fn single_ue_result_carries_phy_and_traffic_columns() {
+    let observations = PhyLoadTrial::new(2, 3, -18.6, 2048000.0).observations();
+    assert_eq!(
+        json!(observations),
+        json!([
+            {"delivered":1.0,"errored":0.0,"bler":0.0,
+                "offered_bits":1024.0,"goodput_bits":1024.0},
+            {"delivered":1.0,"errored":0.0,"bler":0.0,
+                "offered_bits":1024.0,"goodput_bits":1024.0}
+        ]),
+        "each tick must carry one delivered block at the configured load: the in-grid link \
+         sits below the MCS 3 waterfall, so every looked-up block is delivered with BLER 0"
+    );
+}
+
+#[test]
+fn an_out_of_grid_link_snr_fails_the_job() {
+    let verdict = PhyLoadTrial::new(2, 3, 46.0, 2048000.0).verdict();
+    assert_eq!(
+        verdict, "failed",
+        "the 46 dBm fixture link observes about 84 dB SNR, far above the generated grid: \
+         offering a whole block there must reject the lookup and fail the job, never \
+         fabricate a verdict"
+    );
+}
+
+#[test]
+fn goodput_scales_with_bler() {
+    let load = PhyLoadTrial::new(2000, 28, -18.6, 2048000.0).load();
+    let delivered_fraction = load["goodput_bits"].as_f64().expect("goodput bits")
+        / load["offered_bits"].as_f64().expect("offered bits");
+    let expected = 1.0 - load["bler"].as_f64().expect("per-tick bler");
+    assert!(
+        (delivered_fraction - expected).abs() < 0.05,
+        "the delivered fraction {delivered_fraction} of the offered load must track the \
+         per-block delivery probability {expected} of the mid-waterfall link"
+    );
+}
+
+#[test]
+fn a_link_below_the_bler_waterfall_delivers_every_block() {
+    let load = PhyLoadTrial::new(100, 3, -18.6, 2048000.0).load();
+    assert_eq!(
+        json!([
+            load["delivered"],
+            load["errored"],
+            load["goodput_bits"],
+            load["bler"]
+        ]),
+        json!([100.0, 0.0, 102400.0, 0.0]),
+        "an in-grid link below the MCS 3 waterfall (BLER 0) must deliver every offered block"
+    );
+}
+
+#[test]
+fn a_link_above_the_bler_waterfall_delivers_nothing() {
+    let load = PhyLoadTrial::new(100, 28, -22.0, 2048000.0).load();
+    assert_eq!(
+        json!([
+            load["delivered"],
+            load["errored"],
+            load["goodput_bits"],
+            load["bler"]
+        ]),
+        json!([0.0, 100.0, 0.0, 1.0]),
+        "an in-grid link above the MCS 28 waterfall (BLER 1) must error every offered block"
+    );
+}
+
+#[test]
+fn above_capacity_saturates() {
+    let load = PhyLoadTrial::new(50, 3, -18.6, 204800000.0).load();
+    assert_eq!(
+        json!([load["offered_bits"], load["ticks"]]),
+        json!([51200.0, 50]),
+        "a bitrate one hundred times the per-slot capacity must saturate at the one-block \
+         capacity of 1024 bits per tick"
+    );
+}
+
+#[test]
+fn below_capacity_offers_no_whole_blocks() {
+    let load = PhyLoadTrial::new(10, 3, 46.0, 1000.0).load();
+    assert_eq!(
+        json!([
+            load["offered_bits"],
+            load["delivered"],
+            load["goodput_bits"]
+        ]),
+        json!([0.0, 0.0, 0.0]),
+        "a bitrate below one whole block per slot offers nothing: the source emits only \
+         whole transport blocks"
+    );
+}
+
+#[test]
+fn verdict_is_seeded_and_reproducible() {
+    let first = PhyLoadTrial::new(200, 28, -18.6, 2048000.0).observations();
+    let second = PhyLoadTrial::new(200, 28, -18.6, 2048000.0).observations();
+    let scenario = Scenario::valid();
+    assert_eq!(
+        json!({
+            "reproduced": first == second,
+            "seed": scenario.configuration()["phy"]["seed"],
+            "curve_version": scenario.provenance()["bler_curves"]["version"],
+        }),
+        json!({"reproduced": true, "seed": 42, "curve_version": "pdsch-bler-v1"}),
+        "a mid-waterfall run must replay its identical verdicts from the recorded seed, and \
+         the resolved configuration and provenance must record the seed and curve version"
+    );
+}
+
+#[test]
+fn admission_rejects_unknown_phy_scope() {
+    let verdict = |field: &str, value: Value| {
+        let mut scenario = Scenario::valid();
+        scenario.configuration["phy"][field] = value;
+        match scenario.resolved() {
+            Ok(_) => "accepted".to_owned(),
+            Err(message) => message,
+        }
+    };
+    assert_eq!(
+        json!({
+            "channel": verdict("channel", json!("pusch")).contains("phy channel"),
+            "low_mcs": verdict("mcs", json!(2)).contains("phy mcs"),
+            "high_mcs": verdict("mcs", json!(29)).contains("phy mcs"),
+            "tbs": verdict("tbs_bits", json!(4096)).contains("phy tbs_bits"),
+            "zero_bitrate": verdict("bitrate_bps", json!(0.0)).contains("phy bitrate_bps"),
+            "negative_bitrate": verdict("bitrate_bps", json!(-5.0))
+                .contains("phy bitrate_bps"),
+        }),
+        json!({
+            "channel": true,
+            "low_mcs": true,
+            "high_mcs": true,
+            "tbs": true,
+            "zero_bitrate": true,
+            "negative_bitrate": true
+        }),
+        "every out-of-scope PHY input must fail at admission naming its phy field"
     );
 }

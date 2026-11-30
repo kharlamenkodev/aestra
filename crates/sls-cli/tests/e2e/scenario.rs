@@ -7,7 +7,7 @@ const INDEPENDENT: &str =
     include_str!("../../../../docs/science/reference/scenario/independent.json");
 const TWO_UE_INDEPENDENT: &str =
     include_str!("../../../../docs/science/reference/two-ue/independent.json");
-const EXPECTED_CSV_HEADER: &str = "tick [1],t_s [s],ue_id,gnb_position_m_x [m],gnb_position_m_y [m],gnb_position_m_z [m],ue_position_m_x [m],ue_position_m_y [m],ue_position_m_z [m],gnb_orientation_bearing_deg [deg],gnb_orientation_downtilt_deg [deg],gnb_orientation_slant_deg [deg],ue_orientation_bearing_deg [deg],ue_orientation_downtilt_deg [deg],ue_orientation_slant_deg [deg],gnb_element_gain_dbi [dBi],gnb_array_power_gain_linear [1],gnb_total_gain_dbi [dBi],ue_element_gain_dbi [dBi],ue_array_power_gain_linear [1],ue_total_gain_dbi [dBi],propagation_path_loss_db [dB],propagation_horizontal_distance_m [m],propagation_spatial_distance_m [m],propagation_breakpoint_m [m],propagation_branch,received_signal_w [W],received_signal_dbm [dBm],noise_w [W],noise_dbm [dBm],snr_db [dB],signal_integration_bandwidth_hz [Hz],noise_equivalent_bandwidth_hz [Hz]";
+const EXPECTED_CSV_HEADER: &str = "tick [1],t_s [s],ue_id,gnb_position_m_x [m],gnb_position_m_y [m],gnb_position_m_z [m],ue_position_m_x [m],ue_position_m_y [m],ue_position_m_z [m],gnb_orientation_bearing_deg [deg],gnb_orientation_downtilt_deg [deg],gnb_orientation_slant_deg [deg],ue_orientation_bearing_deg [deg],ue_orientation_downtilt_deg [deg],ue_orientation_slant_deg [deg],gnb_element_gain_dbi [dBi],gnb_array_power_gain_linear [1],gnb_total_gain_dbi [dBi],ue_element_gain_dbi [dBi],ue_array_power_gain_linear [1],ue_total_gain_dbi [dBi],propagation_path_loss_db [dB],propagation_horizontal_distance_m [m],propagation_spatial_distance_m [m],propagation_breakpoint_m [m],propagation_branch,received_signal_w [W],received_signal_dbm [dBm],noise_w [W],noise_dbm [dBm],snr_db [dB],signal_integration_bandwidth_hz [Hz],noise_equivalent_bandwidth_hz [Hz],phy_delivered [1],phy_errored [1],phy_bler [1],phy_offered_bits [bit],phy_goodput_bits [bit]";
 const EXPECTED_COLUMNS: &[&str] = &[
     "gnb_array_power_gain_linear",
     "gnb_element_gain_dbi",
@@ -21,6 +21,11 @@ const EXPECTED_COLUMNS: &[&str] = &[
     "noise_dbm",
     "noise_equivalent_bandwidth_hz",
     "noise_w",
+    "phy_bler",
+    "phy_delivered",
+    "phy_errored",
+    "phy_goodput_bits",
+    "phy_offered_bits",
     "propagation_branch",
     "propagation_breakpoint_m",
     "propagation_horizontal_distance_m",

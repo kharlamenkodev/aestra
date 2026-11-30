@@ -87,7 +87,9 @@ impl StageCase {
     }
     /// The recorded scientific provenance.
     fn provenance(&self) -> Value {
-        Workload::new(self.configuration()).provenance()
+        Workload::new(self.configuration())
+            .provenance()
+            .expect("the ingredient provenance")
     }
     /// The contract message rejecting an unsupported resolution.
     fn rejection(&self) -> String {
@@ -232,6 +234,8 @@ impl StageCase {
     fn timeline_wire() -> Self {
         Self::new(json!({"schema_version":2,"kind":"link.uma-los.timeline",
             "model":{"id":"uma-los-link-budget"},"carrier_hz":3.5e9,
+            "phy":{"channel":"pdsch","mcs":3,"tbs_bits":1024,"seed":42,
+                "bitrate_bps":1000.0},
             "nodes":{"gnb":{},"ue":{}}}))
     }
     /// The reference budget wire carrying an unsupported model.

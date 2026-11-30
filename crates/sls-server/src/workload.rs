@@ -2,6 +2,7 @@ pub(in crate::workload) mod array;
 #[cfg(test)]
 #[path = "workload/ingredient_tests.rs"]
 mod ingredient_tests;
+mod phy;
 mod propagation;
 mod timeline;
 use crate::jobs::AdmissionError;
@@ -100,7 +101,10 @@ struct ElementParameters {
 
 pub(crate) trait Evaluation {
     fn resolved(&self) -> Result<Value, AdmissionError>;
-    fn provenance(&self) -> Value;
+    /// The recorded scientific provenance of this workload. Reading it may
+    /// load committed reference data, so an unreadable artifact is a
+    /// recoverable failure rather than a panic.
+    fn provenance(&self) -> Result<Value, crate::Failure>;
 }
 
 /// The stable persisted failure code of one aggregate budget cause, shared
@@ -274,7 +278,7 @@ impl Evaluation for Workload {
         Ok(resolved)
     }
 
-    fn provenance(&self) -> Value {
+    fn provenance(&self) -> Result<Value, crate::Failure> {
         if let Configuration::Distance(input) = &self.input {
             return DistanceWorkload::new(input).provenance();
         }
@@ -305,7 +309,7 @@ impl Evaluation for Workload {
                 "7.5 Step 1(c,e)"
             ]);
         }
-        provenance
+        Ok(provenance)
     }
 }
 

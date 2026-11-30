@@ -15,6 +15,13 @@
       "source_temperature_k": 290,
       "ue_noise_figure_db": 7
     },
+    "phy": {
+      "channel": "pdsch",
+      "mcs": 3,
+      "tbs_bits": 1024,
+      "seed": 42,
+      "bitrate_bps": 1000000
+    },
     "nodes": {
       "gnb": {
         "panel": {
@@ -77,6 +84,13 @@
           "total_conducted_power_dbm": 46,
           "source_temperature_k": 290,
           "ue_noise_figure_db": 7
+        },
+        "phy": {
+          "channel": "pdsch",
+          "mcs": 3,
+          "tbs_bits": 1024,
+          "seed": 42,
+          "bitrate_bps": 1000000
         },
         "nodes": {
           "gnb": {
@@ -185,6 +199,13 @@
           "source_temperature_k": 290,
           "ue_noise_figure_db": 7
         },
+        "phy": {
+          "channel": "pdsch",
+          "mcs": 3,
+          "tbs_bits": 1024,
+          "seed": 42,
+          "bitrate_bps": 1000000
+        },
         "nodes": {
           "gnb": {
             "panel": {
@@ -291,6 +312,13 @@
           "total_conducted_power_dbm": 46,
           "source_temperature_k": 290,
           "ue_noise_figure_db": 7
+        },
+        "phy": {
+          "channel": "pdsch",
+          "mcs": 3,
+          "tbs_bits": 1024,
+          "seed": 42,
+          "bitrate_bps": 1000000
         },
         "nodes": {
           "gnb": {
@@ -399,6 +427,13 @@
           "source_temperature_k": 290,
           "ue_noise_figure_db": 7
         },
+        "phy": {
+          "channel": "pdsch",
+          "mcs": 3,
+          "tbs_bits": 1024,
+          "seed": 42,
+          "bitrate_bps": 1000000
+        },
         "nodes": {
           "gnb": {
             "panel": {
@@ -506,6 +541,13 @@
           "source_temperature_k": 290,
           "ue_noise_figure_db": 7
         },
+        "phy": {
+          "channel": "pdsch",
+          "mcs": 3,
+          "tbs_bits": 1024,
+          "seed": 42,
+          "bitrate_bps": 1000000
+        },
         "nodes": {
           "gnb": {
             "panel": {
@@ -612,6 +654,13 @@
           "total_conducted_power_dbm": 46,
           "source_temperature_k": 290,
           "ue_noise_figure_db": 7
+        },
+        "phy": {
+          "channel": "pdsch",
+          "mcs": 3,
+          "tbs_bits": 1024,
+          "seed": 42,
+          "bitrate_bps": 1000000
         },
         "nodes": {
           "gnb": {

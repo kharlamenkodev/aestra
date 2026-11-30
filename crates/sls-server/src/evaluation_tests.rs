@@ -98,6 +98,7 @@ fn timeline_job() -> Value {
             "carrier_hz":3.5e9,"polarization":"matched-single",
             "radio":{"total_conducted_power_dbm":46.0,"channel_bandwidth_hz":20000000.0,
                 "subcarrier_spacing_hz":30000.0,"source_temperature_k":290.0,"ue_noise_figure_db":7.0},
+            "phy":{"channel":"pdsch","mcs":3,"tbs_bits":1024,"seed":42,"bitrate_bps":1000.0},
             "nodes":{
                 "gnb":{"element_parameters":{"horizontal_3db_beamwidth_deg":65.0,"vertical_3db_beamwidth_deg":65.0,
                         "peak_gain_dbi":8.0,"maximum_attenuation_db":30.0,"vertical_sidelobe_attenuation_db":30.0}},

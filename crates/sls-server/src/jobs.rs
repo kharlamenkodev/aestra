@@ -368,6 +368,7 @@ pub(crate) enum AdmissionError {
     Grid(sls_core::GridError),
     Nonfinite(NonfiniteValue),
     Storage(Failure),
+    Curves(Failure),
 }
 impl std::fmt::Display for AdmissionError {
     fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -377,6 +378,7 @@ impl std::fmt::Display for AdmissionError {
             Self::Grid(message) => write!(output, "invalid grid: {message}"),
             Self::Nonfinite(violation) => std::fmt::Display::fmt(violation, output),
             Self::Storage(error) => write!(output, "job publication failed: {error}"),
+            Self::Curves(error) => write!(output, "BLER curve data unavailable: {error}"),
         }
     }
 }
@@ -511,6 +513,7 @@ impl std::error::Error for AdmissionError {
             Self::Grid(cause) => Some(cause),
             Self::Nonfinite(cause) => Some(cause),
             Self::Storage(cause) => Some(cause.as_ref()),
+            Self::Curves(cause) => Some(cause.as_ref()),
             Self::Unsupported(_) => None,
         }
     }

@@ -2,6 +2,7 @@ use super::array::{
     ArrayPattern, BudgetReference, JsonBudget, PanelInput, Radio, RadioFiniteness, RadioInput,
     ResolvedRadio, SteeringInput,
 };
+use super::phy::{PdschCurves, PhyInput, PhyTickFailure, ResolvedPhy};
 use super::{
     AdmissionError, ElementParameters, Evaluation, EvaluationFailure, Model, NonfiniteValue,
     Orientation, Pattern, PatternResponse,
@@ -107,6 +108,7 @@ pub(crate) struct TimelineInput {
     carrier_hz: f64,
     polarization: Option<String>,
     radio: Option<RadioInput>,
+    phy: PhyInput,
     nodes: BTreeMap<String, NodeConfig>,
     #[serde(default)]
     ticks: Option<Vec<BTreeMap<String, TickState>>>,
@@ -243,6 +245,8 @@ impl Evaluation for TimelineWorkload<'_> {
         RadioFiniteness::new(&radio)
             .validity()
             .map_err(AdmissionError::Nonfinite)?;
+        let curves = PdschCurves::load().map_err(AdmissionError::Curves)?;
+        let phy = ResolvedPhy::admitted(&input.phy, &curves)?;
         if !SUBCARRIER_SPACING_HZ.contains(&radio.subcarrier_spacing_hz) {
             return Err(AdmissionError::Unsupported(
                 "supported subcarrier_spacing_hz: 15000, 30000, 60000, 120000, 240000",
@@ -276,14 +280,16 @@ impl Evaluation for TimelineWorkload<'_> {
             "model":{"id":"uma-los-link-budget","revision":"uma-los-timeline-v3"},
             "carrier_hz":input.carrier_hz,"polarization":"matched-single",
             "radio":serde_json::to_value(&radio).map_err(AdmissionError::Configuration)?,
+            "phy":phy.resolved(),
             "nodes":self.nodes()?}))
     }
 
-    fn provenance(&self) -> Value {
+    fn provenance(&self) -> Result<Value, Failure> {
         let mut provenance = BudgetReference::new("uma-los-timeline-v3").provenance();
         provenance["time_convention"] = json!("slot-aligned-ticks-v1");
         provenance["link_interpretation"] = json!("independent-full-power-links-v1");
-        provenance
+        provenance["bler_curves"] = PdschCurves::load()?.provenance()?;
+        Ok(provenance)
     }
 }
 impl TimelineWorkload<'_> {
@@ -406,6 +412,17 @@ impl TimelineWorkload<'_> {
             )
             .map_err(EvaluationFailure::ResultStore)?;
         let ue_ids = self.ue_ids();
+        // The PHY node ensemble is built once per job: one immutable curve
+        // repository, the gNodeB node with its traffic source, and the
+        // receiving UE node, seeded from the resolved job seed. The admitted
+        // configuration was validated at admission; a direct evaluation
+        // re-validates it here before any row is written.
+        let curves = PdschCurves::load().map_err(EvaluationFailure::Runtime)?;
+        let phy = ResolvedPhy::admitted(&self.input.phy, &curves)
+            .map_err(|cause| EvaluationFailure::Runtime(cause.to_string().into()))?;
+        let mut drive = phy
+            .drive(&curves, slot_s)
+            .map_err(EvaluationFailure::Runtime)?;
         let mut completed_ticks: u64 = 0;
         let mut written_rows: u64 = 0;
         for line in ticks.frames().map_err(|cause| ticks.frame_failure(cause))? {
@@ -414,6 +431,9 @@ impl TimelineWorkload<'_> {
                     .map_err(|cause| ticks.frame_failure(cause.into()))?;
             let gnb = self.state("gnb", &frame)?;
             let time = SlotTime::new(completed_ticks, slot_s).seconds()?;
+            // The gNodeB ticks once per tick, no matter how many UE links
+            // receive its emission; the blocks stay owned by the tick loop.
+            let mut emitted: Option<Vec<sls_core::PhyMessage>> = None;
             for ue_id in &ue_ids {
                 // Cancellation is cooperative between UE evaluations: the
                 // checkpoint runs immediately before each UE evaluation with
@@ -434,7 +454,7 @@ impl TimelineWorkload<'_> {
                     gnb.positioned(4, &SteeringInput::Geometric {}),
                     ue.positioned(1, &SteeringInput::LocalBoresight {}),
                 );
-                let row = LinkBudget::new(
+                let budget = LinkBudget::new(
                     link,
                     BudgetRadio::new(
                         radio.total_conducted_power_dbm,
@@ -443,23 +463,59 @@ impl TimelineWorkload<'_> {
                         radio.source_temperature_k,
                         radio.ue_noise_figure_db,
                     ),
-                )
-                .budget(&TimelineReport::new(
-                    &radio,
-                    completed_ticks,
-                    time,
-                    ue_id,
-                    [&gnb, &ue],
-                ))
-                .map_err(|cause| {
-                    EvaluationFailure::Scenario(ScenarioEvaluationError::link(
-                        execution.scenario_id,
+                );
+                if emitted.is_none() {
+                    // The transmit half consumes no per-link state, so the
+                    // first evaluated link's budget is the caller's per-tick
+                    // input to the gNodeB tick.
+                    emitted = Some(drive.tick(&frame, &budget).map_err(|cause| {
+                        EvaluationFailure::Runtime(
+                            PhyTickFailure::new(
+                                execution.scenario_id,
+                                completed_ticks,
+                                ue_id,
+                                cause,
+                            )
+                            .into(),
+                        )
+                    })?);
+                }
+                let Some(blocks) = &emitted else {
+                    return Err(EvaluationFailure::Runtime(
+                        "the gNodeB tick left no emission for the first UE link".into(),
+                    ));
+                };
+                let observation = budget
+                    .budget(&TimelineReport::new(
+                        &radio,
                         completed_ticks,
                         time,
                         ue_id,
-                        ScenarioCause::Budget(cause),
+                        [&gnb, &ue],
                     ))
-                })?;
+                    .map_err(|cause| {
+                        EvaluationFailure::Scenario(ScenarioEvaluationError::link(
+                            execution.scenario_id,
+                            completed_ticks,
+                            time,
+                            ue_id,
+                            ScenarioCause::Budget(cause),
+                        ))
+                    })?;
+                let mut row = observation.row;
+                let phy_observation =
+                    drive.receive(blocks, observation.snr_db).map_err(|cause| {
+                        EvaluationFailure::Runtime(
+                            PhyTickFailure::new(
+                                execution.scenario_id,
+                                completed_ticks,
+                                ue_id,
+                                cause,
+                            )
+                            .into(),
+                        )
+                    })?;
+                phy_observation.decorate(&mut row);
                 let values = layout
                     .values(&row)
                     .map_err(EvaluationFailure::ResultStore)?;
@@ -588,6 +644,14 @@ impl<'a> EndpointState<'a> {
             "slant_deg":self.orientation.slant_deg}})
     }
 }
+/// One evaluated link observation: the decorated budget row plus the link's
+/// budget SNR, surfaced so the workload can drive the PHY receive half
+/// against it after the immutable report has completed.
+struct LinkObservation {
+    row: Value,
+    snr_db: f64,
+}
+
 struct TimelineReport<'a> {
     radio: &'a ResolvedRadio,
     tick: u64,
@@ -613,14 +677,14 @@ impl<'a> TimelineReport<'a> {
     }
 }
 impl BudgetReport for TimelineReport<'_> {
-    type Observation = Value;
+    type Observation = LinkObservation;
     fn observation(
         &self,
         endpoint_gains: [[f64; 3]; 2],
         propagation: ([f64; 4], LosBranch),
         powers: [[f64; 2]; 2],
         snr_db: f64,
-    ) -> Value {
+    ) -> Self::Observation {
         let mut row =
             JsonBudget::new(self.radio).observation(endpoint_gains, propagation, powers, snr_db);
         row["tick"] = json!(self.tick);
@@ -633,7 +697,7 @@ impl BudgetReport for TimelineReport<'_> {
             row[position.as_str()] = geometry["position_m"].clone();
             row[orientation.as_str()] = geometry["orientation"].clone();
         }
-        row
+        LinkObservation { row, snr_db }
     }
 }
 
@@ -885,7 +949,7 @@ impl ScenarioParsing for ScenarioText<'_> {
         let configuration = workload
             .resolved()
             .map_err(|error| -> crate::Failure { error.to_string().into() })?;
-        let provenance = workload.provenance();
+        let provenance = workload.provenance()?;
         let tick_count = u64::try_from(frames.len())
             .map_err(|cause| -> crate::Failure { cause.to_string().into() })?;
         let ue_count = u64::try_from(input.nodes.keys().filter(|name| *name != "gnb").count())
@@ -1016,11 +1080,44 @@ impl TimelineLayout {
         }
         fields
     }
+    /// The ordered flattened PHY and traffic fields appended after the
+    /// budget columns: the per-tick verdict sums and the offered and
+    /// delivered bits of the constant-bitrate downlink load.
+    fn phy_fields(&self) -> Vec<TimelineField> {
+        vec![
+            TimelineField::number(
+                "phy_delivered",
+                "1",
+                Box::new(|row| Reading::new(&row["phy_delivered"], "phy_delivered").number()),
+            ),
+            TimelineField::number(
+                "phy_errored",
+                "1",
+                Box::new(|row| Reading::new(&row["phy_errored"], "phy_errored").number()),
+            ),
+            TimelineField::number(
+                "phy_bler",
+                "1",
+                Box::new(|row| Reading::new(&row["phy_bler"], "phy_bler").number()),
+            ),
+            TimelineField::number(
+                "phy_offered_bits",
+                "bit",
+                Box::new(|row| Reading::new(&row["phy_offered_bits"], "phy_offered_bits").number()),
+            ),
+            TimelineField::number(
+                "phy_goodput_bits",
+                "bit",
+                Box::new(|row| Reading::new(&row["phy_goodput_bits"], "phy_goodput_bits").number()),
+            ),
+        ]
+    }
 }
 impl ObservationLayout for TimelineLayout {
     fn columns(&self) -> Vec<Column> {
         let mut columns: Vec<Column> = self.fields().iter().map(TimelineField::column).collect();
         columns.extend(self.budget.columns());
+        columns.extend(self.phy_fields().iter().map(TimelineField::column));
         columns
     }
     fn values(&self, row: &Value) -> Result<Vec<Value>, Failure> {
@@ -1030,6 +1127,12 @@ impl ObservationLayout for TimelineLayout {
             .map(|field| field.value(row))
             .collect::<Result<Vec<Value>, Failure>>()?;
         values.extend(self.budget.values(row)?);
+        values.extend(
+            self.phy_fields()
+                .iter()
+                .map(|field| field.value(row))
+                .collect::<Result<Vec<Value>, Failure>>()?,
+        );
         Ok(values)
     }
 }

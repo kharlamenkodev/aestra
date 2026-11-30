@@ -125,10 +125,10 @@ impl Evaluation for SweepWorkload<'_> {
         Ok(scalar)
     }
 
-    fn provenance(&self) -> Value {
+    fn provenance(&self) -> Result<Value, crate::Failure> {
         let mut provenance = ArrayReference::new("tr38901-19.1.0-array-v1").provenance();
         provenance["grid_convention"] = json!("angular-count-grid-v1");
-        provenance
+        Ok(provenance)
     }
 }
 impl SweepWorkload<'_> {

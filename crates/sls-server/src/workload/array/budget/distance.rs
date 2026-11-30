@@ -106,11 +106,11 @@ impl Evaluation for DistanceWorkload<'_> {
             "radio":Radio::new(self.input.radio.as_ref()).resolved()}))
     }
 
-    fn provenance(&self) -> Value {
+    fn provenance(&self) -> Result<Value, crate::Failure> {
         let mut provenance = BudgetReference::new("uma-los-distance-v1").provenance();
         provenance["grid_convention"] = json!("distance-count-inclusive-v1");
         provenance["geometry_convention"] = json!("fixed-height-radial-track-v1");
-        provenance
+        Ok(provenance)
     }
 }
 impl DistanceWorkload<'_> {

@@ -74,14 +74,16 @@ impl Evaluation for LosWorkload<'_> {
         )
     }
 
-    fn provenance(&self) -> Value {
-        json!({"engine_version":env!("CARGO_PKG_VERSION"),"model_id":"3gpp-uma-los",
+    fn provenance(&self) -> Result<Value, crate::Failure> {
+        Ok(
+            json!({"engine_version":env!("CARGO_PKG_VERSION"),"model_id":"3gpp-uma-los",
             "model_revision":"tr38901-19.1.0-uma-los-v1",
             "references":[{"document":"3GPP TR 38.901","version":"19.1.0","release":19,
                 "clauses":["7.4.1 Table 7.4.1-1 UMa LOS; notes 1, 2, 6, 7"],"role":"baseline"}],
             "speed_of_light_m_per_s":300000000.0,"effective_environment_height_m":1.0,
             "propagation":"deterministic-outdoor-los","shadow_fading":"disabled",
-            "support_contract":"uma-los-deterministic-low-ut-v1"})
+            "support_contract":"uma-los-deterministic-low-ut-v1"}),
+        )
     }
 }
 

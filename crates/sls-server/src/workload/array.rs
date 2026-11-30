@@ -114,8 +114,8 @@ impl Evaluation for ArrayWorkload<'_> {
             "ue":self.input.ue.resolved(1,&SteeringInput::LocalBoresight {})}))
     }
 
-    fn provenance(&self) -> Value {
-        ArrayReference::new("tr38901-19.1.0-array-v1").provenance()
+    fn provenance(&self) -> Result<Value, crate::Failure> {
+        Ok(ArrayReference::new("tr38901-19.1.0-array-v1").provenance())
     }
 }
 struct ArrayReference {
