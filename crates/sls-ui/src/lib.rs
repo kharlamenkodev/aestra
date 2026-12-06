@@ -56,7 +56,7 @@ mod tests {
         assert_eq!(
             [
                 "/assets/index-DAQIAvXH.css",
-                "/assets/index-zmQs8Oeq.js",
+                "/assets/index-C94fLTT4.js",
                 "/index.html",
             ]
             .map(|path| StaticAssets.asset(path).map(|asset| asset.content_type)),

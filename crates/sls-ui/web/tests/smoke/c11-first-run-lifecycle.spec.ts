@@ -1,34 +1,80 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
+import { ProjectOpening } from "../fixtures/openedProject";
 import { startServer } from "../fixtures/server";
 import { launchScenarioJob, openProject } from "../helpers/sls";
-import { browse, openProjectThroughPicker, workspace } from "../helpers/ui";
+import { workspace } from "../helpers/ui";
 
-test("C11: a run queued behind a running job shows queued, then running with a progress bar, then succeeded", async ({ page }) => {
-  const owned = await workspace("c11");
-  try {
-    const server = await startServer(owned);
+type LifecycleObservation = {
+  brand: string | undefined;
+  dialogVisible: boolean;
+  switcherName: string | undefined;
+  emptyState: string | undefined;
+  crossingWhileQueued: string;
+  runningBarVisible: boolean;
+  runningMeta: string | null;
+  crossingAfterCancel: string;
+  runningTerminal: string | null;
+};
+
+class QueuedLifecycle {
+  async observed(page: Page): Promise<LifecycleObservation> {
+    const owned = await workspace("c11");
     try {
-      await browse(page, server.baseUrl);
-      await openProjectThroughPicker(page, owned.projectDir);
-      await expect(page.locator(".empty-state h1")).toHaveText("No simulations yet");
-      // The worker owns a single evaluation thread, so a second scenario
-      // launched while the first evaluates stays queued until the worker
-      // reaches it.
-      const projectId = await openProject(server.baseUrl, owned.projectDir);
-      await launchScenarioJob(server.baseUrl, projectId, "move-away");
-      await launchScenarioJob(server.baseUrl, projectId, "perpendicular-crossing");
-      const crossing = page.locator(".sim-row", { hasText: "Perpendicular Crossing" }).first();
-      await expect(crossing).toContainText("queued", { timeout: 30_000 });
-      const running = page.locator(".sim-row", { hasText: "Move Away" }).first();
-      await expect(running.locator(".bar")).toBeVisible({ timeout: 120_000 });
-      await expect(running.locator(".sim-meta.mono")).toContainText("ticks · running");
-      await crossing.locator(".row-cancel").click();
-      await expect(crossing).toContainText("cancelled");
-      await expect(running.getByText("succeeded").first()).toBeVisible({ timeout: 120_000 });
+      const server = await startServer(owned);
+      try {
+        const opened = await new ProjectOpening(page, owned.projectDir).observed(server.baseUrl);
+        const empty = page.locator(".empty-state h1");
+        await empty.filter({ hasText: "No jobs yet" }).waitFor({ timeout: 5_000 });
+        const emptyState = (await empty.textContent())?.trim();
+        const projectId = await openProject(server.baseUrl, owned.projectDir);
+        await launchScenarioJob(server.baseUrl, projectId, "move-away");
+        await launchScenarioJob(server.baseUrl, projectId, "perpendicular-crossing");
+        const crossing = page.locator(".sim-row", { hasText: "Perpendicular Crossing" }).first();
+        await crossing.filter({ hasText: "queued" }).waitFor({ timeout: 30_000 });
+        const crossingWhileQueued = (await crossing.textContent()) ?? "";
+        const running = page.locator(".sim-row", { hasText: "Move Away" }).first();
+        const bar = running.locator(".bar");
+        await bar.waitFor({ timeout: 120_000 });
+        const runningBarVisible = await bar.isVisible();
+        const meta = running.locator(".sim-meta.mono");
+        await meta.filter({ hasText: "ticks · running" }).waitFor({ timeout: 5_000 });
+        const runningMeta = await meta.textContent();
+        await crossing.locator(".row-cancel").click();
+        await crossing.filter({ hasText: "cancelled" }).waitFor({ timeout: 5_000 });
+        const crossingAfterCancel = (await crossing.textContent()) ?? "";
+        const terminal = running.getByText("succeeded").first();
+        await terminal.waitFor({ timeout: 120_000 });
+        return {
+          ...opened,
+          emptyState,
+          crossingWhileQueued,
+          runningBarVisible,
+          runningMeta,
+          crossingAfterCancel,
+          runningTerminal: await terminal.textContent(),
+        };
+      } finally {
+        await server.stop();
+      }
     } finally {
-      await server.stop();
+      await owned.dispose();
     }
-  } finally {
-    await owned.dispose();
   }
+}
+
+test("C11: shows a run queued behind a running job as queued, then running with a progress bar, then succeeded", async ({ page }) => {
+  expect(
+    await new QueuedLifecycle().observed(page),
+    "a run queued behind the single evaluation worker must show queued, then running, then its terminal state",
+  ).toEqual({
+    brand: "SLS UI",
+    dialogVisible: true,
+    switcherName: "project",
+    emptyState: "No jobs yet",
+    crossingWhileQueued: expect.stringContaining("queued"),
+    runningBarVisible: true,
+    runningMeta: expect.stringContaining("ticks · running"),
+    crossingAfterCancel: expect.stringContaining("cancelled"),
+    runningTerminal: expect.stringContaining("succeeded"),
+  });
 });

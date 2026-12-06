@@ -9,6 +9,7 @@ mod pipeline;
 #[cfg(unix)]
 mod pipeline_fixture;
 
+mod init;
 mod invocation;
 mod plot;
 mod scenario;

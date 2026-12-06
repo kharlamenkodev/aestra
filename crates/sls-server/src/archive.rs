@@ -1,11 +1,10 @@
 use crate::jobs::{JobRecovery, Jobs};
+use crate::project::{FreshIdentity, Identity, IdentityCheck, StoredIdentity};
 use crate::record_schema::ObservationSchemas;
 use crate::{Directory, Failure, LocalRecord, ProjectDirectory, Publish};
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::fs::File;
-use std::path::{Path, PathBuf};
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+use std::path::Path;
 use uuid::Uuid;
 
 pub(crate) trait ProjectStore {
@@ -71,11 +70,7 @@ impl ProjectStore for Projects<'_> {
         let path = store.join("project.json");
         let (status, project) = match std::fs::read(&path) {
             Ok(bytes) => {
-                let record: ProjectRecord = serde_json::from_slice(&bytes)?;
-                if record.record_version != 1 || record.root.as_os_str() != canonical.as_os_str() {
-                    return Err("unsupported project version or moved project root".into());
-                }
-                OffsetDateTime::parse(&record.created_at, &Rfc3339)?;
+                StoredIdentity::new(&bytes, &canonical).check()?;
                 (200, serde_json::from_slice::<Value>(&bytes)?)
             }
             Err(cause) if cause.kind() == std::io::ErrorKind::NotFound => {
@@ -85,8 +80,7 @@ impl ProjectStore for Projects<'_> {
                             .into(),
                     );
                 }
-                let project = json!({"record_version":1,"id":Uuid::new_v4(),"root":root,
-                    "created_at":OffsetDateTime::now_utc().format(&Rfc3339)?});
+                let project = FreshIdentity::new(root).record()?;
                 LocalRecord::new(&path, &serde_json::to_vec(&project)?).publish()?;
                 (201, project)
             }
@@ -130,13 +124,4 @@ impl AdmissionOrder for Projects<'_> {
         LocalRecord::new(&path, next.to_string().as_bytes()).publish()?;
         Ok(next)
     }
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ProjectRecord {
-    record_version: u32,
-    #[serde(rename = "id")]
-    _id: Uuid,
-    root: PathBuf,
-    created_at: String,
 }

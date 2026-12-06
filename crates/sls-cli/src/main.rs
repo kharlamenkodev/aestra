@@ -1,6 +1,6 @@
 //! SLS executable entry point.
 
-use sls_cli::{Application, CommandLine, Execution, Invocation};
+use sls_cli::{Application, CommandLine, Execution, Invocation, StandardError, StandardOutput};
 use sls_server::{RuntimeLocation, UserRuntime};
 
 fn main() {
@@ -14,10 +14,21 @@ fn main() {
             home.clone(),
         )
         .directory()?;
-        Application::new(action, runtime, home, std::env::current_exe()?).execute()
+        Application::new(
+            action,
+            runtime,
+            home,
+            std::env::current_exe()?,
+            Box::new(StandardOutput::new(std::io::stdout())),
+            Box::new(StandardError::new(std::io::stderr())),
+        )
+        .execute()
     })();
-    if let Err(error) = result {
-        eprintln!("sls: {error}");
-        std::process::exit(1);
+    match result {
+        Ok(code) => std::process::exit(i32::from(code)),
+        Err(error) => {
+            eprintln!("sls: {error}");
+            std::process::exit(1);
+        }
     }
 }

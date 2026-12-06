@@ -47,7 +47,7 @@ function ScenarioCard(
         disabled={submitting}
         onClick={() => onStart(scenario)}
       >
-        Start simulation
+        Start job
       </button>
     </div>
   );
@@ -97,7 +97,7 @@ export function NewSimulationModal(
       <div className="picker modal-frame">
         <div className="picker-head">
           <div>
-            <div className="picker-title">New Simulation</div>
+            <div className="picker-title">New Job</div>
             <p className="picker-subtitle muted">
               Scenarios served by the local server — parameters are fixed.
             </p>
@@ -126,7 +126,7 @@ export function NewSimulationModal(
         <p className="preset-foot muted">
           Scenarios run on the shared local server at <span className="mono">localhost:8935</span>
           {" "}
-          — closing the tab never stops a running simulation.
+          — closing the tab never stops a running job.
         </p>
       </div>
     </div>

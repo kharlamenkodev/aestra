@@ -7,6 +7,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { MountedUi, RecentsRecord } from "./testing/mountedUi";
+import { RequestJournal } from "./testing/requestJournal";
 
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -109,6 +111,137 @@ function routeFetch(outcomes: Record<string, () => Response>): string[] {
   return posted;
 }
 
+class AutoReopenedEmptyState {
+  async observed(): Promise<{ emptyState: string | null }> {
+    const recents = new RecentsRecord([RECENT]);
+    const app = new MountedUi(<App />, (url) => this.serve(url));
+    try {
+      recents.occupy();
+      const container = app.mount();
+      try {
+        const heading = await within(container).findByText("No jobs yet");
+        return { emptyState: heading.textContent };
+      } finally {
+        app.release();
+      }
+    } finally {
+      recents.release();
+    }
+  }
+
+  private serve(url: string): Promise<Response> {
+    if (url === "/v1/server") {
+      return Promise.resolve(serverIdentity());
+    }
+    if (url === "/v1/health") {
+      return Promise.resolve(healthy());
+    }
+    return Promise.resolve(openedProject(RECENT.root));
+  }
+}
+
+class RecentRowReopening {
+  async observed(): Promise<{ dialogGone: boolean; lastPostedRoot: string | undefined }> {
+    const journal = new RequestJournal(
+      window.sessionStorage,
+      `sls-ui-test-journal:${crypto.randomUUID()}`,
+    );
+    const recents = new RecentsRecord([{ root: "/work/radio-study", name: "radio-study" }]);
+    const app = new MountedUi(<App />, (url, init) => this.serve(url, init, journal));
+    try {
+      recents.occupy();
+      const container = app.mount();
+      try {
+        const ui = within(container);
+        await ui.findByText("No jobs yet");
+        fireEvent.click(ui.getByRole("button", { name: /radio-study/ }));
+        const dialog = await ui.findByRole("dialog", { name: "Open project" });
+        fireEvent.click(
+          within(dialog).getByRole("button", { name: /\/work\/radio-study/ }),
+        );
+        await waitForElementToBeRemoved(dialog);
+        const posted = journal.entries();
+        const last = posted[posted.length - 1];
+        return {
+          dialogGone: ui.queryByRole("dialog", { name: "Open project" }) === null,
+          lastPostedRoot: last === undefined
+            ? undefined
+            : (JSON.parse(String(last[0])) as { root: string }).root,
+        };
+      } finally {
+        app.release();
+      }
+    } finally {
+      try {
+        journal.release();
+      } finally {
+        recents.release();
+      }
+    }
+  }
+
+  private serve(
+    url: string,
+    init: RequestInit | undefined,
+    journal: RequestJournal,
+  ): Promise<Response> {
+    if (url.startsWith("/v1/fs")) {
+      return Promise.resolve(listing(RECENT.root, "/home/kharlamenko/projects"));
+    }
+    if (url === "/v1/server") {
+      return Promise.resolve(serverIdentity());
+    }
+    if (url === "/v1/health") {
+      return Promise.resolve(healthy());
+    }
+    const body = init?.body;
+    journal.record([body === undefined || body === null ? null : String(body)]);
+    const root = (JSON.parse(String(body)) as { root: string }).root;
+    if (root !== "/work/radio-study") {
+      throw new Error(`no mocked outcome for POST root ${root}`);
+    }
+    return Promise.resolve(openedProject(root));
+  }
+}
+
+class FirstOpeningRecents {
+  async observed(): Promise<unknown> {
+    const recents = new RecentsRecord(null);
+    const app = new MountedUi(<App />, (url, init) => this.serve(url, init));
+    try {
+      recents.occupy();
+      const container = app.mount();
+      try {
+        const ui = within(container);
+        fireEvent.click(await ui.findByRole("button", { name: "Open radio-study" }));
+        await ui.findByText("No jobs yet");
+        return JSON.parse(window.localStorage.getItem("sls-ui.recents") ?? "[]");
+      } finally {
+        app.release();
+      }
+    } finally {
+      recents.release();
+    }
+  }
+
+  private serve(url: string, init: RequestInit | undefined): Promise<Response> {
+    if (url.startsWith("/v1/fs")) {
+      return Promise.resolve(listing(RECENT.root, "/home/kharlamenko/projects"));
+    }
+    if (url === "/v1/server") {
+      return Promise.resolve(serverIdentity());
+    }
+    if (url === "/v1/health") {
+      return Promise.resolve(healthy());
+    }
+    const root = (JSON.parse(String(init?.body)) as { root: string }).root;
+    if (root !== RECENT.root) {
+      throw new Error(`no mocked outcome for POST root ${root}`);
+    }
+    return Promise.resolve(openedProject(root));
+  }
+}
+
 async function clickRecentRow(
   dialog: HTMLElement,
   root: string,
@@ -119,12 +252,10 @@ async function clickRecentRow(
 
 describe("App auto-reopen", () => {
   it("auto_reopens_the_most_recent_project_on_load", async () => {
-    window.localStorage.setItem("sls-ui.recents", JSON.stringify([RECENT]));
-    lifecycleFetch(() => openedProject(RECENT.root));
-
-    render(<App />);
-
-    expect(await screen.findByText("No simulations yet")).toBeInTheDocument();
+    expect(
+      await new AutoReopenedEmptyState().observed(),
+      "the most recent project must auto-reopen to its empty job list",
+    ).toEqual({ emptyState: "No jobs yet" });
   });
 
   it("falls_back_to_the_picker_when_the_recent_project_directory_is_gone", async () => {
@@ -161,25 +292,10 @@ describe("App auto-reopen", () => {
   });
 
   it("opens_a_project_from_the_recents_list", async () => {
-    const posted = routeFetch({
-      "/work/radio-study": () => openedProject("/work/radio-study"),
-    });
-    window.localStorage.setItem(
-      "sls-ui.recents",
-      JSON.stringify([{ root: "/work/radio-study", name: "radio-study" }]),
-    );
-
-    render(<App />);
-    await screen.findByText("No simulations yet");
-    fireEvent.click(screen.getByRole("button", { name: /radio-study/ }));
-    const dialog = await screen.findByRole("dialog", { name: "Open project" });
-    await clickRecentRow(dialog, "/work/radio-study");
-    await waitForElementToBeRemoved(dialog);
-
-    expect({
-      dialogGone: screen.queryByRole("dialog", { name: "Open project" }) === null,
-      lastPostedRoot: posted[posted.length - 1],
-    }).toEqual({ dialogGone: true, lastPostedRoot: "/work/radio-study" });
+    expect(
+      await new RecentRowReopening().observed(),
+      "clicking a recents row must open that project and close the picker",
+    ).toEqual({ dialogGone: true, lastPostedRoot: "/work/radio-study" });
   });
 
   it("shows_the_error_when_a_recent_click_fails", async () => {
@@ -204,14 +320,9 @@ describe("App auto-reopen", () => {
   });
 
   it("remembers_an_opened_project_under_the_recents_key", async () => {
-    routeFetch({ [RECENT.root]: () => openedProject(RECENT.root) });
-
-    render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Open radio-study" }));
-    await screen.findByText("No simulations yet");
-
     expect(
-      JSON.parse(window.localStorage.getItem("sls-ui.recents") ?? "[]"),
+      await new FirstOpeningRecents().observed(),
+      "an opened project must be persisted under the recents key",
     ).toEqual([{ root: RECENT.root, name: "radio-study" }]);
   });
 });

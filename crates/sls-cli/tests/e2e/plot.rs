@@ -127,6 +127,26 @@ impl<'a> PlotRun<'a> {
         let project = self.project()?;
         Ok(self.plot(project.path(), "plot.out")?.status.code())
     }
+    /// The exit code of one plot launched from a nested working directory
+    /// inside the project, without any explicit project flag, so the project
+    /// store must be discovered by walking up.
+    fn discovered_exit_code(&self) -> Result<Option<i32>, Failure> {
+        let project = self.project()?;
+        let nested = project.path().join("a/b");
+        std::fs::create_dir_all(&nested)?;
+        Ok(Command::new(env!("CARGO_BIN_EXE_sls"))
+            .arg("plot")
+            .arg(self.job)
+            .arg(project.path().join("plot.vl.json"))
+            .arg("--format")
+            .arg(self.format)
+            .arg("--output")
+            .arg(project.path().join("plot.out"))
+            .current_dir(&nested)
+            .output()?
+            .status
+            .code())
+    }
     /// The artifact bytes of two plots of the same Result and spec.
     fn reruns(&self) -> Result<(Vec<u8>, Vec<u8>), Failure> {
         let project = self.project()?;
@@ -226,6 +246,17 @@ fn rejects_a_job_without_a_result() {
             .expect("run the plot command"),
         Some(1),
         "a job id with no Result in the project store must fail loudly"
+    );
+}
+
+#[test]
+fn discovers_the_project_above_the_working_directory() {
+    assert_eq!(
+        PlotRun::new(JOB, "svg", SPEC, RESULT)
+            .discovered_exit_code()
+            .expect("plot from a nested directory"),
+        Some(0),
+        "a flag-less plot must discover the project store above the working directory"
     );
 }
 

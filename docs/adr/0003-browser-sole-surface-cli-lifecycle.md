@@ -1,6 +1,6 @@
 # The browser is the sole user surface; the CLI is reduced to lifecycle
 
-Status: accepted
+Status: superseded by ADR-0006
 
 The CLI provided `sls run` (config submission), `sls export`, a TUI monitor, and tick streaming, in
 addition to `sls ui` and `sls server shutdown`. We now make the **browser UI the only user-facing

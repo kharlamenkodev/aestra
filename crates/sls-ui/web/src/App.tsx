@@ -203,7 +203,7 @@ export function App() {
           disabled={project === null}
           onClick={() => setModalOpen(true)}
         >
-          + New Simulation
+          + New Job
         </button>
         <div className="sidebar-foot">
           <SettingsSection
@@ -229,14 +229,14 @@ export function App() {
           ? (
             <section className="empty-state">
               <h1>Open project</h1>
-              <p>Pick a folder on this machine to see its simulations.</p>
+              <p>Pick a folder on this machine to see its jobs.</p>
             </section>
           )
           : selectedJobId === null
           ? (
             <section className="empty-state">
-              <h1>No simulations yet</h1>
-              <p>{project.name} has no simulations.</p>
+              <h1>No jobs yet</h1>
+              <p>{project.name} has no jobs.</p>
             </section>
           )
           : (

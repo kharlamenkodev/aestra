@@ -2,15 +2,25 @@
 
 Open the SLS UI in the default browser.
 
-Usage: sls [COMMAND]
+Usage: sls [OPTIONS] [COMMAND]
 
 Commands:
-  ui      Open the SLS UI in the default browser
-  server  Control the shared loopback server
-  plot    Plot a job's Result as a static image, offline
-  help    Print this message or the help of the given subcommand(s)
+  ui        Open the SLS UI in the default browser
+  server    Control the shared loopback server
+  project   Manage the project store
+  scenario  Inspect the scenario catalog
+  run       Admit and launch a scenario job
+  ps        List the project's jobs
+  inspect   Show one job's full detail
+  stop      Cancel a queued or running job
+  wait      Block until a job reaches a terminal state
+  plot      Plot a job's Result as a static image, offline
+  help      Print this message or the help of the given subcommand(s)
 
 Options:
+      --project <PROJECT>
+          Absolute project root overriding discovery from the working directory
+
   -h, --help
           Print help (see a summary with '-h')
 

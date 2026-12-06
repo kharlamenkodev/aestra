@@ -34,7 +34,7 @@ function summaryOf(detail: JobDetail): JobSummary {
 }
 
 function subtitleFor(detail: JobDetail, label: string): string {
-  const parts = [`Preset: ${label}`];
+  const parts = [`Scenario: ${label}`];
   if (detail.configuration.kind !== undefined) {
     parts.push(`workload ${detail.configuration.kind}`);
   }

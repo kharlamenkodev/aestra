@@ -16,6 +16,7 @@ extend-exclude = [
 [default.extend-words]
 # Radio terminology and project tools.
 UE = "UE"
+UES = "UES"
 UMa = "UMa"
 PDSCH = "PDSCH"
 gNodeB = "gNodeB"

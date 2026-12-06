@@ -68,55 +68,146 @@ function metaValue(root: ParentNode, label: string): string | null {
   return card?.querySelector(".meta-value")?.textContent ?? null;
 }
 
-describe("Dashboard", () => {
-  it("renders_and_resumes_polling_after_a_fetch_that_outlives_several_intervals", async () => {
-    vi.useFakeTimers();
-    const releases: ((response: Response) => void)[] = [];
-    fetchMock.mockImplementation(
-      () =>
-        new Promise<Response>((resolve) => {
-          releases.push(resolve);
-        }),
-    );
-    const { container } = render(
-      <Dashboard projectId="project-1" jobId={JOB_ID} projectRoot={PROJECT_ROOT} />,
-    );
-    await vi.advanceTimersByTimeAsync(3_000);
-    const started = fetchMock.mock.calls.length;
-    releases[0]?.(
-      new Response(JSON.stringify(snapshot()), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
+const RUNNING_DETAIL: JobDetail = {
+  id: JOB_ID,
+  project_id: "project-1",
+  state: "running",
+  admission_sequence: 1,
+  cancellation_requested: false,
+  progress: { completed_points: 12300, total_points: 30000 },
+  created_at: "2026-11-18T09:14:02",
+  started_at: "2026-11-18T09:14:03",
+  configuration: CONFIGURATION,
+  provenance: PROVENANCE,
+  record_version: 1,
+};
+
+const TERMINAL_DETAIL: JobDetail = {
+  id: JOB_ID,
+  project_id: "project-1",
+  state: "succeeded",
+  admission_sequence: 1,
+  cancellation_requested: false,
+  progress: { completed_points: 30000, total_points: 30000 },
+  created_at: "2026-11-18T09:14:02",
+  started_at: "2026-11-18T09:14:03",
+  finished_at: "2026-11-18T09:24:03",
+  configuration: CONFIGURATION,
+  provenance: PROVENANCE,
+  record_version: 1,
+};
+
+interface PollObservation {
+  started: number;
+  resumed: number;
+  badge: string | null;
+  counts: string | null;
+}
+
+class HeldJobFeed {
+  constructor(
+    private readonly polling: JobDetail,
+    private readonly terminal: JobDetail,
+  ) {}
+
+  async observed(): Promise<PollObservation> {
+    let releasePolling!: (response: Response) => void;
+    let releaseTerminal!: (response: Response) => void;
+    const pending = [
+      new Promise<Response>((resolve) => {
+        releasePolling = resolve;
       }),
-    );
-    // Polling resumes: the next interval issues a new request even though the
-    // previous fetch outlived several intervals.
-    await vi.advanceTimersByTimeAsync(1_000);
-    const resumed = fetchMock.mock.calls.length;
-    releases[1]?.(
-      new Response(
-        JSON.stringify(
-          snapshot({
-            state: "succeeded",
-            progress: { completed_points: 30000, total_points: 30000 },
-          }),
-        ),
-        {
+      new Promise<Response>((resolve) => {
+        releaseTerminal = resolve;
+      }),
+    ];
+    const log = `held-job-feed.requests.${crypto.randomUUID()}`;
+    const previous = globalThis.fetch;
+    const container = document.createElement("div");
+    let view: { unmount: () => void } | undefined;
+    let clock = false;
+    let stubbed = false;
+    try {
+      document.body.appendChild(container);
+      vi.useFakeTimers();
+      clock = true;
+      vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+        const recorded = window.localStorage.getItem(log) ?? "";
+        const served = recorded === "" ? 0 : recorded.split("\n").length;
+        const gate = pending[served];
+        if (gate === undefined) {
+          throw new Error(`more job polls than staged: ${String(input)}`);
+        }
+        window.localStorage.setItem(
+          log,
+          recorded === "" ? String(input) : `${recorded}\n${String(input)}`,
+        );
+        return gate;
+      });
+      stubbed = true;
+      view = render(
+        <Dashboard projectId="project-1" jobId={JOB_ID} projectRoot={PROJECT_ROOT} />,
+        { container },
+      );
+      await vi.advanceTimersByTimeAsync(3_000);
+      const requested = window.localStorage.getItem(log) ?? "";
+      const started = requested === "" ? 0 : requested.split("\n").length;
+      releasePolling(
+        new Response(JSON.stringify(this.polling), {
           status: 200,
           headers: { "Content-Type": "application/json" },
-        },
-      ),
-    );
-    vi.useRealTimers();
-    await screen.findByText(PROJECT_ROOT);
-    const dash = dashboard(container);
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(1_000);
+      const polled = window.localStorage.getItem(log) ?? "";
+      const resumed = polled === "" ? 0 : polled.split("\n").length;
+      releaseTerminal(
+        new Response(JSON.stringify(this.terminal), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+      vi.useRealTimers();
+      clock = false;
+      await screen.findByText("SUCCEEDED");
+      return {
+        started,
+        resumed,
+        badge: container.querySelector(".dash-badge")?.textContent ?? null,
+        counts: container.querySelector(".progress-counts")?.textContent ?? null,
+      };
+    } finally {
+      try {
+        view?.unmount();
+      } finally {
+        try {
+          container.remove();
+        } finally {
+          try {
+            if (clock) {
+              vi.useRealTimers();
+            }
+          } finally {
+            try {
+              if (stubbed) {
+                vi.stubGlobal("fetch", previous);
+              }
+            } finally {
+              window.localStorage.removeItem(log);
+            }
+          }
+        }
+      }
+    }
+  }
+}
 
-    expect({
-      started,
-      resumed,
-      badge: dash?.querySelector(".dash-badge")?.textContent,
-      counts: dash?.querySelector(".progress-counts")?.textContent,
-    }).toEqual({
+describe("Dashboard", () => {
+  it("renders_and_resumes_polling_after_a_fetch_that_outlives_several_intervals", async () => {
+    expect(
+      await new HeldJobFeed(RUNNING_DETAIL, TERMINAL_DETAIL).observed(),
+      "polling must resume after an outliving fetch and render the terminal snapshot",
+    ).toEqual({
       started: 1,
       resumed: 2,
       badge: "SUCCEEDED",

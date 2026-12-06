@@ -1,7 +1,7 @@
 # System Level Simulator
 
-The shared vocabulary for the SLS domain: the server owns fixed scenarios and runs them, the
-browser controls and monitors runs, and results are CSV files on the server.
+The shared vocabulary for the SLS domain: the server owns fixed scenarios and runs them, a client
+(the browser or the CLI) controls and monitors jobs, and results are CSV files on the server.
 
 ## Language
 
@@ -19,9 +19,13 @@ per-tick UE positions, downsampled to a bounded frame set — shown above a scen
 can grasp what the scenario does before launching it.
 _Avoid_: thumbnail, illustration, diagram.
 
+**Project**:
+A root directory marked by a `.sls/` store, owning that project's jobs and results; selected by its
+path.
+_Avoid_: workspace, folder.
+
 **Job**:
-One admitted execution of a scenario within a project; at most one result per job. The browser
-presents jobs as "simulations".
+One admitted execution of a scenario within a project; at most one result per job.
 _Avoid_: run, simulation (as the stored concept).
 
 **Result**:

@@ -2,6 +2,8 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Scenario } from "../api";
+import { MountedUi } from "../testing/mountedUi";
+import { RequestJournal } from "../testing/requestJournal";
 import { NewSimulationModal } from "./NewSimulationModal";
 
 const MOVE_AWAY_PREVIEW: Scenario["preview"] = {
@@ -104,8 +106,8 @@ function Harness() {
     : null;
 }
 
-function cardText(label: string): (string | null | undefined)[] {
-  const card = screen.getByText(label).closest(".pcard");
+function cardText(scope: HTMLElement, label: string): (string | null | undefined)[] {
+  const card = within(scope).getByText(label).closest(".pcard");
   return [
     ...(card === null
       ? []
@@ -113,6 +115,149 @@ function cardText(label: string): (string | null | undefined)[] {
     card?.querySelector(".preset-desc")?.textContent,
     card?.querySelector(".start")?.textContent,
   ];
+}
+
+class ServedCatalogTexts {
+  async observed(): Promise<Record<string, (string | null | undefined)[]>> {
+    const app = new MountedUi(<Harness />, (url) => this.serve(url));
+    const container = app.mount();
+    try {
+      await within(container).findByText("Perpendicular Crossing");
+      return {
+        moveAway: cardText(container, "Move Away"),
+        crossing: cardText(container, "Perpendicular Crossing"),
+        twoUe: cardText(container, "Two UEs"),
+      };
+    } finally {
+      app.release();
+    }
+  }
+
+  private serve(url: string): Promise<Response> {
+    if (url === "/v1/scenarios") {
+      return Promise.resolve(jsonResponse(200, CATALOG));
+    }
+    return Promise.reject(new Error(`unexpected request: ${url}`));
+  }
+}
+
+type RecordedRequest = [string, string | undefined, BodyInit | null | undefined];
+
+class PickedScenarioRequests {
+  async observed(): Promise<RecordedRequest[]> {
+    const journal = new RequestJournal(
+      window.sessionStorage,
+      `sls-ui-test-journal:${crypto.randomUUID()}`,
+    );
+    let announceLaunch: () => void;
+    const launchPosted = new Promise<void>((resolve) => {
+      announceLaunch = resolve;
+    });
+    const app = new MountedUi(
+      <Harness />,
+      (url, init) => this.serve(url, init, journal, () => announceLaunch()),
+    );
+    try {
+      const container = app.mount();
+      try {
+        const card = await within(container).findByText("Move Away");
+        fireEvent.click(
+          within(card.closest(".pcard") as HTMLElement).getByRole("button", {
+            name: "Start job",
+          }),
+        );
+        await launchPosted;
+        return journal.entries() as RecordedRequest[];
+      } finally {
+        app.release();
+      }
+    } finally {
+      journal.release();
+    }
+  }
+
+  private serve(
+    url: string,
+    init: RequestInit | undefined,
+    journal: RequestJournal,
+    announceLaunch: () => void,
+  ): Promise<Response> {
+    const body = init?.body;
+    journal.record([url, init?.method, body === undefined || body === null ? body : String(body)]);
+    if (url === "/v1/scenarios") {
+      return Promise.resolve(jsonResponse(200, CATALOG));
+    }
+    if (url === "/v1/projects/project-1/scenarios/move-away/jobs") {
+      announceLaunch();
+      return Promise.resolve(
+        jsonResponse(202, { id: "job-1", state: "queued", scenario_label: "Move Away" }),
+      );
+    }
+    return Promise.reject(new Error(`unexpected request: ${url}`));
+  }
+}
+
+class FailedLaunchDialog {
+  async observed(): Promise<{ error: string | null; dialogOpen: boolean }> {
+    const app = new MountedUi(<Harness />, (url) => this.serve(url));
+    const container = app.mount();
+    try {
+      const ui = within(container);
+      const card = await ui.findByText("Move Away");
+      fireEvent.click(
+        within(card.closest(".pcard") as HTMLElement).getByRole("button", {
+          name: "Start job",
+        }),
+      );
+      const error = await ui.findByText("launch exploded");
+      return { error: error.textContent, dialogOpen: ui.queryByText("Move Away") !== null };
+    } finally {
+      app.release();
+    }
+  }
+
+  private serve(url: string): Promise<Response> {
+    if (url === "/v1/scenarios") {
+      return Promise.resolve(jsonResponse(200, CATALOG));
+    }
+    if (url === "/v1/projects/project-1/scenarios/move-away/jobs") {
+      return Promise.resolve(
+        jsonResponse(422, {
+          status: 422,
+          code: "invalid_action",
+          detail: "launch exploded",
+        }),
+      );
+    }
+    return Promise.reject(new Error(`unexpected request: ${url}`));
+  }
+}
+
+class InflightStartButton {
+  async observed(): Promise<{ disabled: boolean }> {
+    const app = new MountedUi(<Harness />, (url) => this.serve(url));
+    const container = app.mount();
+    try {
+      const card = await within(container).findByText("Move Away");
+      const start = within(card.closest(".pcard") as HTMLElement).getByRole("button", {
+        name: "Start job",
+      });
+      fireEvent.click(start);
+      return { disabled: (start as HTMLButtonElement).disabled };
+    } finally {
+      app.release();
+    }
+  }
+
+  private serve(url: string): Promise<Response> {
+    if (url === "/v1/scenarios") {
+      return Promise.resolve(jsonResponse(200, CATALOG));
+    }
+    if (url === "/v1/projects/project-1/scenarios/move-away/jobs") {
+      return new Promise<Response>(() => {});
+    }
+    return Promise.reject(new Error(`unexpected request: ${url}`));
+  }
 }
 
 function previewSummary(label: string): Record<string, unknown> {
@@ -163,16 +308,10 @@ describe("NewSimulationModal", () => {
   });
 
   it("lists_one_card_per_served_scenario_with_its_metadata", async () => {
-    serveCatalog();
-    render(<Harness />);
-
-    await screen.findByText("Perpendicular Crossing");
-
-    expect({
-      moveAway: cardText("Move Away"),
-      crossing: cardText("Perpendicular Crossing"),
-      twoUe: cardText("Two UEs"),
-    }).toEqual({
+    expect(
+      await new ServedCatalogTexts().observed(),
+      "every served scenario must render one card with its tags, counts, description, and start action",
+    ).toEqual({
       moveAway: [
         "timeline",
         "uma-los",
@@ -180,7 +319,7 @@ describe("NewSimulationModal", () => {
         "20 000 ticks",
         "1 UE",
         "A UE moves away from a fixed gNodeB along the x-axis.",
-        "Start simulation",
+        "Start job",
       ],
       crossing: [
         "timeline",
@@ -189,7 +328,7 @@ describe("NewSimulationModal", () => {
         "30 000 ticks",
         "1 UE",
         "A UE crosses the gNodeB boresight perpendicularly.",
-        "Start simulation",
+        "Start job",
       ],
       twoUe: [
         "timeline",
@@ -198,23 +337,15 @@ describe("NewSimulationModal", () => {
         "20 000 ticks",
         "2 UEs",
         "One UE moves away while a second UE stays stationary.",
-        "Start simulation",
+        "Start job",
       ],
     });
   });
 
   it("launches_the_picked_scenario_by_id_with_an_empty_body", async () => {
-    serveCatalog();
-    render(<Harness />);
-    const card = await screen.findByText("Move Away");
-    fireEvent.click(
-      within(card.closest(".pcard") as HTMLElement).getByRole("button", {
-        name: "Start simulation",
-      }),
-    );
-
     expect(
-      fetchMock.mock.calls.map((call) => [String(call[0]), call[1]?.method, call[1]?.body]),
+      await new PickedScenarioRequests().observed(),
+      "picking a scenario must POST an empty body to that scenario's jobs route",
     ).toEqual([
       ["/v1/scenarios", "GET", undefined],
       ["/v1/projects/project-1/scenarios/move-away/jobs", "POST", "{}"],
@@ -239,54 +370,16 @@ describe("NewSimulationModal", () => {
   });
 
   it("keeps_the_dialog_open_and_shows_the_error_when_the_launch_fails", async () => {
-    fetchMock.mockImplementation((input) => {
-      const url = String(input);
-      if (url === "/v1/scenarios") {
-        return Promise.resolve(jsonResponse(200, CATALOG));
-      }
-      if (url === "/v1/projects/project-1/scenarios/move-away/jobs") {
-        return Promise.resolve(
-          jsonResponse(422, {
-            status: 422,
-            code: "invalid_action",
-            detail: "launch exploded",
-          }),
-        );
-      }
-      return Promise.reject(new Error(`unexpected request: ${url}`));
-    });
-    render(<Harness />);
-    const card = await screen.findByText("Move Away");
-    fireEvent.click(
-      within(card.closest(".pcard") as HTMLElement).getByRole("button", {
-        name: "Start simulation",
-      }),
-    );
-
-    expect({
-      error: (await screen.findByText("launch exploded")).textContent,
-      dialogOpen: screen.queryByText("Move Away") !== null,
-    }).toEqual({ error: "launch exploded", dialogOpen: true });
+    expect(
+      await new FailedLaunchDialog().observed(),
+      "a failed launch must keep the dialog open and show the server's detail",
+    ).toEqual({ error: "launch exploded", dialogOpen: true });
   });
 
   it("disables_start_while_the_launch_is_in_flight", async () => {
-    fetchMock.mockImplementation((input) => {
-      const url = String(input);
-      if (url === "/v1/scenarios") {
-        return Promise.resolve(jsonResponse(200, CATALOG));
-      }
-      if (url === "/v1/projects/project-1/scenarios/move-away/jobs") {
-        return new Promise<Response>(() => {});
-      }
-      return Promise.reject(new Error(`unexpected request: ${url}`));
-    });
-    render(<Harness />);
-    const card = await screen.findByText("Move Away");
-    const start = within(card.closest(".pcard") as HTMLElement).getByRole("button", {
-      name: "Start simulation",
-    });
-    fireEvent.click(start);
-
-    expect(start).toBeDisabled();
+    expect(
+      await new InflightStartButton().observed(),
+      "the start action must be disabled while its launch request is unanswered",
+    ).toEqual({ disabled: true });
   });
 });
