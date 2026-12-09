@@ -71,6 +71,17 @@ project's `.sls/` directory.
 | `sls server shutdown`          | Stop the shared server explicitly (fails while jobs are queued/running).        |
 | `sls --help` / `sls --version` | Usage / version, side-effect free.                                              |
 
+### Menu bar companion (macOS)
+
+On macOS, starting the shared server in a graphical desktop session also shows an SLS icon in the
+menu bar automatically — no separate command to run. Clicking it opens a compact menu with the SLS
+logo, a green `Running` indicator once the server is verified ready, and the running server's
+version. Several clients share one server and one icon; the icon disappears when the server stops.
+The companion is optional: if it cannot start, the server keeps working and the cause is logged.
+
+Headless sessions (SSH without a window server, CI runners, Linux) start and use the server exactly
+as before; no desktop UI is initialized there.
+
 The retired `sls run`, `sls export` and monitor subcommands no longer exist; everything runs
 through the browser UI and the public HTTP API it uses.
 

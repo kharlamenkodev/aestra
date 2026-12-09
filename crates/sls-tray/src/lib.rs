@@ -6,12 +6,14 @@
 //! main-thread event path. Nothing here starts a server, submits work, or
 //! mutates the observed service.
 
+mod lease;
 mod presence;
 mod session;
 
 #[cfg(target_os = "macos")]
 mod native;
 
+pub use lease::{Activation, CompanionLease, Lease};
 pub use presence::{Observation, Observe, Presence};
 pub use session::{Present, Run, Session};
 

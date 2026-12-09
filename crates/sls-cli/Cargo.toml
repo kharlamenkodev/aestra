@@ -26,6 +26,9 @@ serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-core-graphics = { version = "0.3", features = ["CGSession"] }
+
 [dev-dependencies]
 tempfile.workspace = true
 rustix.workspace = true

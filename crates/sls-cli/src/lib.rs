@@ -6,8 +6,10 @@ mod application;
 mod attach;
 mod browser;
 mod client;
+mod desktop;
 mod output;
 mod project;
+mod readiness;
 
 pub use application::{Application, Execution, ExitCode};
 pub use attach::{Attachment, Polling};
@@ -15,6 +17,9 @@ pub use client::{
     Catalog, Connect, Job, JobState, Jobs, OnlineService, Projects, RemoteCatalog, RemoteJobs,
     RemoteProjects, RemoteServer, Scenario, ServerInfo,
 };
+#[cfg(target_os = "macos")]
+pub use desktop::MacosSession;
+pub use desktop::{Companion, CompanionLaunch, Desktop, Eligibility, Headless, Launch};
 pub use output::{Render, Report, StandardError, StandardOutput, Table};
 pub use project::{NearestProject, ProjectSelection, Resolution};
 

@@ -3,10 +3,10 @@
 
 use serde_json::json;
 use sls_server::{Failure, ServiceRecord};
-use sls_tray::{Observation, Presence, Present, Run, Session};
+use sls_tray::{Activation, CompanionLease, Observation, Presence, Present, Run, Session};
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{self, Receiver};
 use std::thread::JoinHandle;
 use std::time::Duration;
 use uuid::Uuid;
@@ -214,5 +214,109 @@ impl<Boot: Launch> Exercise for CompanionRun<Boot> {
             presentations: recorder.observed(),
             registration_created,
         })
+    }
+}
+
+/// The bound on waiting for a lease exercise event before it fails.
+const LEASE_EVENT: Duration = Duration::from_secs(30);
+
+/// The comparable category of one lease activation outcome.
+pub trait Categorized {
+    /// The stable spelling of the activation outcome.
+    fn category(&self) -> &'static str;
+}
+
+impl Categorized for Activation {
+    fn category(&self) -> &'static str {
+        match self {
+            Activation::Owned(_) => "owned",
+            Activation::Redundant => "redundant",
+        }
+    }
+}
+
+/// The lease behavior observed by the duplicate/release/handoff exercises.
+pub trait LeaseObservation {
+    /// Run one owned lease scenario and report the activation categories.
+    fn observed(&self) -> Result<Vec<&'static str>, Failure>;
+}
+
+/// One owned companion-lease scenario against a real runtime directory.
+pub struct LeaseExercise<'a> {
+    scenario: &'a str,
+}
+
+impl<'a> LeaseExercise<'a> {
+    /// Bind the scenario name without acquiring any lease.
+    pub fn new(scenario: &'a str) -> Self {
+        Self { scenario }
+    }
+}
+
+impl LeaseObservation for LeaseExercise<'_> {
+    fn observed(&self) -> Result<Vec<&'static str>, Failure> {
+        let runtime = tempfile::tempdir()?;
+        let boot = Uuid::new_v4();
+        match self.scenario {
+            "duplicate" => {
+                let first = CompanionLease::new(runtime.path(), boot).acquire()?;
+                let second = CompanionLease::new(runtime.path(), boot).acquire()?;
+                Ok(vec![first.category(), second.category()])
+            }
+            "reacquire" => {
+                drop(CompanionLease::new(runtime.path(), boot).acquire()?);
+                let next = CompanionLease::new(runtime.path(), boot).acquire()?;
+                Ok(vec![next.category()])
+            }
+            "handoff" => {
+                let first = CompanionLease::new(runtime.path(), boot).acquire()?;
+                let path = runtime.path().to_owned();
+                let replacement = Uuid::new_v4();
+                let (started, waiting) = mpsc::channel::<()>();
+                let acquiring = std::thread::spawn(move || -> Result<&'static str, Failure> {
+                    // Prove contention before signaling: the replacement
+                    // must begin while the first lease is still held, so a
+                    // broken `handoff` cannot pass by acquiring an
+                    // already-free lock.
+                    let probe = std::fs::OpenOptions::new()
+                        .read(true)
+                        .open(path.join("tray.lock"))?;
+                    match probe.try_lock() {
+                        Ok(()) => Err("the lease was not held when the replacement began".into()),
+                        Err(std::fs::TryLockError::WouldBlock) => {
+                            let _ = started.send(());
+                            Ok(CompanionLease::new(&path, replacement)
+                                .acquire()?
+                                .category())
+                        }
+                        Err(std::fs::TryLockError::Error(cause)) => Err(cause.into()),
+                    }
+                });
+                waiting.recv_timeout(LEASE_EVENT)?;
+                drop(first);
+                Ok(vec![
+                    acquiring.join().map_err(|_| "lease thread panicked")??,
+                ])
+            }
+            _ => Err("unknown lease scenario".into()),
+        }
+    }
+}
+
+/// The lease-file retention observation after a full acquire/release cycle.
+pub trait LeaseFileObservation {
+    /// Whether the lock file survives the release of its lease.
+    fn kept(&self) -> Result<bool, Failure>;
+}
+
+/// A real runtime directory whose lease is acquired and released once.
+pub struct LeaseRetention;
+
+impl LeaseFileObservation for LeaseRetention {
+    fn kept(&self) -> Result<bool, Failure> {
+        let runtime = tempfile::tempdir()?;
+        let lease = CompanionLease::new(runtime.path(), Uuid::new_v4());
+        drop(lease.acquire()?);
+        Ok(runtime.path().join("tray.lock").exists())
     }
 }

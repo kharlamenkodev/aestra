@@ -9,6 +9,7 @@
 //! delegate, subclass, timer, or first-party `unsafe` appears here; click to
 //! open is supplied by AppKit from `setMenu`.
 
+use crate::lease::{Activation, CompanionLease};
 use crate::presence::{Observation, Presence};
 use crate::session::{Present, Run, Session};
 use dispatch2::{DispatchQueue, MainThreadBound};
@@ -39,6 +40,9 @@ const MENU_BAR_TEMPLATE: &[u8] = include_bytes!("../../assets/sls-menubar-templa
 const MENU_SYMBOL: &[u8] = include_bytes!("../../assets/sls-menu-symbol.png");
 
 /// The menu bar companion bound to the selected runtime and expected boot.
+/// Its run claims the companion lease before any native resource, refuses a
+/// duplicate activation for the same boot, and holds the lease through the
+/// presentation's release on normal stop.
 pub struct Companion {
     runtime: PathBuf,
     expected: Uuid,
@@ -54,6 +58,10 @@ impl Companion {
 
 impl Run for Companion {
     fn run(&self) -> Result<(), Failure> {
+        let lease = match CompanionLease::new(&self.runtime, self.expected).acquire()? {
+            Activation::Redundant => return Ok(()),
+            Activation::Owned(lease) => lease,
+        };
         let mtm =
             MainThreadMarker::new().ok_or("the tray companion must start on the main thread")?;
         let application = NSApplication::sharedApplication(mtm);
@@ -75,6 +83,7 @@ impl Run for Companion {
         Arc::into_inner(presentation)
             .ok_or("presentation is still shared after the worker joined")?
             .into_inner(mtm);
+        drop(lease);
         Ok(())
     }
 }

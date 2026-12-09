@@ -5,13 +5,14 @@ use crate::client::{
     Catalog, Connect, Job, JobState, Jobs, OnlineService, Projects, RemoteCatalog, RemoteJobs,
     RemoteProjects, RemoteServer, ServerInfo,
 };
+use crate::desktop::Desktop;
 use crate::output::{Render, Report, Silent, Table};
 use crate::project::{ProjectSelection, Resolution};
 use serde_json::Value;
 use sls_server::{
     Directory, Discovery, Exchange, Failure, HttpClient, HttpService, Initialization, Initialize,
     LocalService, OfflinePlot, Plot, ProjectDirectory, ProjectInitialization, Registration,
-    Service, ServiceLocation,
+    ServiceLocation,
 };
 use std::path::PathBuf;
 use std::time::Duration;
@@ -67,11 +68,12 @@ pub struct Application {
     executable: PathBuf,
     output: Box<dyn Report>,
     diagnostics: Box<dyn Report>,
+    desktop: Box<dyn Desktop>,
 }
 
 impl Application {
-    /// Bind parsed arguments, selected paths and the output boundaries without
-    /// starting resources.
+    /// Bind parsed arguments, selected paths, the output boundaries, and the
+    /// desktop attachment without starting resources.
     pub fn new(
         action: Action,
         runtime: PathBuf,
@@ -79,6 +81,7 @@ impl Application {
         executable: PathBuf,
         output: Box<dyn Report>,
         diagnostics: Box<dyn Report>,
+        desktop: Box<dyn Desktop>,
     ) -> Self {
         Self {
             action,
@@ -87,6 +90,7 @@ impl Application {
             executable,
             output,
             diagnostics,
+            desktop,
         }
     }
 }
@@ -95,16 +99,19 @@ impl Execution for Application {
     fn execute(&self) -> Result<ExitCode, Failure> {
         let location = LocalService::new(&self.runtime, &self.executable);
         match &self.action {
-            Action::Serve => HttpService::with_port(
-                &self.runtime,
-                std::env::var_os("SLS_PORT"),
-                &sls_ui::StaticAssets,
-                self.home
-                    .as_deref()
-                    .ok_or("HOME must be set to serve the file listing")?,
-            )
-            .serve(&mut std::io::stdout())
-            .map(|()| ExitCode::Success),
+            Action::Serve => {
+                let service = HttpService::with_port(
+                    &self.runtime,
+                    std::env::var_os("SLS_PORT"),
+                    &sls_ui::StaticAssets,
+                    self.home
+                        .as_deref()
+                        .ok_or("HOME must be set to serve the file listing")?,
+                );
+                self.desktop
+                    .serve(&service, &mut std::io::stdout())
+                    .map(|()| ExitCode::Success)
+            }
             Action::Tray { server } => {
                 #[cfg(target_os = "macos")]
                 {

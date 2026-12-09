@@ -4,7 +4,10 @@
 mod support;
 
 use sls_tray::Observation;
-use support::{AbsentRuntime, CompanionRun, Exercise, ScriptedBoot};
+use support::{
+    AbsentRuntime, CompanionRun, Exercise, LeaseExercise, LeaseFileObservation, LeaseObservation,
+    LeaseRetention, ScriptedBoot,
+};
 
 #[test]
 fn presents_the_verified_servers_version() {
@@ -96,5 +99,50 @@ fn removes_the_presentation_after_normal_server_stop() {
             Observation::Stopped,
         ],
         "a normal server stop must remove the ready presentation and end the session"
+    );
+}
+
+#[test]
+fn refuses_a_duplicate_activation_for_the_same_boot() {
+    assert_eq!(
+        LeaseExercise::new("duplicate")
+            .observed()
+            .expect("observe a duplicate activation"),
+        vec!["owned", "redundant"],
+        "a second launch for the boot already presented must exit without a second icon",
+    );
+}
+
+#[test]
+fn reacquires_the_lease_after_a_normal_release() {
+    assert_eq!(
+        LeaseExercise::new("reacquire")
+            .observed()
+            .expect("observe a reacquisition")
+            .as_slice(),
+        ["owned"],
+        "a released lease must be acquirable by the next companion",
+    );
+}
+
+#[test]
+fn hands_the_lease_to_a_replacement_boot_within_the_bound() {
+    assert_eq!(
+        LeaseExercise::new("handoff")
+            .observed()
+            .expect("observe a replacement handoff")
+            .as_slice(),
+        ["owned"],
+        "a replacement boot must acquire the lease once the stopped companion releases it",
+    );
+}
+
+#[test]
+fn keeps_the_lease_file_after_release() {
+    assert!(
+        LeaseRetention
+            .kept()
+            .expect("observe the lease file after release"),
+        "releasing the lease must never unlink the lock file",
     );
 }

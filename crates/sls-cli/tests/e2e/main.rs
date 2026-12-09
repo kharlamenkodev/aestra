@@ -14,6 +14,7 @@ mod invocation;
 mod plot;
 mod scenario;
 mod stopped;
+mod tray;
 use conflict::{ConflictObservation, HeldPort};
 use stopped::StoppedService;
 #[path = "../support/mod.rs"]

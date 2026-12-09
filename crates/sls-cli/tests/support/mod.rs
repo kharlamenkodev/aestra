@@ -186,7 +186,7 @@ impl<'a> Process<'a> {
         }
     }
 
-    fn with_path(
+    pub(super) fn with_path(
         runtime: &'a Path,
         project: &'a Path,
         arguments: &'a [&'a str],

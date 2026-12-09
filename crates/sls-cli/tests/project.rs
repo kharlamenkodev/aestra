@@ -1,7 +1,7 @@
 //! Offline `sls project init` execution through the public seam: a tempdir
 //! project, no server, and the server-owned identity record on disk.
 
-use sls_cli::{Action, Application, Execution, ExitCode, StandardError, StandardOutput};
+use sls_cli::{Action, Application, Execution, ExitCode, Headless, StandardError, StandardOutput};
 use sls_server::Failure;
 use std::path::{Path, PathBuf};
 
@@ -27,6 +27,7 @@ impl<'a> InitCommand<'a> {
             PathBuf::from("unused"),
             Box::new(StandardOutput::new(std::io::stdout())),
             Box::new(StandardError::new(std::io::stderr())),
+            Box::new(Headless),
         )
         .execute()
     }
