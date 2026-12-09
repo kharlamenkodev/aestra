@@ -67,6 +67,7 @@ needed only for frontend development and the Playwright browser tests.
 | `sls-core`   | Numerical engine: antenna element/array response, orientation, UMa LOS path loss, link budget                               |
 | `sls-server` | Shared-server lifecycle, discovery, HTTP API, project registration, and the embedded web root                               |
 | `sls-cli`    | The `sls` executable: browser-surface launch (`sls ui`) and server lifecycle commands (`sls server shutdown`), help/version |
+| `sls-tray`   | macOS menu bar companion: read-only observation of one expected server boot and its native C3-branded status menu           |
 | `sls-ui`     | The SLS UI frontend (React + TypeScript), its committed build, and the compile-time asset embedding                         |
 
 Packages are private and cannot be published accidentally. A project distribution license has not

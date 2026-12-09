@@ -73,6 +73,52 @@ fn reports_shutdown_rejections() {
     );
 }
 
+/// The internal tray entry point on a target without a native menu: it must
+/// reject clearly without touching the network or starting anything.
+#[cfg(not(target_os = "macos"))]
+struct UnsupportedCompanion;
+
+#[cfg(not(target_os = "macos"))]
+impl Observation for UnsupportedCompanion {
+    fn outcome(&self) -> Result<Outcome, Failure> {
+        let runtime = tempfile::tempdir()?;
+        let action = CommandLine::new(vec![
+            "sls",
+            "server",
+            "tray",
+            "1ad42c72-5b5e-4f4c-9c3d-2f0a1b2c3d4e",
+        ])
+        .action()?;
+        Ok(Application::new(
+            action,
+            runtime.path().to_owned(),
+            Some(runtime.path().to_owned()),
+            PathBuf::from("unused"),
+            Box::new(CapturedOutput::new(std::fs::File::create(
+                runtime.path().join("command-output.txt"),
+            )?)),
+            Box::new(CapturedOutput::new(std::fs::File::create(
+                runtime.path().join("command-errors.txt"),
+            )?)),
+        )
+        .execute()
+        .map(|code| Outcome::Exit(i32::from(code)))
+        .unwrap_or(Outcome::Failed))
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn rejects_the_tray_companion_on_unsupported_targets() {
+    assert_eq!(
+        UnsupportedCompanion
+            .outcome()
+            .expect("observe the unsupported companion"),
+        Outcome::Failed,
+        "the internal tray entry must reject unsupported targets without starting anything"
+    );
+}
+
 /// One executed command's observable behavior: the requests the controlled
 /// service received, the captured output streams, the bound listener port,
 /// and the typed outcome.
