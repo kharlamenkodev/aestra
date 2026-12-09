@@ -9,9 +9,10 @@
 mod space;
 
 use sls_cli::Eligibility;
-use space::{AutomaticAppearance, HostSession, TrayObservation};
+use sls_tray::Observation;
+use space::{AutomaticAppearance, HostSession, SessionDuringJob, TrayObservation};
 #[cfg(target_os = "macos")]
-use space::{CompanionBeyondClient, CompanionRelease, ConcurrentCompanion};
+use space::{CompanionBeyondClient, CompanionRelease, CompanionRestart, ConcurrentCompanion};
 
 #[test]
 fn initializes_a_desktop_companion_only_in_an_eligible_session() {
@@ -70,5 +71,43 @@ fn releases_the_companion_after_server_shutdown() {
     assert!(
         released,
         "the companion must release its lease after the normal server stop",
+    );
+}
+
+#[test]
+fn keeps_running_while_a_job_executes() {
+    let (presentations, state) = SessionDuringJob
+        .observed()
+        .expect("observe the session during a real job")
+        .expect("the portable observation always witnesses");
+    let version = env!("CARGO_PKG_VERSION");
+    assert!(
+        matches!(
+            (state.as_str(), presentations.as_slice()),
+            (
+                "running" | "succeeded",
+                [Observation::Running { version: observed }, middle @ .., Observation::Stopped]
+            ) if observed == version
+                && middle
+                    .iter()
+                    .all(|item| matches!(item, Observation::Running { .. } | Observation::Unknown { .. }))
+        ),
+        "readiness must stay verified with the server's version while a job executes and never become a fabricated busy state, observed state {state} presentations {presentations:?}"
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn replaces_the_companion_after_a_server_restart() {
+    let Some((first, second)) = CompanionRestart
+        .observed()
+        .expect("observe the companion across a server restart")
+    else {
+        eprintln!("native companion check skipped: no eligible desktop session");
+        return;
+    };
+    assert_ne!(
+        first, second,
+        "a restarted server is a replacement boot and its companion must follow the new boot"
     );
 }

@@ -14,8 +14,8 @@ mod session;
 mod native;
 
 pub use lease::{Activation, CompanionLease, Lease};
-pub use presence::{Observation, Observe, Presence};
-pub use session::{Present, Run, Session};
+pub use presence::{Cause, Observation, Observe, Presence};
+pub use session::{Cancel, Cancellation, Present, Run, RunUntil, Session};
 
 #[cfg(target_os = "macos")]
 pub use native::Companion;

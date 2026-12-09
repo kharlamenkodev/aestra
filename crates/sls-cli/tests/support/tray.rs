@@ -1,15 +1,15 @@
 //! Owned observations of the automatic menu bar companion around real
 //! executable lifecycles in one isolated runtime.
 
-#[cfg(target_os = "macos")]
-use crate::support::ProcessResult;
-use crate::support::{Launch, OwnedProcess, Process};
+use crate::support::{Launch, OwnedProcess, Process, ProcessResult};
 use serde_json::json;
 use sls_cli::Eligibility;
 use sls_server::{Exchange, Failure, HttpClient, ServiceRecord};
+use sls_tray::{Cancel, Cancellation, Observation, Presence, Present, RunUntil, Session};
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 #[cfg(target_os = "macos")]
 use uuid::Uuid;
@@ -170,6 +170,14 @@ impl DesktopSpace {
         Ok(clients)
     }
 
+    /// Launch the shared server directly and return once it answers its
+    /// public health operation.
+    pub fn serve(&self) -> Result<OwnedProcess, Failure> {
+        let server = Process::new(&self.runtime, &self.project, &["server", "serve"]).launch()?;
+        self.await_ready()?;
+        Ok(server)
+    }
+
     /// Stop the shared server through the public lifecycle command and
     /// return its exit code.
     #[cfg(target_os = "macos")]
@@ -180,7 +188,6 @@ impl DesktopSpace {
     }
 
     /// The registered boot of the shared server.
-    #[cfg(target_os = "macos")]
     pub fn boot(&self) -> Result<ServiceRecord, Failure> {
         Ok(serde_json::from_slice(&std::fs::read(
             self.runtime.join("server.json"),
@@ -316,5 +323,181 @@ impl TrayObservation for CompanionRelease {
             return Err("the explicit shutdown failed".into());
         }
         space.lease().awaits_released(BOUND).map(Some)
+    }
+}
+
+/// The channel-backed presentation recorder of the portable session
+/// exercise.
+struct ChannelPresenter(mpsc::Sender<Observation>);
+
+impl Present for ChannelPresenter {
+    fn present(&self, observation: &Observation) {
+        // Deliberate: the exercise may stop draining once the session ended.
+        let _ = self.0.send(observation.clone());
+    }
+}
+
+/// The complete presentation sequence of a portable companion session run
+/// against the owned real server while one Job executes, paired with the
+/// Job state observed alongside the first verified presentation.
+pub struct SessionDuringJob;
+
+impl TrayObservation for SessionDuringJob {
+    type Witness = (Vec<Observation>, String);
+    fn observed(&self) -> Result<Option<(Vec<Observation>, String)>, Failure> {
+        let space = DesktopSpace::acquire()?;
+        let server = space.serve()?;
+        let record = space.boot()?;
+        let client = HttpClient::new(record.port);
+        let (sender, receiver) = mpsc::channel();
+        let cancellation = Cancellation::new();
+        let cancelled = cancellation.clone();
+        let runtime = space.runtime.clone();
+        let session = std::thread::spawn(move || {
+            Session::new(
+                Presence::new(runtime, record.server_id),
+                ChannelPresenter(sender),
+                Duration::from_millis(100),
+                Duration::from_secs(5),
+            )
+            .run_until(&cancelled)
+        });
+        let (_, opened) = client.exchange(
+            "POST",
+            "/v1/projects",
+            Some(&json!({"root": space.project})),
+        )?;
+        let project_id = opened["id"].as_str().ok_or("project ID missing")?;
+        let path = format!("/v1/projects/{project_id}/scenarios/move-away/jobs");
+        let (_, admitted) = client.exchange("POST", &path, Some(&json!({})))?;
+        let identifier = admitted["id"].as_str().ok_or("job ID missing")?;
+        Self::running(&client, project_id, identifier)?;
+        let first = receiver
+            .recv_timeout(Duration::from_secs(30))
+            .map_err(|_| "the session never presented the ready server".to_owned())?;
+        let (_, state) = Self::state(&client, project_id, identifier)?;
+        Self::terminated(&client, project_id, identifier)?;
+        let shutdown =
+            Process::new(&space.runtime, &space.project, &["server", "shutdown"]).launch()?;
+        if shutdown.exit()? != 0 {
+            return Err("the explicit shutdown failed".into());
+        }
+        if server.exit()? != 0 {
+            return Err("the served server failed".into());
+        }
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut presentations = vec![first];
+        while !matches!(presentations.last(), Some(Observation::Stopped)) {
+            let remaining = deadline
+                .checked_duration_since(Instant::now())
+                .ok_or("the session never observed the server stop")?;
+            match receiver.recv_timeout(remaining) {
+                Ok(observation) => presentations.push(observation),
+                Err(_) => return Err("the session never observed the server stop".into()),
+            }
+        }
+        cancellation.cancel();
+        let run = session.join().map_err(|_| "session thread panicked")?;
+        run?;
+        while let Ok(observation) = receiver.recv() {
+            presentations.push(observation);
+        }
+        Ok(Some((presentations, state)))
+    }
+}
+
+impl SessionDuringJob {
+    fn state(
+        client: &HttpClient,
+        project_id: &str,
+        identifier: &str,
+    ) -> Result<(u16, String), Failure> {
+        let path = format!("/v1/projects/{project_id}/jobs");
+        let (status, page) = client.exchange("GET", &path, None)?;
+        let jobs = page["items"].as_array().ok_or("job list items missing")?;
+        let job = jobs
+            .iter()
+            .find(|job| job["id"] == identifier)
+            .ok_or("the admitted job is missing from the list")?;
+        let state = job["state"]
+            .as_str()
+            .ok_or("the admitted job state is missing")?
+            .to_owned();
+        Ok((status, state))
+    }
+
+    fn running(client: &HttpClient, project_id: &str, identifier: &str) -> Result<(), Failure> {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let (status, state) = Self::state(client, project_id, identifier)?;
+            if status == 200 && state == "running" {
+                return Ok(());
+            }
+            if state != "queued" && state != "running" {
+                return Err(
+                    format!("the job left the queue without being observed: {state}").into(),
+                );
+            }
+            if Instant::now() >= deadline {
+                return Err("the admitted job never started executing".into());
+            }
+            std::thread::sleep(POLL);
+        }
+    }
+
+    fn terminated(client: &HttpClient, project_id: &str, identifier: &str) -> Result<(), Failure> {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let (status, state) = Self::state(client, project_id, identifier)?;
+            if status == 200 && state != "queued" && state != "running" {
+                return if state == "succeeded" {
+                    Ok(())
+                } else {
+                    Err(format!("the admitted job did not succeed: {state}").into())
+                };
+            }
+            if Instant::now() >= deadline {
+                return Err("the admitted job never terminated".into());
+            }
+            std::thread::sleep(POLL);
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+/// The boot identities the companion lease records across a real stop and
+/// restart of the owned server.
+pub struct CompanionRestart;
+
+#[cfg(target_os = "macos")]
+impl TrayObservation for CompanionRestart {
+    type Witness = (Uuid, Uuid);
+    fn observed(&self) -> Result<Option<(Uuid, Uuid)>, Failure> {
+        if !HostSession.eligible()? {
+            return Ok(None);
+        }
+        let space = DesktopSpace::acquire()?;
+        let first_client = space.client()?;
+        if first_client.exit()? != 0 {
+            return Err("the starting client failed".into());
+        }
+        if !space.lease().awaits_held(BOUND)? {
+            return Err("no companion lease appeared before the restart".into());
+        }
+        let first = space.boot()?.server_id;
+        if space.shutdown()? != 0 {
+            return Err("the explicit shutdown failed".into());
+        }
+        if !space.lease().awaits_released(BOUND)? {
+            return Err("the companion held the lease after shutdown".into());
+        }
+        let second_client = space.client()?;
+        if second_client.exit()? != 0 {
+            return Err("the restarting client failed".into());
+        }
+        if !space.lease().awaits_held(BOUND)? {
+            return Err("no companion lease appeared after the restart".into());
+        }
+        Ok(Some((first, space.boot()?.server_id)))
     }
 }

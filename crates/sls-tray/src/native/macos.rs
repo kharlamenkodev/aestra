@@ -11,7 +11,8 @@
 
 use crate::lease::{Activation, CompanionLease};
 use crate::presence::{Observation, Presence};
-use crate::session::{Present, Run, Session};
+use crate::session::Cancellation;
+use crate::session::{Cancel, Present, Run, RunUntil, Session};
 use dispatch2::{DispatchQueue, MainThreadBound};
 use objc2::rc::Retained;
 use objc2::{AnyThread, MainThreadMarker, MainThreadOnly};
@@ -27,6 +28,9 @@ use std::time::Duration;
 use uuid::Uuid;
 
 const OBSERVATION_PAUSE: Duration = Duration::from_secs(1);
+/// The maximum age of a verified presentation before the main thread
+/// invalidates green.
+const FRESHNESS: Duration = Duration::from_secs(5);
 const MENU_WIDTH: f64 = 240.0;
 const HEADER_HEIGHT: f64 = 64.0;
 const ROW_HEIGHT: f64 = 24.0;
@@ -70,15 +74,19 @@ impl Run for Companion {
         let runtime = self.runtime.clone();
         let expected = self.expected;
         let delivered = Arc::clone(&presentation);
+        let cancellation = Cancellation::new();
+        let cancelled = cancellation.clone();
         let worker = std::thread::spawn(move || {
             Session::new(
                 Presence::new(&runtime, expected),
                 MainQueueDelivery::new(delivered),
                 OBSERVATION_PAUSE,
+                FRESHNESS,
             )
-            .run()
+            .run_until(&cancelled)
         });
         application.run();
+        cancellation.cancel();
         worker.join().map_err(|_| "observation worker panicked")??;
         Arc::into_inner(presentation)
             .ok_or("presentation is still shared after the worker joined")?
@@ -144,8 +152,8 @@ impl NativePresent for Presentation {
                 self.header.show("Running", &NSColor::systemGreenColor());
                 self.version_row.show(&format!("Version {version}"));
             }
-            Observation::Unknown { reason } => {
-                eprintln!("sls tray: status observation failed: {reason}");
+            Observation::Unknown { cause, detail } => {
+                eprintln!("sls tray: status observation failed ({cause:?}): {detail}");
                 self.header.show("Unknown", &NSColor::systemGrayColor());
                 self.version_row.show("Version unavailable");
             }
