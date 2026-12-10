@@ -1,6 +1,6 @@
 use super::Observation;
 use serde_json::{Value, json};
-use sls_server::{Exchange, Failure, HttpClient};
+use sls_server::{Exchange, Failure, HttpClient, Raw};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -139,8 +139,12 @@ impl<'a> EvaluationWorkflow<'a> {
         let path = format!("/v1/projects/{project_id}/jobs");
         let deadline = Instant::now() + POLL_DEADLINE;
         loop {
-            let (status, page) = self.client.exchange("GET", &path, None)?;
+            // The job list validates the result CSV row by row; a 20 000-tick
+            // single-record read exceeds the interactive one-second bound, so
+            // use the larger-payload 30-second deadline.
+            let (status, bytes) = self.client.raw(&path)?;
             if status == 200 {
+                let page: Value = serde_json::from_slice(&bytes)?;
                 let jobs = page["items"].as_array().ok_or("job list items missing")?;
                 if let Some(job) = jobs.iter().find(|job| job["id"] == identifier)
                     && job["state"]
@@ -152,7 +156,7 @@ impl<'a> EvaluationWorkflow<'a> {
             }
             if Instant::now() >= deadline {
                 return Err(
-                    format!("evaluation job {identifier} did not terminate: {page}").into(),
+                    format!("evaluation job {identifier} did not terminate: {status}").into(),
                 );
             }
             std::thread::yield_now();

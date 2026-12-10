@@ -46,6 +46,12 @@ impl CommitResult for CommitMessage<'_> {
                 .to_str()
                 .ok_or("temporary message path must be UTF-8")?,
         ])?;
+        if output.status.code() != Some(0) {
+            eprintln!(
+                "commit-msg hook rejected the message: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
         Ok(output.status.code())
     }
 }
