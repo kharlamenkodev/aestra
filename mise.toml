@@ -92,8 +92,8 @@ run = "cargo test --workspace --all-features --doc --locked"
 [tasks.test]
 description = "Run all unit, integration, process, and documentation tests"
 run = [
-  "cargo nextest run --workspace --all-features --locked --no-tests=fail --retries 0 --flaky-result fail",
-  "cargo test --workspace --all-features --doc --locked",
+  "umask 077; cargo nextest run --workspace --all-features --locked --no-tests=fail --retries 0 --flaky-result fail",
+  "umask 077; cargo test --workspace --all-features --doc --locked",
 ]
 
 [tasks.coverage]
