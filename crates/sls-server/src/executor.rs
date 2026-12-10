@@ -130,6 +130,7 @@ impl WorkerExecution for WorkerInbox {
                 }))
                 .unwrap_or(Err(EvaluationFailure::Panicked));
                 if let Err(EvaluationFailure::Runtime(cause)) = outcome {
+                    eprintln!("sls server: evaluation failed before completion: {cause}");
                     return Err(cause);
                 }
                 jobs.finish(&id, outcome)?;
