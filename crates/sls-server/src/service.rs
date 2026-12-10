@@ -142,7 +142,10 @@ impl Service for HttpService<'_> {
         readiness.flush()?;
         let mut routes = Routes::new(&record, &projects, &worker, &mut leases, &context);
         loop {
-            worker.healthy()?;
+            if let Err(cause) = worker.healthy() {
+                eprintln!("sls server: worker stopped serving: {cause}");
+                return Err(cause);
+            }
             let Some(mut request) = listener.recv_timeout(std::time::Duration::from_millis(10))?
             else {
                 continue;
