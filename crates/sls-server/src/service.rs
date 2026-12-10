@@ -146,14 +146,24 @@ impl Service for HttpService<'_> {
                 eprintln!("sls server: worker stopped serving: {cause}");
                 return Err(cause);
             }
-            let Some(mut request) = listener.recv_timeout(std::time::Duration::from_millis(10))?
-            else {
-                continue;
+            let mut request = match listener.recv_timeout(std::time::Duration::from_millis(10)) {
+                Ok(Some(request)) => request,
+                Ok(None) => continue,
+                Err(cause) => {
+                    eprintln!("sls server: listener failed: {cause}");
+                    return Err(cause.into());
+                }
             };
             let reply = routes.reply(&mut request);
             let shutdown = reply.shutdown;
-            let delivery = reply.send(request);
-            match delivery? {
+            let delivery = match reply.send(request) {
+                Ok(delivery) => delivery,
+                Err(cause) => {
+                    eprintln!("sls server: response delivery failed: {cause}");
+                    return Err(cause);
+                }
+            };
+            match delivery {
                 Delivery::Accepted => {}
                 Delivery::PeerClosed(error) => eprintln!("HTTP response peer closed: {error}"),
             }
