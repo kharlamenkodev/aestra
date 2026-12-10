@@ -45,8 +45,9 @@ const MENU_SYMBOL: &[u8] = include_bytes!("../../assets/sls-menu-symbol.png");
 
 /// The menu bar companion bound to the selected runtime and expected boot.
 /// Its run claims the companion lease before any native resource, refuses a
-/// duplicate activation for the same boot, and holds the lease through the
-/// presentation's release on normal stop.
+/// duplicate activation for the same boot, and releases the lease when the
+/// process exits on a verified stop (`terminate`), with the run-loop return
+/// path as a defensive fallback.
 pub struct Companion {
     runtime: PathBuf,
     expected: Uuid,
@@ -86,6 +87,10 @@ impl Run for Companion {
             .run_until(&cancelled)
         });
         application.run();
+        // A verified stop terminates the application, releasing the lease with
+        // the process (`terminate` exits without returning). This fallback runs
+        // only if the run loop returns for any other reason, and still cancels
+        // the worker and releases the lease in order.
         cancellation.cancel();
         worker.join().map_err(|_| "observation worker panicked")??;
         Arc::into_inner(presentation)
@@ -159,7 +164,7 @@ impl NativePresent for Presentation {
             }
             Observation::Stopped => {
                 self.icon.remove();
-                NSApplication::sharedApplication(mtm).stop(None);
+                NSApplication::sharedApplication(mtm).terminate(None);
             }
         }
     }
