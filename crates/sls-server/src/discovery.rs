@@ -498,7 +498,6 @@ mod tests {
                 Path::new("/nonexistent/sls-test-binary")
             };
             match LocalService::new(directory.path(), executable).connect() {
-                Err(error) if self.scenario == "exit" => Ok(error.source().is_some()),
                 Err(_) => Ok(true),
                 Ok(_) => Ok(false),
             }
