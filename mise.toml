@@ -75,15 +75,15 @@ run = ".config/ci/verify-ui-dist.sh"
 
 [tasks."test:unit"]
 description = "Run library and binary unit tests, one nextest run per crate that has them"
-run = "for crate in sls-server sls-cli sls-ui; do cargo nextest run -p \"$crate\" --all-features --locked --no-tests=fail --retries 0 --flaky-result fail -E 'kind(lib) | kind(bin)' || exit 1; done"
+run = "umask 077; for crate in sls-server sls-cli sls-ui; do cargo nextest run -p \"$crate\" --all-features --locked --no-tests=fail --retries 0 --flaky-result fail -E 'kind(lib) | kind(bin)' || exit 1; done"
 
 [tasks."test:integration"]
 description = "Run public-interface integration tests, one nextest run per crate"
-run = "for crate in sls-core sls-server sls-cli sls-tray; do cargo nextest run -p \"$crate\" --all-features --locked --no-tests=fail --retries 0 --flaky-result fail -E 'kind(test) & !binary(e2e) & !binary(smoke)' || exit 1; done"
+run = "umask 077; for crate in sls-core sls-server sls-cli sls-tray; do cargo nextest run -p \"$crate\" --all-features --locked --no-tests=fail --retries 0 --flaky-result fail -E 'kind(test) & !binary(e2e) & !binary(smoke)' || exit 1; done"
 
 [tasks."test:e2e"]
 description = "Run executable-boundary tests in temporary project directories, one nextest run per crate that has them; capped to 2 concurrent tests to avoid resource-contention timing failures on small hosts"
-run = "for crate in sls-server sls-cli; do cargo nextest run -p \"$crate\" --all-features --locked --no-tests=fail --retries 0 --flaky-result fail --test-threads 2 -E 'binary(e2e)' || exit 1; done"
+run = "umask 077; for crate in sls-server sls-cli; do cargo nextest run -p \"$crate\" --all-features --locked --no-tests=fail --retries 0 --flaky-result fail --test-threads 2 -E 'binary(e2e)' || exit 1; done"
 
 [tasks."test:doc"]
 description = "Run doctests separately; nextest does not run them"
@@ -160,7 +160,7 @@ run = ".config/ci/artifacts.sh"
 
 [tasks."test:smoke"]
 description = "Launch the real executable through the bounded black-box readiness suite"
-run = "cargo nextest run -p sls-cli --test smoke --profile smoke --all-features --locked --no-tests=fail --retries 0 --flaky-result fail"
+run = "umask 077; cargo nextest run -p sls-cli --test smoke --profile smoke --all-features --locked --no-tests=fail --retries 0 --flaky-result fail"
 
 [tasks."ui:install-browsers"]
 description = "Install the headless Chromium used by the Playwright UI suites"
