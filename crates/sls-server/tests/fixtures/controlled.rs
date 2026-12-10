@@ -423,13 +423,8 @@ impl ControlledBoot {
         });
         let thread = std::thread::spawn(move || {
             let home = tempfile::tempdir()?;
-            let served =
-                HttpService::with_evaluation(&path, evaluator, &sls_ui::StaticAssets, home.path())
-                    .serve(&mut Readiness::new(ready));
-            if let Err(cause) = &served {
-                eprintln!("controlled boot serve failed before readiness: {cause}");
-            }
-            served
+            HttpService::with_evaluation(&path, evaluator, &sls_ui::StaticAssets, home.path())
+                .serve(&mut Readiness::new(ready))
         });
         let lease = ServiceLease::new(runtime, thread, visits);
         let record: ServiceRecord =
