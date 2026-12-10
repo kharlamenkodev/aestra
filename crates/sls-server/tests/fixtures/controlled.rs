@@ -10,6 +10,7 @@ use sls_server::{
     HttpService, JobEvaluation, NumericalEvaluation, Service, ServiceRecord,
 };
 use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
@@ -395,6 +396,10 @@ impl ControlledBoot {
         } else {
             tempfile::tempdir()?
         };
+        // The runtime directory must be private (0700); the default tempdir
+        // permissions inherit the umask, which on some hosts leaves
+        // group/other bits set and is rejected by RuntimeDirectory::prepare.
+        std::fs::set_permissions(runtime.path(), std::fs::Permissions::from_mode(0o700))?;
         let first = tempfile::tempdir_in(runtime.path())?;
         let second = tempfile::tempdir_in(runtime.path())?;
         let path = runtime.path().to_owned();
