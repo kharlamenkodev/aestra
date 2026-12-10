@@ -10,9 +10,15 @@ mod space;
 
 use sls_cli::Eligibility;
 use sls_tray::Observation;
-use space::{AutomaticAppearance, HostSession, SessionDuringJob, TrayObservation};
+use space::{
+    AutomaticAppearance, HostSession, InstalledServe, InstalledShutdown, SessionDuringJob,
+    TrayObservation,
+};
 #[cfg(target_os = "macos")]
-use space::{CompanionBeyondClient, CompanionRelease, CompanionRestart, ConcurrentCompanion};
+use space::{
+    CompanionBeyondClient, CompanionRelease, CompanionRestart, ConcurrentCompanion,
+    InstalledAppearance, InstalledLeaseHandoff,
+};
 
 #[test]
 fn initializes_a_desktop_companion_only_in_an_eligible_session() {
@@ -109,5 +115,63 @@ fn replaces_the_companion_after_a_server_restart() {
     assert_ne!(
         first, second,
         "a restarted server is a replacement boot and its companion must follow the new boot"
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn loads_the_tray_from_an_installed_executable_outside_the_checkout() {
+    let Some((recorded, server)) = InstalledAppearance
+        .observed()
+        .expect("observe the companion launched from the installed executable")
+    else {
+        eprintln!("native companion check skipped: no eligible desktop session");
+        return;
+    };
+    assert_eq!(
+        recorded,
+        Some(server),
+        "the installed executable's companion must activate for the served boot outside the checkout"
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn hands_the_tray_lease_to_a_replacement_server() {
+    let Some((held, recorded, second)) = InstalledLeaseHandoff
+        .observed()
+        .expect("observe the contended lease handoff of the installed executable")
+    else {
+        eprintln!("native companion check skipped: no eligible desktop session");
+        return;
+    };
+    assert_eq!(
+        (held, recorded),
+        (true, Some(second)),
+        "after the predecessor's delayed exit exactly one lease must be held recording the replacement boot"
+    );
+}
+
+#[test]
+fn serves_the_verified_boot_from_the_installed_build() {
+    let status = InstalledServe
+        .observed()
+        .expect("observe the installed executable serving")
+        .expect("the installed serve observation always witnesses");
+    assert_eq!(
+        status, 200,
+        "the copied build artifact must serve a boot verifiable through its public health operation"
+    );
+}
+
+#[test]
+fn stops_the_installed_servers_boot_cleanly() {
+    let code = InstalledShutdown
+        .observed()
+        .expect("observe the installed executable shutting down")
+        .expect("the installed shutdown observation always witnesses");
+    assert_eq!(
+        code, 0,
+        "the copied build artifact must stop its server cleanly through the public lifecycle command"
     );
 }

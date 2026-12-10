@@ -79,8 +79,21 @@ logo, a green `Running` indicator once the server is verified ready, and the run
 version. Several clients share one server and one icon; the icon disappears when the server stops.
 The companion is optional: if it cannot start, the server keeps working and the cause is logged.
 
+The companion is part of the single `sls` executable: the C3 menu bar artwork and menu symbol are
+embedded in the binary at compile time (`include_bytes!`), and the companion is launched from the
+running executable's own path. An installed copy (`mise run install`, or `cargo install --path
+crates/sls-cli --locked`) therefore shows the menu from any working directory, with no
+checkout-relative resources, asset directory, or home-cache lookup. Stopping and quickly restarting
+the server hands the single companion lease to the replacement boot — you never get two icons or a
+stale boot's menu.
+
 Headless sessions (SSH without a window server, CI runners, Linux) start and use the server exactly
-as before; no desktop UI is initialized there.
+as before; no desktop UI is initialized there. The native code is written and checked against the
+macOS SDK (CI compiles and lints it for `aarch64-apple-darwin`). No minimum supported macOS
+version is established yet — that baseline stays **provisional** until the manual native acceptance
+run on a real desktop Mac records one; none is invented here. Actual menu interaction, appearance,
+and accessibility acceptance is the manual procedure recorded in
+`.scratch/tray-icon/verification/macos-menu.md` and remains **pending**.
 
 The retired `sls run`, `sls export` and monitor subcommands no longer exist; everything runs
 through the browser UI and the public HTTP API it uses.

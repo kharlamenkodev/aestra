@@ -144,7 +144,36 @@ locks. The e2e suite asserts that a companion appears exactly when the desktop s
 the native lifecycle checks (`crates/sls-cli/tests/e2e/tray.rs`) run only on macOS in a genuinely
 eligible desktop session and skip otherwise — a skipped native check is not native acceptance.
 Cross-compiling (`cargo check/clippy --target aarch64-apple-darwin`) proves the macOS-gated code
-builds; the actual menu interaction (icon count, click, appearance, removal) is a manual Mac step.
+builds; `mise run clippy:native` is the enrolled task (macOS host with the
+`aarch64-apple-darwin` target installed required — it reports that requirement rather than
+silently skipping). The actual menu interaction (icon count, click, appearance, removal) is a
+manual Mac step.
+
+#### Installed-executable and lease-handoff checks
+
+The e2e tray suite (`crates/sls-cli/tests/e2e/tray.rs`) additionally covers the installed path
+portably and natively:
+
+- `serves_the_verified_boot_from_the_installed_build` and
+  `stops_the_installed_servers_boot_cleanly` (every host): this build's executable is copied into
+  an isolated directory outside the checkout (a copied build artifact, not the `cargo install`
+  package), launched from a temporary working directory with an isolated runtime, and must serve a
+  boot verifiable through its public health operation and stop cleanly through the public lifecycle
+  command — the artifact needs no desktop and no repository files.
+- `loads_the_tray_from_an_installed_executable_outside_the_checkout` (macOS, eligible session):
+  the copied build artifact starts the shared server and its companion lease activates, recording
+  the served boot — the companion can only come from the executable's own embedded resources, never
+  from `.scratch`, the working directory, or a home cache.
+- `hands_the_tray_lease_to_a_replacement_server` (macOS, eligible session): after the predecessor
+  server stops and its companion releases, the fixture explicitly holds the lease for the stopped
+  boot — deterministically delaying the predecessor's exit — then starts the replacement server;
+  the replacement companion must enter the bounded handoff rather than acquire a free lock, and
+  after the fixture releases, exactly one lease must be held and it must record the replacement
+  boot.
+
+The native menu acceptance record (click/open/dismiss, light/dark/Retina appearance,
+accessibility) lives in `.scratch/tray-icon/verification/macos-menu.md` and is **pending** until
+executed on a real desktop Mac; a skipped or headless run is not native acceptance.
 
 #### Companion status and error semantics
 

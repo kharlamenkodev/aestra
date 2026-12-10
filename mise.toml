@@ -45,6 +45,10 @@ run = "cargo check --workspace --all-targets --all-features --locked"
 description = "Lint every crate and target; warnings are errors"
 run = "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings"
 
+[tasks."clippy:native"]
+description = "Lint the macOS-gated tray code against the native aarch64-apple-darwin target; requires a macOS host with that Rust target installed. This compiles and lints the native adapter only — it assumes (cannot demonstrate from Linux) that hosted runners have no usable GUI session, so no GUI interaction or accessibility outcome is claimed."
+run = "cargo clippy --target aarch64-apple-darwin -p sls-tray -p sls-cli --all-targets --locked -- -D warnings"
+
 [tasks."ui:install"]
 description = "Install the frontend dependencies from the committed lockfile"
 run = "npm --prefix crates/sls-ui/web ci"

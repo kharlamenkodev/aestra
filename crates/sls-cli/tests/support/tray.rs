@@ -5,6 +5,8 @@ use crate::support::{Launch, OwnedProcess, Process, ProcessResult};
 use serde_json::json;
 use sls_cli::Eligibility;
 use sls_server::{Exchange, Failure, HttpClient, ServiceRecord};
+#[cfg(target_os = "macos")]
+use sls_tray::{Activation, CompanionLease};
 use sls_tray::{Cancel, Cancellation, Observation, Presence, Present, RunUntil, Session};
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -110,6 +112,23 @@ impl<'a> LeaseProbe<'a> {
             Err(error) => Err(error.into()),
         }
     }
+
+    /// Whether the lease is held with the given boot recorded within the
+    /// bound; the recorded identity distinguishes a predecessor still
+    /// holding from its replacement already having won.
+    #[cfg(target_os = "macos")]
+    pub fn awaits_boot(&self, boot: Uuid, bound: Duration) -> Result<bool, Failure> {
+        let deadline = Instant::now() + bound;
+        loop {
+            if self.held()? && self.recorded()? == Some(boot) {
+                return Ok(true);
+            }
+            if Instant::now() >= deadline {
+                return Ok(false);
+            }
+            std::thread::sleep(POLL);
+        }
+    }
 }
 
 /// One isolated runtime with a stubbed browser, owning every launched client
@@ -178,6 +197,36 @@ impl DesktopSpace {
         Ok(server)
     }
 
+    /// Launch the shared server from the given executable, proving the
+    /// installed artifact serves outside the checkout.
+    pub fn serve_from(&self, executable: &Path) -> Result<OwnedProcess, Failure> {
+        let server = Process::with_executable(
+            &self.runtime,
+            &self.project,
+            &["server", "serve"],
+            executable,
+        )
+        .launch()?;
+        self.await_ready()?;
+        Ok(server)
+    }
+
+    /// Launch one real `sls ui` client from the given executable and return
+    /// once the shared server answers its public health operation.
+    #[cfg(target_os = "macos")]
+    pub fn client_from(&self, executable: &Path) -> Result<OwnedProcess, Failure> {
+        let client = Process::with_path(
+            &self.runtime,
+            &self.project,
+            &["ui"],
+            &self.stub,
+            executable,
+        )
+        .launch()?;
+        self.await_ready()?;
+        Ok(client)
+    }
+
     /// Stop the shared server through the public lifecycle command and
     /// return its exit code.
     #[cfg(target_os = "macos")]
@@ -185,6 +234,19 @@ impl DesktopSpace {
         Process::new(&self.runtime, &self.project, &["server", "shutdown"])
             .launch()?
             .exit()
+    }
+
+    /// Stop the shared server through the public lifecycle command issued by
+    /// the given executable and return its exit code.
+    pub fn shutdown_from(&self, executable: &Path) -> Result<i32, Failure> {
+        Process::with_executable(
+            &self.runtime,
+            &self.project,
+            &["server", "shutdown"],
+            executable,
+        )
+        .launch()?
+        .exit()
     }
 
     /// The registered boot of the shared server.
@@ -200,7 +262,14 @@ impl DesktopSpace {
     }
 
     fn spawn_client(&self) -> Result<OwnedProcess, Failure> {
-        Process::with_path(&self.runtime, &self.project, &["ui"], &self.stub).launch()
+        Process::with_path(
+            &self.runtime,
+            &self.project,
+            &["ui"],
+            &self.stub,
+            Path::new(env!("CARGO_BIN_EXE_sls")),
+        )
+        .launch()
     }
 
     fn await_ready(&self) -> Result<(), Failure> {
@@ -499,5 +568,179 @@ impl TrayObservation for CompanionRestart {
             return Err("no companion lease appeared after the restart".into());
         }
         Ok(Some((first, space.boot()?.server_id)))
+    }
+}
+
+/// The copied build artifact of this build's executable, installed into an
+/// isolated root outside the checkout so no launch can reach repository
+/// files.
+pub struct Installation {
+    _root: tempfile::TempDir,
+    executable: PathBuf,
+}
+
+impl Installation {
+    /// Bind an isolated install root and its executable path without copying.
+    fn bound(root: tempfile::TempDir, executable: PathBuf) -> Self {
+        Self {
+            _root: root,
+            executable,
+        }
+    }
+
+    /// Copy this build's executable into a fresh isolated install root.
+    pub fn copied() -> Result<Self, Failure> {
+        let root = tempfile::Builder::new()
+            .prefix("sls installation ")
+            .tempdir()?;
+        let executable = root.path().join("sls");
+        std::fs::copy(Path::new(env!("CARGO_BIN_EXE_sls")), &executable)?;
+        Ok(Self::bound(root, executable))
+    }
+
+    /// Launch the shared server from this copied build artifact and return
+    /// once it answers its public health operation.
+    pub fn serve(&self, space: &DesktopSpace) -> Result<OwnedProcess, Failure> {
+        space.serve_from(&self.executable)
+    }
+
+    /// Launch one real `sls ui` client from this copied build artifact and
+    /// return once the shared server answers its public health operation.
+    #[cfg(target_os = "macos")]
+    pub fn client(&self, space: &DesktopSpace) -> Result<OwnedProcess, Failure> {
+        space.client_from(&self.executable)
+    }
+
+    /// Stop the shared server through the public lifecycle command issued by
+    /// this copied build artifact and return its exit code.
+    pub fn shutdown(&self, space: &DesktopSpace) -> Result<i32, Failure> {
+        space.shutdown_from(&self.executable)
+    }
+}
+
+#[cfg(target_os = "macos")]
+/// The companion activation observed after the installed executable starts
+/// the shared server from outside the checkout.
+pub struct InstalledAppearance;
+
+#[cfg(target_os = "macos")]
+impl TrayObservation for InstalledAppearance {
+    type Witness = (Option<Uuid>, Uuid);
+    fn observed(&self) -> Result<Option<(Option<Uuid>, Uuid)>, Failure> {
+        if !HostSession.eligible()? {
+            return Ok(None);
+        }
+        let installation = Installation::copied()?;
+        let space = DesktopSpace::acquire()?;
+        let client = installation.client(&space)?;
+        if client.exit()? != 0 {
+            return Err("the installed client failed".into());
+        }
+        if !space.lease().awaits_held(BOUND)? {
+            return Err("no companion lease appeared from the installed executable".into());
+        }
+        Ok(Some((space.lease().recorded()?, space.boot()?.server_id)))
+    }
+}
+
+#[cfg(target_os = "macos")]
+/// The contended lease handoff of the copied build artifact's companion: a
+/// fixture-held lease for the stopped boot deliberately delays the
+/// predecessor's exit, the replacement companion must enter the bounded
+/// handoff instead of acquiring a free lock, and the predecessor's release
+/// must end with exactly one held lease recording the new boot.
+pub struct InstalledLeaseHandoff;
+
+#[cfg(target_os = "macos")]
+impl TrayObservation for InstalledLeaseHandoff {
+    type Witness = (bool, Option<Uuid>, Uuid);
+    fn observed(&self) -> Result<Option<(bool, Option<Uuid>, Uuid)>, Failure> {
+        if !HostSession.eligible()? {
+            return Ok(None);
+        }
+        let installation = Installation::copied()?;
+        let space = DesktopSpace::acquire()?;
+        let first_client = installation.client(&space)?;
+        if first_client.exit()? != 0 {
+            return Err("the first installed client failed".into());
+        }
+        if !space.lease().awaits_held(BOUND)? {
+            return Err("no companion lease appeared before the restart".into());
+        }
+        let first = space.boot()?.server_id;
+        if installation.shutdown(&space)? != 0 {
+            return Err("the explicit shutdown through the installed executable failed".into());
+        }
+        if !space.lease().awaits_released(BOUND)? {
+            return Err("the predecessor companion held the lease after shutdown".into());
+        }
+        // The predecessor's exit is delayed deterministically: the fixture
+        // itself holds the lease for the stopped boot, exactly as the
+        // still-exiting predecessor would, so the replacement companion
+        // launched below must enter the product's bounded handoff.
+        let predecessor = match CompanionLease::new(&space.runtime, first).acquire()? {
+            Activation::Owned(lease) => lease,
+            Activation::Redundant => {
+                return Err("the stopped boot's lease was held redundantly".into());
+            }
+        };
+        let second_client = installation.client(&space)?;
+        if second_client.exit()? != 0 {
+            return Err("the restarting installed client failed".into());
+        }
+        let second = space.boot()?.server_id;
+        // The lease was held continuously from before the replacement's
+        // launch, still recording the predecessor: the replacement can only
+        // win through the handoff, never a free lock.
+        if !space.lease().awaits_boot(first, Duration::from_secs(5))? {
+            return Err("the predecessor lease was not held when the replacement began".into());
+        }
+        drop(predecessor);
+        if !space.lease().awaits_boot(second, BOUND)? {
+            return Err("the replacement boot never won the contended lease".into());
+        }
+        Ok(Some((
+            space.lease().held()?,
+            space.lease().recorded()?,
+            second,
+        )))
+    }
+}
+
+/// The verified serve of the copied build artifact outside the checkout: the
+/// served boot answers its public health operation with its own identity.
+pub struct InstalledServe;
+
+impl TrayObservation for InstalledServe {
+    type Witness = u16;
+    fn observed(&self) -> Result<Option<u16>, Failure> {
+        let installation = Installation::copied()?;
+        let space = DesktopSpace::acquire()?;
+        let _server = installation.serve(&space)?;
+        let record = space.boot()?;
+        let (status, health) = HttpClient::new(record.port).exchange("GET", "/v1/health", None)?;
+        if health["server_id"] != record.server_id.to_string() {
+            return Err("the installed server answered with a foreign identity".into());
+        }
+        Ok(Some(status))
+    }
+}
+
+/// The clean stop of the copied build artifact's server through the public
+/// lifecycle command, issued by the copied build artifact itself.
+pub struct InstalledShutdown;
+
+impl TrayObservation for InstalledShutdown {
+    type Witness = i32;
+    fn observed(&self) -> Result<Option<i32>, Failure> {
+        let installation = Installation::copied()?;
+        let space = DesktopSpace::acquire()?;
+        let server = installation.serve(&space)?;
+        let _record = space.boot()?;
+        let code = installation.shutdown(&space)?;
+        if server.exit()? != 0 {
+            return Err("the installed server failed".into());
+        }
+        Ok(Some(code))
     }
 }

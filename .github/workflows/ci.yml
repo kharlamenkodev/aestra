@@ -67,6 +67,14 @@ jobs:
       - run: mise run ui:install-browsers
       - run: mise run test
       - run: mise run test:ui-smoke
+      # Compile and lint the macOS-gated menu bar companion for the native
+      # target. We assume hosted macOS runners provide no usable GUI session
+      # (this cannot be demonstrated from a Linux host); under that assumption
+      # this step proves only that the native code builds and lints for the
+      # real platform. Actual menu interaction/accessibility acceptance is the
+      # manual procedure in .scratch/tray-icon/verification/macos-menu.md,
+      # recorded as pending.
+      - run: mise run clippy:native
       - name: Upload test results
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -146,7 +146,14 @@ impl<'a> StartedService<'a> {
             .mode(0o755)
             .open(stub.join(opener))?
             .write_all(b"#!/bin/sh\nprintf '%s\\n' \"$1\"\n")?;
-        let process = Process::with_path(self.runtime, self.project, &["ui"], &stub).launch()?;
+        let process = Process::with_path(
+            self.runtime,
+            self.project,
+            &["ui"],
+            &stub,
+            Path::new(env!("CARGO_BIN_EXE_sls")),
+        )
+        .launch()?;
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         let mut lines = BrowserLines {
             printed: None,
@@ -173,17 +180,18 @@ pub(super) struct Process<'a> {
     runtime: &'a Path,
     project: &'a Path,
     arguments: &'a [&'a str],
+    executable: &'a Path,
     prepend_path: Option<PathBuf>,
 }
 
 impl<'a> Process<'a> {
     pub(super) fn new(runtime: &'a Path, project: &'a Path, arguments: &'a [&'a str]) -> Self {
-        Self {
+        Self::with_executable(
             runtime,
             project,
             arguments,
-            prepend_path: None,
-        }
+            Path::new(env!("CARGO_BIN_EXE_sls")),
+        )
     }
 
     pub(super) fn with_path(
@@ -191,10 +199,26 @@ impl<'a> Process<'a> {
         project: &'a Path,
         arguments: &'a [&'a str],
         prepend_path: &'a Path,
+        executable: &'a Path,
     ) -> Self {
         Self {
             prepend_path: Some(prepend_path.to_path_buf()),
-            ..Self::new(runtime, project, arguments)
+            ..Self::with_executable(runtime, project, arguments, executable)
+        }
+    }
+
+    pub(super) fn with_executable(
+        runtime: &'a Path,
+        project: &'a Path,
+        arguments: &'a [&'a str],
+        executable: &'a Path,
+    ) -> Self {
+        Self {
+            runtime,
+            project,
+            arguments,
+            executable,
+            prepend_path: None,
         }
     }
 }
@@ -211,7 +235,7 @@ impl Launch for Process<'_> {
             .mode(0o700)
             .create(self.runtime)?;
         std::fs::write(self.runtime.join("server.toml"), "port = 0\n")?;
-        let mut command = Command::new(env!("CARGO_BIN_EXE_sls"));
+        let mut command = Command::new(self.executable);
         command
             .args(self.arguments)
             .env("SLS_RUNTIME_DIR", self.runtime)
