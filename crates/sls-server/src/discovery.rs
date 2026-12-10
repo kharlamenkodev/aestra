@@ -192,6 +192,11 @@ impl<'a> LocalService<'a> {
         });
         let result = (|| {
             let line = receiver.recv_timeout(Duration::from_secs(5))??;
+            // A child that has already exited must never be reported ready,
+            // regardless of what its stdout pipe delivered.
+            if let Some(status) = child.try_wait()? {
+                return Err(format!("server exited before publishing readiness ({status})").into());
+            }
             let record: ServiceRecord = serde_json::from_str(&line)?;
             if self.current()? != record {
                 return Err("server readiness identity disagrees with discovery".into());
