@@ -45,10 +45,13 @@ detect_target() {
 }
 
 verify_checksum() {
+  if ! grep -F "$archive" "$tmpdir/sha256sums.txt" >"$tmpdir/expected.sha256"; then
+    die "no checksum entry for $archive in sha256sums.txt"
+  fi
   if command -v sha256sum >/dev/null 2>&1; then
-    (cd "$tmpdir" && sha256sum -c "$checksum")
+    (cd "$tmpdir" && sha256sum -c expected.sha256)
   elif command -v shasum >/dev/null 2>&1; then
-    (cd "$tmpdir" && shasum -a 256 -c "$checksum")
+    (cd "$tmpdir" && shasum -a 256 -c expected.sha256)
   else
     die "no checksum tool found (need sha256sum or shasum)"
   fi
@@ -94,11 +97,10 @@ main() {
 
   base="https://github.com/$repo/releases/download/$tag"
   archive="sls-$target.tar.gz"
-  checksum="$archive.sha256"
 
   log "downloading $archive ($tag) ..."
   curl -fsSL -o "$tmpdir/$archive" "$base/$archive"
-  curl -fsSL -o "$tmpdir/$checksum" "$base/$checksum"
+  curl -fsSL -o "$tmpdir/sha256sums.txt" "$base/sha256sums.txt"
 
   log "verifying checksum ..."
   verify_checksum
