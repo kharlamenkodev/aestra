@@ -1,0 +1,80 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - os: macos-15
+            target: aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        with:
+          version: 2026.11.8
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build release binary
+        run: cargo build --release -p sls-cli --locked
+      - name: Install cargo-about
+        run: cargo install cargo-about --locked --version 0.9.3 --features cli
+      - name: Generate third-party license notices
+        run: cargo about generate about.hbs > THIRD_PARTY_LICENSES.md
+      - name: Package release archive
+        run: |
+          mkdir -p dist
+          cp target/release/sls dist/sls
+          cp THIRD_PARTY_LICENSES.md dist/THIRD_PARTY_LICENSES.md
+          tar -czf "sls-${{ matrix.target }}.tar.gz" -C dist sls THIRD_PARTY_LICENSES.md
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "sls-${{ matrix.target }}.tar.gz" > "sls-${{ matrix.target }}.tar.gz.sha256"
+          else
+            shasum -a 256 "sls-${{ matrix.target }}.tar.gz" > "sls-${{ matrix.target }}.tar.gz.sha256"
+          fi
+      - name: Upload release archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sls-${{ matrix.target }}
+          path: |
+            sls-${{ matrix.target }}.tar.gz
+            sls-${{ matrix.target }}.tar.gz.sha256
+          if-no-files-found: error
+
+  publish:
+    name: Publish release
+    runs-on: ubuntu-24.04
+    needs: build
+    steps:
+      - name: Download release archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Assemble checksum manifest
+        run: |
+          cd dist
+          cat sls-*.tar.gz.sha256 > sha256sums.txt
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@bf086daee56da7ada83549cda7cd1bdfa0780815 # v3.0.5
+        with:
+          files: |
+            dist/sls-*.tar.gz
+            dist/sha256sums.txt
+          generate_release_notes: true

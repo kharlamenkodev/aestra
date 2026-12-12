@@ -40,6 +40,22 @@ without needing shell activation.
 
 ## Install
 
+### Prebuilt binary (recommended)
+
+Install or update the latest release with a one-liner (Linux x86_64, and macOS on Apple Silicon):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/kharlamenkodev/system-level-simulator/main/install.sh | sh
+```
+
+The installer downloads a prebuilt `sls` binary and its third-party license notices into
+`~/.local/bin` (override the prefix with `SLS_INSTALL_DIR`) and adds that directory to your `PATH`.
+Re-running the same command updates to the latest release. Prebuilt archives, checksums, and
+third-party license notices are published as assets of each
+[release](https://github.com/kharlamenkodev/system-level-simulator/releases).
+
+### From source
+
 Install the `sls` binary into your Cargo bin directory (`~/.cargo/bin`, which is usually on `PATH`)
 with a release build:
 
@@ -55,7 +71,7 @@ cargo install --path crates/sls-cli --locked            # ~/.cargo/bin/sls
 cargo install --path crates/sls-cli --root "$HOME/.local"   # $HOME/.local/bin/sls
 ```
 
-The packages are `publish = false`, so `cargo install --path` is the intended install route (there
+The packages are `publish = false`, so `cargo install --path` is the source install route (there
 is no crates.io release).
 
 ## Run

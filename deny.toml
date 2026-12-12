@@ -9,8 +9,10 @@ version = 2
 allow = ["MIT", "Apache-2.0", "Unicode-3.0"]
 
 [licenses.private]
-# The project has not chosen a distribution license; do not invent one.
-ignore = true
+# The workspace is MIT OR Apache-2.0. Dual/tri-licensed dependencies (Zlib,
+# Unlicense, LGPL, LLVM-exception) are each accepted through a permissive
+# MIT/Apache-2.0 option, so the allow list above stays permissive-only.
+ignore = false
 
 [bans]
 multiple-versions = "warn"

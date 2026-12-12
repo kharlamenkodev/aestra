@@ -19,6 +19,20 @@ FIFO queue with cooperative cancellation, and project persistence. See the
 [web UI specification](.scratch/initial-sls/18-web-ui.md) for the browser interface, and the
 [build and run guide](docs/build-and-run.md) for install and usage commands.
 
+## Install
+
+Install or update the latest release with a one-liner (Linux x86_64, and macOS on Apple Silicon):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/kharlamenkodev/system-level-simulator/main/install.sh | sh
+```
+
+The installer downloads a prebuilt `sls` binary into `~/.local/bin` (override the prefix with
+`SLS_INSTALL_DIR`) and adds that directory to your `PATH`. Re-running the same command updates to the
+latest release. Prebuilt archives, checksums, and third-party license notices are published as
+assets of each [release](https://github.com/kharlamenkodev/system-level-simulator/releases). To build
+from source instead, see [Getting started](#getting-started).
+
 ## Contributing
 
 Read [the contributing rules](CONTRIBUTING.md) before changing this project. Elegant Objects has
@@ -70,5 +84,5 @@ needed only for frontend development and the Playwright browser tests.
 | `sls-tray`   | macOS menu bar companion: read-only observation of one expected server boot and its native C3-branded status menu           |
 | `sls-ui`     | The SLS UI frontend (React + TypeScript), its committed build, and the compile-time asset embedding                         |
 
-Packages are private and cannot be published accidentally. A project distribution license has not
-yet been selected.
+Packages are private and cannot be published accidentally. The project is licensed under either the
+[MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE) license, at your option.

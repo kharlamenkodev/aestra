@@ -25,7 +25,7 @@ run = [
   "cargo fmt --all",
   "taplo fmt",
   "dprint fmt",
-  "shfmt -w -i 2 -ln posix .githooks/commit-msg .config/ci/*.sh",
+  "shfmt -w -i 2 -ln posix .githooks/commit-msg install.sh .config/ci/*.sh",
 ]
 
 [tasks."fmt:check"]
@@ -34,7 +34,7 @@ run = [
   "cargo fmt --all -- --check",
   "taplo fmt --check",
   "dprint check",
-  "shfmt -d -i 2 -ln posix .githooks/commit-msg .config/ci/*.sh",
+  "shfmt -d -i 2 -ln posix .githooks/commit-msg install.sh .config/ci/*.sh",
 ]
 
 [tasks.check]
@@ -110,7 +110,7 @@ run = "cargo machete"
 
 [tasks."lint:workflows"]
 description = "Lint GitHub Actions workflows"
-run = "actionlint .github/workflows/ci.yml"
+run = "actionlint .github/workflows/ci.yml .github/workflows/release.yml"
 
 [tasks."lint:spelling"]
 description = "Check spelling in source, configuration, and documentation"
@@ -144,7 +144,7 @@ run = "git config --local core.hooksPath .githooks"
 
 [tasks."lint:shell"]
 description = "Lint Git hook and local pipeline scripts"
-run = "shellcheck --shell=sh .githooks/commit-msg .config/ci/*.sh"
+run = "shellcheck --shell=sh .githooks/commit-msg install.sh .config/ci/*.sh"
 
 [tasks."ci:preflight"]
 description = "Validate tasks, required lockfiles, selected tools, and the installed Git hook"
