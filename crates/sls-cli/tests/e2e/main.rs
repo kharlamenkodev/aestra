@@ -11,6 +11,7 @@ mod pipeline;
 mod pipeline_fixture;
 
 mod init;
+mod installer;
 mod invocation;
 mod plot;
 mod scenario;
@@ -18,6 +19,8 @@ mod stopped;
 mod tray;
 use conflict::{ConflictObservation, HeldPort};
 use stopped::StoppedService;
+#[path = "../support/commands.rs"]
+mod commands;
 #[path = "../support/mod.rs"]
 mod support;
 use support::{Observation, Workflow};

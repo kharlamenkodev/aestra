@@ -1,11 +1,10 @@
 //! Executable-boundary checks for the primary `aestra` command and its
 //! retained `sls` compatibility alias over one shared server and Project store.
 
-#[path = "../support/commands.rs"]
-mod commands;
-
+use super::commands::{
+    Capture, CommandName, Installed, InstalledCommands, OwnedWorkspace, Workspace,
+};
 use super::support::{Launch, Observation, Process, ProcessResult, RuntimeCleanup, ServiceCleanup};
-use commands::{Capture, CommandName, Installed, InstalledCommands, OwnedWorkspace, Workspace};
 use serde_json::{Value, json};
 use sls_server::{Exchange, Failure, HttpClient};
 use std::path::Path;

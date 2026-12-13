@@ -183,5 +183,5 @@ run = [
 ]
 
 [tasks.install]
-description = "Install the sls binary into ~/.cargo/bin (release build)"
+description = "Install the aestra and sls binaries into ~/.cargo/bin (release build)"
 run = "cargo install --path crates/sls-cli --locked"

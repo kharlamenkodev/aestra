@@ -1,8 +1,9 @@
-# Build and run SLS
+# Build and run Aestra
 
-How to build the workspace and run the `sls` executable. The numerical engine and the loopback
-server are one Rust workspace; the server is started or discovered automatically, and the browser
-UI served at its web root is the only interactive user surface.
+How to build the workspace and run the `aestra` executable (with the retained `sls` compatibility
+alias). The numerical engine and the loopback server are one Rust workspace; the server is started
+or discovered automatically, and the browser UI served at its web root is the only interactive user
+surface.
 
 ## Prerequisites
 
@@ -10,11 +11,11 @@ UI served at its web root is the only interactive user surface.
 - Git and a native compiler/linker. On Debian/Ubuntu: `build-essential`, `pkg-config`, `libssl-dev`.
 - Rust itself is managed by rustup; the exact toolchain is declared in `rust-toolchain.toml`.
 
-No Node.js or Python runtime is needed to build, install, or run `sls` itself: the browser UI is
+No Node.js or Python runtime is needed to build, install, or run `aestra` itself: the browser UI is
 committed as a built bundle and embedded in the binary at compile time. Node is required only for
 frontend development (`ui:*` tasks) and the Playwright browser tests. Python is used only by
 offline reference/plotting scripts under `docs/science/reference/` and `docs/examples/` and is
-never part of `sls`.
+never part of `aestra`.
 
 ## Build
 
@@ -34,45 +35,74 @@ test suites, coverage, artifacts). Build just the CLI without the full gate:
 mise exec -- cargo build -p sls-cli
 ```
 
-The binary lands at `target/debug/sls` (release: `cargo build --release -p sls-cli`). You can also run
-it directly with `mise exec -- cargo run -p sls-cli -- <args>`; `mise` selects the pinned toolchain
-without needing shell activation.
+Both binaries land at `target/debug/aestra` (primary) and `target/debug/sls` (compatibility alias);
+`cargo build --release -p sls-cli` produces `target/release/aestra` and `target/release/sls`. Both
+entry points run the same command implementation over the same runtime and Project store. You can
+also run the primary binary directly with `mise exec -- cargo run -p sls-cli -- <args>`; `mise`
+selects the pinned toolchain without needing shell activation.
 
 ## Install
 
 ### Prebuilt binary (recommended)
 
-Install or update the latest release with a one-liner (Linux x86_64, and macOS on Apple Silicon):
+Prebuilt archives are prepared for Linux x86_64 (`x86_64-unknown-linux-gnu`) and macOS on Apple
+Silicon (`aarch64-apple-darwin`); no other operating system or architecture is supported. Install
+or update the latest release with a one-liner:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/kharlamenkodev/system-level-simulator/main/install.sh | sh
 ```
 
-The installer downloads a prebuilt `sls` binary and its third-party license notices into
-`~/.local/bin` (override the prefix with `SLS_INSTALL_DIR`) and adds that directory to your `PATH`.
-Re-running the same command updates to the latest release. Prebuilt archives, checksums, and
-third-party license notices are published as assets of each
-[release](https://github.com/kharlamenkodev/system-level-simulator/releases).
+The installer reads the release metadata and selects the archive published for the host target:
+
+- **Aestra releases** publish `aestra-<target>.tar.gz` containing `aestra`, `sls`, and
+  `THIRD_PARTY_LICENSES.md`. The installer places both commands in the prefix with mode `0755`
+  and the notices with mode `0644`.
+- **Legacy releases** (including the currently published `v0.1.0`) publish only
+  `sls-<target>.tar.gz`. The installer detects that asset, installs `sls` and the notices, and
+  states that this build does not include `aestra`; it does not assume an unpublished branded
+  archive exists. Re-running the installer after an Aestra release is published adds `aestra`
+  alongside the updated `sls` command.
+
+Before extracting or replacing any file, the installer checks the exact archive entry in
+`sha256sums.txt` with `sha256sum` (or `shasum -a 256`). A missing target archive, missing checksum
+entry, or checksum mismatch exits nonzero without modifying the prefix or reporting success. Only
+after verification does it extract into a private staging directory, check that the promised
+executables and notices are present, and install them into `~/.local/bin` (override the prefix with
+`SLS_INSTALL_DIR`). If that directory is not on `PATH`, the installer appends the export line once
+when the user's `.bashrc` or `.zshrc` already exists, and otherwise prints the line for the user to
+add manually. Re-running the same command updates the commands in place without relocating
+Projects, Results, or runtime configuration (`$SLS_RUNTIME_DIR`, default `~/.local/state/sls`).
+
+The release workflow builds both binaries and runs `.config/ci/package-release.sh` to stage
+`aestra-<target>.tar.gz` and its per-archive `.sha256` file; the publish job then concatenates the
+per-archive files into the aggregated `sha256sums.txt`. Uploading those assets happens only when a
+tag-triggered release is published. For offline checks,
+`SLS_RELEASE_API_URL` and `SLS_RELEASE_DOWNLOAD_BASE` point the installer at a local release
+fixture. Prebuilt archives are attached to each
+[release](https://github.com/kharlamenkodev/system-level-simulator/releases) when published.
 
 ### From source
 
-Install the `sls` binary into your Cargo bin directory (`~/.cargo/bin`, which is usually on `PATH`)
-with a release build:
+Install both executables into Cargo's bin directory (`~/.cargo/bin`, usually on `PATH`) with a
+release build:
 
 ```sh
 mise run install        # == cargo install --path crates/sls-cli --locked
 ```
 
-The installed command is named `sls`. To install without mise (or to a specific prefix), use Cargo
-directly:
+The primary command is `aestra` (`~/.cargo/bin/aestra`), and `sls` (`~/.cargo/bin/sls`) is
+installed alongside it as a compatibility alias. To install without mise or into a specific
+prefix, use Cargo directly:
 
 ```sh
-cargo install --path crates/sls-cli --locked            # ~/.cargo/bin/sls
-cargo install --path crates/sls-cli --root "$HOME/.local"   # $HOME/.local/bin/sls
+cargo install --path crates/sls-cli --locked                        # ~/.cargo/bin/aestra and sls
+cargo install --path crates/sls-cli --locked --root "$HOME/.local"  # $HOME/.local/bin/aestra and sls
 ```
 
 The packages are `publish = false`, so `cargo install --path` is the source install route (there
-is no crates.io release).
+is no crates.io release). Neither install route moves or rewrites existing Projects, Results, or
+runtime configuration.
 
 ## Run
 
@@ -80,12 +110,14 @@ All commands share one loopback server per user, discovered or started automatic
 owns the four bundled scenarios and stores each project's run records and results under that
 project's `.sls/` directory.
 
-| Command                        | What it does                                                                    |
-| ------------------------------ | ------------------------------------------------------------------------------- |
-| `sls`                          | Open the SLS UI in your default browser (same as `sls ui`).                     |
-| `sls ui`                       | Start (or reuse) the shared server and open the SLS UI in your default browser. |
-| `sls server shutdown`          | Stop the shared server explicitly (fails while jobs are queued/running).        |
-| `sls --help` / `sls --version` | Usage / version, side-effect free.                                              |
+Both `aestra` and the legacy spelling `sls` accept the same commands; `aestra` is shown below.
+
+| Command                              | What it does                                                                    |
+| ------------------------------------ | ------------------------------------------------------------------------------- |
+| `aestra`                             | Open the SLS UI in your default browser (same as `aestra ui`).                  |
+| `aestra ui`                          | Start (or reuse) the shared server and open the SLS UI in your default browser. |
+| `aestra server shutdown`             | Stop the shared server explicitly (fails while jobs are queued/running).        |
+| `aestra --help` / `aestra --version` | Usage / version, side-effect free.                                              |
 
 ### Menu bar companion (macOS)
 
@@ -95,9 +127,9 @@ logo, a green `Running` indicator once the server is verified ready, and the run
 version. Several clients share one server and one icon; the icon disappears when the server stops.
 The companion is optional: if it cannot start, the server keeps working and the cause is logged.
 
-The companion is part of the single `sls` executable: the C3 menu bar artwork and menu symbol are
-embedded in the binary at compile time (`include_bytes!`), and the companion is launched from the
-running executable's own path. An installed copy (`mise run install`, or `cargo install --path
+The companion is embedded in each installed executable (`aestra` and `sls`): the C3 menu bar artwork
+and menu symbol are embedded in the binary at compile time (`include_bytes!`), and the companion is
+launched from the running executable's own path. An installed copy (`mise run install`, or `cargo install --path
 crates/sls-cli --locked`) therefore shows the menu from any working directory, with no
 checkout-relative resources, asset directory, or home-cache lookup. Stopping and quickly restarting
 the server hands the single companion lease to the replacement boot — you never get two icons or a
@@ -116,7 +148,7 @@ through the browser UI and the public HTTP API it uses.
 
 ### SLS UI (browser)
 
-`sls ui` discovers or starts the shared server and opens your default browser at
+`aestra ui` (or `sls ui`) discovers or starts the shared server and opens your default browser at
 `http://localhost:8935` (it prints the address too). The same page is reachable any time the
 server is running — bookmark the address; it is stable. The server port is configurable: it reads
 the `SLS_PORT` environment variable, then `server.toml` in the runtime directory
@@ -145,7 +177,7 @@ column — which you read and plot offline; see
 example. Results are not served over HTTP.
 
 Closing the tab never stops a running simulation; the server keeps working until
-`sls server shutdown` or the UI's shutdown button stops it.
+`aestra server shutdown` or the UI's shutdown button stops it.
 
 ## Tests
 
@@ -165,5 +197,5 @@ The server listens on loopback for a single user; clients discover or start it v
 `$SLS_RUNTIME_DIR` (default `$HOME/.local/state/sls`). It also serves the SLS UI at its web root
 (`http://localhost:<port>`), with `/v1/*` remaining the public HTTP API. Run records and results
 are stored per project under `.sls/`. Closing a browser tab or the CLI never stops the server or
-cancels submitted work — use `sls server shutdown` (or the UI's shutdown button) for that. See
+cancels submitted work — use `aestra server shutdown` (or the UI's shutdown button) for that. See
 [server-api.md](api/server-api.md) for the HTTP API and lifecycle.

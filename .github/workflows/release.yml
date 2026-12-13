@@ -38,23 +38,14 @@ jobs:
       - name: Generate third-party license notices
         run: cargo about generate about.hbs > THIRD_PARTY_LICENSES.md
       - name: Package release archive
-        run: |
-          mkdir -p dist
-          cp target/release/sls dist/sls
-          cp THIRD_PARTY_LICENSES.md dist/THIRD_PARTY_LICENSES.md
-          tar -czf "sls-${{ matrix.target }}.tar.gz" -C dist sls THIRD_PARTY_LICENSES.md
-          if command -v sha256sum >/dev/null 2>&1; then
-            sha256sum "sls-${{ matrix.target }}.tar.gz" > "sls-${{ matrix.target }}.tar.gz.sha256"
-          else
-            shasum -a 256 "sls-${{ matrix.target }}.tar.gz" > "sls-${{ matrix.target }}.tar.gz.sha256"
-          fi
+        run: .config/ci/package-release.sh "${{ matrix.target }}" target/release THIRD_PARTY_LICENSES.md dist
       - name: Upload release archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: sls-${{ matrix.target }}
+          name: aestra-${{ matrix.target }}
           path: |
-            sls-${{ matrix.target }}.tar.gz
-            sls-${{ matrix.target }}.tar.gz.sha256
+            dist/aestra-${{ matrix.target }}.tar.gz
+            dist/aestra-${{ matrix.target }}.tar.gz.sha256
           if-no-files-found: error
 
   publish:
@@ -70,11 +61,11 @@ jobs:
       - name: Assemble checksum manifest
         run: |
           cd dist
-          cat sls-*.tar.gz.sha256 > sha256sums.txt
+          cat aestra-*.tar.gz.sha256 > sha256sums.txt
       - name: Create GitHub release
         uses: softprops/action-gh-release@bf086daee56da7ada83549cda7cd1bdfa0780815 # v3.0.5
         with:
           files: |
-            dist/sls-*.tar.gz
+            dist/aestra-*.tar.gz
             dist/sha256sums.txt
           generate_release_notes: true
