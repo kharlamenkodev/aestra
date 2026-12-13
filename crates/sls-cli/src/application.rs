@@ -167,7 +167,7 @@ impl Execution for Application {
             Action::Ui => {
                 let record = location.connect()?;
                 let url = format!("http://localhost:{}", record.port);
-                self.output.report(&format!("SLS UI: {url}"))?;
+                self.output.report(&format!("Aestra UI: {url}"))?;
                 SystemBrowser::new().open(&url).map(|()| ExitCode::Success)
             }
             Action::Init { project } => {

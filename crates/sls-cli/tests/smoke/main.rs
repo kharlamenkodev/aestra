@@ -1,4 +1,4 @@
-//! Black-box launch checks for the currently implemented SLS executable.
+//! Black-box launch checks for the currently implemented Aestra executable.
 
 mod fixture;
 #[path = "../support/mod.rs"]
@@ -35,7 +35,7 @@ fn reports_the_built_version_successfully() {
         Invocation::new(&["--version"])
             .reply()
             .expect("observe the version response"),
-        (Some(0), format!("sls {}", env!("CARGO_PKG_VERSION"))),
+        (Some(0), format!("aestra {}", env!("CARGO_PKG_VERSION"))),
         "the version response must pair success with this build's version",
     );
 }

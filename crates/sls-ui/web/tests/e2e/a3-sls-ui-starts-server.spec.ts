@@ -9,7 +9,7 @@ test("A3: sls ui starts the shared server, prints the address, and opens the bro
   try {
     const launch = await startUi({ ...owned, stubDir });
     try {
-      expect(launch.announced).toBe(`SLS UI: ${launch.baseUrl}`);
+      expect(launch.announced).toBe(`Aestra UI: ${launch.baseUrl}`);
       expect(launch.opened).toBe(launch.baseUrl);
       await browse(page, launch.baseUrl);
       await expect(page.locator(".server-footer")).toContainText(

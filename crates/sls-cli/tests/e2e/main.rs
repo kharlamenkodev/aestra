@@ -1,6 +1,7 @@
 //! End-to-end smoke tests launch the real executable in isolated project folders.
 //! These checks cover shared-service lifecycle and CLI regression behavior.
 
+mod aestra;
 mod commits;
 mod conflict;
 mod fixtures;
@@ -55,7 +56,7 @@ fn explains_the_browser_surface() {
             .expect("read help")
             .lines()
             .nth(2),
-        Some("Open the SLS UI in the default browser."),
+        Some("Open the Aestra UI in the default browser."),
         "help must disclose the browser surface",
     );
 }
@@ -89,7 +90,7 @@ fn reports_the_built_version() {
             .stdout()
             .expect("read version")
             .trim(),
-        format!("sls {}", env!("CARGO_PKG_VERSION")),
+        format!("aestra {}", env!("CARGO_PKG_VERSION")),
         "version output must identify this build",
     );
 }
@@ -160,7 +161,7 @@ fn opens_the_default_browser_at_the_discovered_address() {
         observed,
         serde_json::json!({
             "exit": 0,
-            "printed": format!("SLS UI: http://localhost:{port}"),
+            "printed": format!("Aestra UI: http://localhost:{port}"),
             "opened": format!("http://localhost:{port}"),
             "port": port
         }),

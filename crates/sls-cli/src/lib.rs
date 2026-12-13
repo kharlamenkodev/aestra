@@ -1,12 +1,13 @@
-//! Command-line interface for SLS.
+//! Command-line interface for Aestra.
 //!
-//! The default invocation opens the SLS UI through the shared loopback service.
+//! The default invocation opens the Aestra UI through the shared loopback service.
 
 mod application;
 mod attach;
 mod browser;
 mod client;
 mod desktop;
+mod entry;
 mod output;
 mod project;
 mod readiness;
@@ -20,6 +21,7 @@ pub use client::{
 #[cfg(target_os = "macos")]
 pub use desktop::MacosSession;
 pub use desktop::{Companion, CompanionLaunch, Desktop, Eligibility, Headless, Launch};
+pub use entry::Entry;
 pub use output::{Render, Report, StandardError, StandardOutput, Table};
 pub use project::{NearestProject, ProjectSelection, Resolution};
 
@@ -33,10 +35,11 @@ use uuid::Uuid;
 /// Command-line transport record.
 #[derive(Debug, Parser)]
 #[command(
-    name = "sls",
+    name = "aestra",
+    bin_name = "aestra",
     version,
     about = "5G NR system-level simulator",
-    long_about = "5G NR system-level simulator.\n\nOpen the SLS UI in the default browser."
+    long_about = "5G NR system-level simulator.\n\nOpen the Aestra UI in the default browser.\nThe legacy `sls` command remains available as a compatibility alias."
 )]
 struct Cli {
     /// Absolute project root overriding discovery from the working directory.
@@ -48,7 +51,7 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
-    /// Open the SLS UI in the default browser.
+    /// Open the Aestra UI in the default browser.
     Ui,
     /// Control the shared loopback server.
     Server {
@@ -183,9 +186,9 @@ enum ServerAction {
 }
 
 /// Executable operation selected by validated command-line arguments.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
-    /// Open the SLS UI in the default browser.
+    /// Open the Aestra UI in the default browser.
     Ui,
     /// Run the service in the foreground (internal startup protocol).
     Serve,

@@ -42,28 +42,17 @@ impl Observation for Workflow<'_> {
         let record: ServiceRecord =
             serde_json::from_slice(&std::fs::read(runtime.join("server.json"))?)?;
         let client = HttpClient::new(record.port);
-        #[cfg(target_os = "linux")]
-        let _service_cleanup = {
-            let raw = i32::try_from(record.pid.ok_or("spawned service PID missing")?)?;
-            let pid = rustix::process::Pid::from_raw(raw).ok_or("spawned service PID invalid")?;
-            if record.pid == Some(first.pid) {
-                return Err("service must be a distinct child process".into());
-            }
-            let handle = rustix::process::pidfd_open(pid, rustix::process::PidfdFlags::empty())?;
-            if client.exchange("GET", "/v1/health", None)?.1["server_id"]
-                != record.server_id.to_string()
-            {
-                return Err("boot changed while acquiring owned service handle".into());
-            }
-            ServiceCleanup::new(&record, handle)
-        };
+        if record.pid == Some(first.pid) {
+            return Err("service must be a distinct child process".into());
+        }
+        let _service_cleanup = ServiceCleanup::acquire(&record)?;
         if self.scenario == "browser-ui" {
             let exit = first.exit()?;
             return Ok(serde_json::json!({
                 "exit": exit,
                 "printed": opened
                     .printed
-                    .ok_or("the SLS UI line missing")?,
+                    .ok_or("the Aestra UI line missing")?,
                 "opened": opened.url.ok_or("the browser stub never echoed the URL")?,
                 "port": record.port
             }));
@@ -114,7 +103,7 @@ struct BrowserLines {
     url: Option<String>,
 }
 
-/// One `sls ui` launch through a stubbed browser that starts the shared service.
+/// One `aestra ui` launch through a stubbed browser that starts the shared service.
 struct StartedService<'a> {
     workspace: &'a Path,
     runtime: &'a Path,
@@ -161,7 +150,7 @@ impl<'a> StartedService<'a> {
         };
         while lines.url.is_none() {
             match process.output.recv_timeout(Duration::from_secs(30)) {
-                Ok(Ok(line)) if line.starts_with("SLS UI: ") => lines.printed = Some(line),
+                Ok(Ok(line)) if line.starts_with("Aestra UI: ") => lines.printed = Some(line),
                 Ok(Ok(line)) if line.starts_with("http://localhost:") => lines.url = Some(line),
                 Ok(Ok(_)) => {}
                 Ok(Err(error)) => return Err(error.into()),
@@ -176,7 +165,7 @@ impl<'a> StartedService<'a> {
     }
 }
 
-pub(super) struct Process<'a> {
+pub struct Process<'a> {
     runtime: &'a Path,
     project: &'a Path,
     arguments: &'a [&'a str],
@@ -207,7 +196,7 @@ impl<'a> Process<'a> {
         }
     }
 
-    pub(super) fn with_executable(
+    pub fn with_executable(
         runtime: &'a Path,
         project: &'a Path,
         arguments: &'a [&'a str],
@@ -221,14 +210,8 @@ impl<'a> Process<'a> {
             prepend_path: None,
         }
     }
-}
 
-pub(super) trait Launch {
-    fn launch(&self) -> Result<OwnedProcess, Failure>;
-}
-
-impl Launch for Process<'_> {
-    fn launch(&self) -> Result<OwnedProcess, Failure> {
+    pub fn command(&self) -> Result<Command, Failure> {
         use std::os::unix::fs::DirBuilderExt;
         std::fs::DirBuilder::new()
             .recursive(true)
@@ -241,9 +224,6 @@ impl Launch for Process<'_> {
             .env("SLS_RUNTIME_DIR", self.runtime)
             .env_remove("SLS_PORT")
             .current_dir(self.project)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
             .process_group(0);
         if let Some(directory) = &self.prepend_path {
             let existing = std::env::var_os("PATH").unwrap_or_default();
@@ -251,7 +231,22 @@ impl Launch for Process<'_> {
             paths.extend(std::env::split_paths(&existing));
             command.env("PATH", std::env::join_paths(paths)?);
         }
-        let mut child = command.spawn()?;
+        Ok(command)
+    }
+}
+
+pub(super) trait Launch {
+    fn launch(&self) -> Result<OwnedProcess, Failure>;
+}
+
+impl Launch for Process<'_> {
+    fn launch(&self) -> Result<OwnedProcess, Failure> {
+        let mut child = self
+            .command()?
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()?;
         let stdout = child.stdout.take().ok_or("stdout pipe")?;
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
@@ -288,13 +283,18 @@ impl OwnedProcess {
 
 pub(super) trait ProcessResult {
     fn exit(&self) -> Result<i32, Failure>;
+    fn exit_within(&self, bound: Duration) -> Result<i32, Failure>;
 }
 
 impl ProcessResult for OwnedProcess {
     fn exit(&self) -> Result<i32, Failure> {
+        self.exit_within(Duration::from_secs(30))
+    }
+
+    fn exit_within(&self, bound: Duration) -> Result<i32, Failure> {
         Ok(self
             .exit
-            .recv_timeout(Duration::from_secs(30))??
+            .recv_timeout(bound)??
             .code()
             .ok_or("process was signalled")?)
     }
@@ -311,18 +311,35 @@ impl Drop for OwnedProcess {
     }
 }
 
-#[cfg(target_os = "linux")]
-struct ServiceCleanup<'a> {
+/// Owned cleanup of one verified server boot: requests graceful shutdown and,
+/// on Linux, force-kills through the bound pidfd if the boot stays alive.
+pub struct ServiceCleanup<'a> {
     record: &'a ServiceRecord,
+    #[cfg(target_os = "linux")]
     handle: rustix::fd::OwnedFd,
 }
-#[cfg(target_os = "linux")]
+
 impl<'a> ServiceCleanup<'a> {
-    fn new(record: &'a ServiceRecord, handle: rustix::fd::OwnedFd) -> Self {
-        Self { record, handle }
+    pub fn acquire(record: &'a ServiceRecord) -> Result<Self, Failure> {
+        if HttpClient::new(record.port)
+            .exchange("GET", "/v1/health", None)?
+            .1["server_id"]
+            != record.server_id.to_string()
+        {
+            return Err("boot changed while acquiring owned service handle".into());
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let raw = i32::try_from(record.pid.ok_or("spawned service PID missing")?)?;
+            let pid = rustix::process::Pid::from_raw(raw).ok_or("spawned service PID invalid")?;
+            let handle = rustix::process::pidfd_open(pid, rustix::process::PidfdFlags::empty())?;
+            Ok(Self { record, handle })
+        }
+        #[cfg(not(target_os = "linux"))]
+        Ok(Self { record })
     }
 }
-#[cfg(target_os = "linux")]
+
 impl Drop for ServiceCleanup<'_> {
     fn drop(&mut self) {
         let _ = HttpClient::new(self.record.port).exchange(
@@ -330,20 +347,24 @@ impl Drop for ServiceCleanup<'_> {
             "/v1/server/shutdown",
             Some(&serde_json::json!({})),
         );
-        let mut descriptors = [rustix::event::PollFd::new(
-            &self.handle,
-            rustix::event::PollFlags::IN,
-        )];
-        let deadline = rustix::event::Timespec {
-            tv_sec: 1,
-            tv_nsec: 0,
-        };
-        if !matches!(
-            rustix::event::poll(&mut descriptors, Some(&deadline)),
-            Ok(1)
-        ) {
-            let _ = rustix::process::pidfd_send_signal(&self.handle, rustix::process::Signal::KILL);
-            let _ = rustix::event::poll(&mut descriptors, Some(&deadline));
+        #[cfg(target_os = "linux")]
+        {
+            let mut descriptors = [rustix::event::PollFd::new(
+                &self.handle,
+                rustix::event::PollFlags::IN,
+            )];
+            let deadline = rustix::event::Timespec {
+                tv_sec: 1,
+                tv_nsec: 0,
+            };
+            if !matches!(
+                rustix::event::poll(&mut descriptors, Some(&deadline)),
+                Ok(1)
+            ) {
+                let _ =
+                    rustix::process::pidfd_send_signal(&self.handle, rustix::process::Signal::KILL);
+                let _ = rustix::event::poll(&mut descriptors, Some(&deadline));
+            }
         }
     }
 }

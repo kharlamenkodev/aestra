@@ -5,10 +5,15 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+default-run = "aestra"
+
+[[bin]]
+name = "aestra"
+path = "src/main.rs"
 
 [[bin]]
 name = "sls"
-path = "src/main.rs"
+path = "src/bin/sls.rs"
 
 [[test]]
 name = "e2e"

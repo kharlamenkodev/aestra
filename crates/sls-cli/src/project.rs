@@ -52,7 +52,7 @@ impl Resolution for ProjectSelection<'_> {
                 let root = ProjectDirectory::new(root).canonical()?;
                 if !root.join(".sls").is_dir() {
                     return Err(
-                        "the selected project has no .sls/ store; run `sls project init` first"
+                        "the selected project has no .sls/ store; run `aestra project init` first"
                             .into(),
                     );
                 }
@@ -209,7 +209,7 @@ mod tests {
             BareOverrideRefusal
                 .observed()
                 .expect("resolve the override"),
-            "the selected project has no .sls/ store; run `sls project init` first",
+            "the selected project has no .sls/ store; run `aestra project init` first",
             "an uninitialized override must fail rather than become a silent project"
         );
     }

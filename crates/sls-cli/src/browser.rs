@@ -1,4 +1,4 @@
-//! Opens the default browser at the SLS UI address.
+//! Opens the default browser at the Aestra UI address.
 
 use std::process::Command;
 

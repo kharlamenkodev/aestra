@@ -213,7 +213,7 @@ export async function startUi(options: {
       }
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
     }
-    const announced = /^SLS UI: (http:\/\/localhost:\d+)$/m.exec(spawned.log());
+    const announced = /^Aestra UI: (http:\/\/localhost:\d+)$/m.exec(spawned.log());
     await Promise.race([
       spawned.exited,
       new Promise<void>((resolve) => setTimeout(resolve, SHUTDOWN_BUDGET_MS)),

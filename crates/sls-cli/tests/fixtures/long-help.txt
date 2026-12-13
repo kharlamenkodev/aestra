@@ -1,11 +1,12 @@
 5G NR system-level simulator.
 
-Open the SLS UI in the default browser.
+Open the Aestra UI in the default browser.
+The legacy `sls` command remains available as a compatibility alias.
 
-Usage: sls [OPTIONS] [COMMAND]
+Usage: aestra [OPTIONS] [COMMAND]
 
 Commands:
-  ui        Open the SLS UI in the default browser
+  ui        Open the Aestra UI in the default browser
   server    Control the shared loopback server
   project   Manage the project store
   scenario  Inspect the scenario catalog
