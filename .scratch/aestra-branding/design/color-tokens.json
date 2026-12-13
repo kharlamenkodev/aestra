@@ -1,0 +1,31 @@
+{
+  "brand": "Aestra",
+  "identity": "Cell Mesh",
+  "palette": "Graphite",
+  "version": "1.0",
+  "colors": {
+    "ink": "#1D2329",
+    "paper": "#F6F7F9",
+    "silver": "#C6CDD5",
+    "slate": "#59636C"
+  },
+  "contrast_ratios": {
+    "ink_paper": 14.79,
+    "silver_ink": 9.89,
+    "slate_paper": 5.72
+  },
+  "typography": {
+    "wordmark": "Cantarell ExtraBold, outlined",
+    "headline": {
+      "family": "Cantarell",
+      "weight": 800
+    },
+    "body": {
+      "family": "Cantarell",
+      "weight": 400
+    },
+    "interface": "system-ui, sans-serif",
+    "terminal": "ui-monospace, SFMono-Regular, Consolas, monospace"
+  },
+  "status": "Design handoff; repository and executable unchanged"
+}

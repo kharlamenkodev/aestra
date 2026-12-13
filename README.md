@@ -1,7 +1,30 @@
-# 5G NR System-Level Simulator
+<picture>
+  <source
+    media="(prefers-color-scheme: dark)"
+    srcset="docs/brand/assets/lockups/aestra-logo-dark.svg"
+  >
+  <img
+    alt="Aestra — Cell Mesh logo"
+    src="docs/brand/assets/lockups/aestra-logo-light.svg"
+    width="320"
+  >
+</picture>
 
-Rust workspace for a one-gNodeB, one-UE downlink simulator. The agreed scope is in the
-[local specification](.scratch/initial-sls/spec.md).
+# Aestra
+
+**A Rust-based 5G NR system-level simulator for reproducible wireless network experiments.**
+
+[![CI](https://github.com/kharlamenkodev/system-level-simulator/actions/workflows/ci.yml/badge.svg)](https://github.com/kharlamenkodev/system-level-simulator/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/kharlamenkodev/system-level-simulator)](https://github.com/kharlamenkodev/system-level-simulator/releases)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-1D2329)](#license)
+
+Aestra's current version models one-gNodeB downlink experiments with antenna patterns,
+deterministic UMa LOS propagation, link budgets, and bounded PDSCH delivery; downlink-only
+operation is a current-version limitation rather than the project's permanent scope. The installed
+executable is currently named `sls`: the `aestra` command, rebranded browser and tray surfaces, and
+matching prebuilt release artifacts are follow-up work and have not shipped yet. See the
+[brand guide](docs/brand/README.md) and [prepared GitHub metadata](docs/brand/github-metadata.md).
+The agreed simulator scope is in the [local specification](.scratch/initial-sls/spec.md).
 
 Running `sls` (or `sls ui`) opens the **SLS UI** in your default browser through an automatically
 discovered or started shared loopback server, served at `http://localhost:8935` (port
@@ -84,5 +107,9 @@ needed only for frontend development and the Playwright browser tests.
 | `sls-tray`   | macOS menu bar companion: read-only observation of one expected server boot and its native C3-branded status menu           |
 | `sls-ui`     | The SLS UI frontend (React + TypeScript), its committed build, and the compile-time asset embedding                         |
 
-Packages are private and cannot be published accidentally. The project is licensed under either the
-[MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE) license, at your option.
+Packages are private and cannot be published accidentally.
+
+## License
+
+The project is licensed under either the [MIT](LICENSE-MIT) or
+[Apache-2.0](LICENSE-APACHE) license, at your option.

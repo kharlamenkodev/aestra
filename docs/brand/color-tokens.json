@@ -1,0 +1,66 @@
+{
+  "brand": "Aestra",
+  "identity": "Cell Mesh",
+  "palette": "Graphite",
+  "version": "1.0",
+  "colors": {
+    "ink": {
+      "hex": "#1D2329",
+      "role": "Primary dark surface; primary text on light surfaces"
+    },
+    "paper": {
+      "hex": "#F6F7F9",
+      "role": "Primary light surface; primary text on dark surfaces"
+    },
+    "silver": {
+      "hex": "#C6CDD5",
+      "role": "Symbol and brand accent on dark surfaces"
+    },
+    "slate": {
+      "hex": "#59636C",
+      "role": "Symbol and secondary text on light surfaces"
+    },
+    "mono_black": {
+      "hex": "#000000",
+      "role": "Single-color reproduction and native tray template artwork"
+    },
+    "mono_white": {
+      "hex": "#FFFFFF",
+      "role": "Single-color reproduction on dark or photographic surfaces"
+    }
+  },
+  "contrast_ratios": {
+    "ink_paper": 14.79,
+    "silver_ink": 9.89,
+    "slate_paper": 5.72
+  },
+  "typography": {
+    "wordmark": "Cantarell ExtraBold (weight 800), outlined paths",
+    "headline": {
+      "family": "Cantarell",
+      "weight": 800
+    },
+    "section_label": {
+      "family": "Cantarell",
+      "weight": 700
+    },
+    "body": {
+      "family": "Cantarell",
+      "weight": 400
+    },
+    "interface": "system-ui, sans-serif",
+    "terminal": "ui-monospace, SFMono-Regular, Consolas, monospace"
+  },
+  "geometry": {
+    "symbol_field_units": 100,
+    "clear_space_x_units": 12,
+    "lockup_gap": "Supplied in horizontal SVG master; do not alter"
+  },
+  "minimum_screen_sizes_px": {
+    "standalone_symbol": 24,
+    "horizontal_logo_width": 160,
+    "descriptor_lockup_width": 480,
+    "favicon": 16
+  },
+  "status": "Canonical repository brand masters (ticket 01); executable, UI, and release assets remain on sls until later tickets"
+}

@@ -1,0 +1,831 @@
+{
+  "collection": "docs/brand",
+  "brand": "Aestra",
+  "identity": "Cell Mesh",
+  "palette": "Graphite",
+  "version": "1.0",
+  "upstream_kit": ".scratch/aestra-branding/design/Aestra-Brand-Kit-v1.zip",
+  "notes": [
+    "All SVGs\u2014including every logo, lockup, wordmark, icon, social preview, and the clear-space x-unit label\u2014use outlined paths; no installed font or external resource is required.",
+    "PNG exports (except seven byte-identical valid kit exports) and the multi-resolution ICO were rendered from the approved outlined SVG masters via the repo's pinned headless Playwright Chromium, correcting blank small-size and 1x-cropped exports in the upstream zip.",
+    "Full-bleed social/clearspace artwork is marked opaque; rounded app-icon/favicon containers and all lockup/symbol/wordmark/tray exports retain transparent backgrounds.",
+    "Runtime browser, tray, and packaging derivatives in crates/ remain pre-Aestra until tickets 02-04; copy or embed from these masters and mark native tray NSImages as templates for automatic light/dark recoloring."
+  ],
+  "files": [
+    {
+      "file": "README.md",
+      "bytes": 10189,
+      "sha256": "725ad6b2f213515d22f735dc9c387b06e76f03a7b1d2ddf1fc75746fffe3d967",
+      "format": "markdown",
+      "source": "authored for canonical docs/brand collection"
+    },
+    {
+      "file": "color-tokens.json",
+      "bytes": 1764,
+      "sha256": "8c206fa38234d203f6c0d8eb647edc09a1922165733f44537eec37b2ae0e92fc",
+      "format": "json",
+      "source": "approved Graphite tokens and design-book rules"
+    },
+    {
+      "file": "github-metadata.md",
+      "bytes": 1781,
+      "sha256": "46b57c663985f8104bf06185e6963fb0a96155cce79293068bc94882c99eb5b0",
+      "format": "markdown",
+      "source": "authored for canonical docs/brand collection"
+    },
+    {
+      "file": "fonts/Cantarell-Bold.otf",
+      "bytes": 107248,
+      "sha256": "027924588c05e5fb38717dee6e50562bcc2a89c21e713bb2434a7f454d0c4fa4",
+      "format": "otf",
+      "license": "SIL Open Font License 1.1 (see fonts/Cantarell-LICENSE.txt)",
+      "source": "Aestra-Brand-Kit-v1.zip (unmodified)"
+    },
+    {
+      "file": "fonts/Cantarell-ExtraBold.otf",
+      "bytes": 108916,
+      "sha256": "4f73d8a7ab831c26b6474588f5493dfd4ba0e7365d8fc2c91bef7a39c6981d42",
+      "format": "otf",
+      "license": "SIL Open Font License 1.1 (see fonts/Cantarell-LICENSE.txt)",
+      "source": "Aestra-Brand-Kit-v1.zip (unmodified)"
+    },
+    {
+      "file": "fonts/Cantarell-LICENSE.txt",
+      "bytes": 5563,
+      "sha256": "76bf91b0f0bf5ba9a3ffab4f4d37949c0a2afd019f87ef10141f3f8ad8fca236",
+      "format": "license-notice",
+      "source": "Aestra-Brand-Kit-v1.zip (unmodified SIL OFL 1.1 and Cantarell notices)"
+    },
+    {
+      "file": "fonts/Cantarell-Regular.otf",
+      "bytes": 103040,
+      "sha256": "c4d47d7fbd61863265a39e4944331178337fb0d5d93b45a70233180b6b7df260",
+      "format": "otf",
+      "license": "SIL Open Font License 1.1 (see fonts/Cantarell-LICENSE.txt)",
+      "source": "Aestra-Brand-Kit-v1.zip (unmodified)"
+    },
+    {
+      "file": "assets/icons/aestra-app-icon-1024.png",
+      "bytes": 35486,
+      "sha256": "84720d6ac2fe84d96a8367ef44bba2d620c103ea3e6ac7c1a5a33465f889fb25",
+      "format": "png",
+      "size": [
+        1024,
+        1024
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/icons/aestra-app-icon-128.png",
+      "bytes": 2844,
+      "sha256": "90436fe48a9e6569999134ccb9f0930ef0084d13075f5a93a58a5084854b2048",
+      "format": "png",
+      "size": [
+        128,
+        128
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/icons/aestra-app-icon-16.png",
+      "bytes": 552,
+      "sha256": "2871a9e0de691aba901a0245c12bdb40122dc3a88ce6292f7cc848df313bdefc",
+      "format": "png",
+      "size": [
+        16,
+        16
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/icons/aestra-app-icon-24.png",
+      "bytes": 833,
+      "sha256": "e07e7eb3dd8137dee8285619e052bd7fa7ec58bb9ae5ce30aa945ca67f512ce5",
+      "format": "png",
+      "size": [
+        24,
+        24
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/icons/aestra-app-icon-256.png",
+      "bytes": 6838,
+      "sha256": "740fb65609e47f46992d8c5419ca67d6ff173fa22b84705ff67daadd63e9788f",
+      "format": "png",
+      "size": [
+        256,
+        256
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/icons/aestra-app-icon-32.png",
+      "bytes": 1119,
+      "sha256": "8d678b019585ded39cfa6b4482e7c7504a5824aa050a534619ecb132ffdfed1b",
+      "format": "png",
+      "size": [
+        32,
+        32
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/icons/aestra-app-icon-48.png",
+      "bytes": 1593,
+      "sha256": "3a5a09a2e9801b8bf4cc49b1ccc3f1d0772b5f94763897816ae968b45f3fcc9d",
+      "format": "png",
+      "size": [
+        48,
+        48
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/icons/aestra-app-icon-512.png",
+      "bytes": 15407,
+      "sha256": "1be7d0b6fa943456db33b4bd72b35e0a536e429d0ae98997f4943e4d4fab9390",
+      "format": "png",
+      "size": [
+        512,
+        512
+      ],
+      "background": "transparent",
+      "source": "approved kit export retained (already valid; byte-identical)"
+    },
+    {
+      "file": "assets/icons/aestra-app-icon-64.png",
+      "bytes": 1833,
+      "sha256": "7b632288fb7f9c24aa6859c79efe191a6ce186307a946d8746c4d5bebcd3ded6",
+      "format": "png",
+      "size": [
+        64,
+        64
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/icons/aestra-app-icon.svg",
+      "bytes": 953,
+      "sha256": "5ec5010ce7985c7a4a74545a672c6a21f0213b57986dbdecc77358c55f9758d5",
+      "format": "svg",
+      "viewBox": "0 0 512 512",
+      "background": "transparent",
+      "source": "Aestra-Brand-Kit-v1.zip"
+    },
+    {
+      "file": "assets/icons/aestra-favicon-16.png",
+      "bytes": 504,
+      "sha256": "083585f303d5321b1c335da1e76393b85b329e82b49c7b2cbad873b15d6797e9",
+      "format": "png",
+      "size": [
+        16,
+        16
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/icons/aestra-favicon-32.png",
+      "bytes": 956,
+      "sha256": "003e264a33675999c1ef30ef1fb682e58c5ad37c7a4dbe2a4b15882205926c8c",
+      "format": "png",
+      "size": [
+        32,
+        32
+      ],
+      "background": "transparent",
+      "source": "approved kit export retained (already valid; byte-identical)"
+    },
+    {
+      "file": "assets/icons/aestra-favicon-48.png",
+      "bytes": 1356,
+      "sha256": "6def490bf8c421834dee666b4675cccf34d8ac3d95099ea96c244c537d2cbe8e",
+      "format": "png",
+      "size": [
+        48,
+        48
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/icons/aestra-favicon.ico",
+      "bytes": 2779,
+      "sha256": "6aba082f55e43eac7f333cc44e821a2741b886b1560e80f2bf3f791787dfa1a7",
+      "format": "ico",
+      "sizes": [
+        [
+          16,
+          16
+        ],
+        [
+          32,
+          32
+        ],
+        [
+          48,
+          48
+        ]
+      ],
+      "background": "transparent",
+      "source": "rebuilt from re-rendered favicon 16/32/48 PNG masters"
+    },
+    {
+      "file": "assets/icons/aestra-favicon.svg",
+      "bytes": 925,
+      "sha256": "72be36f77338e510bbae504f8671df49ecf0c03d7a7fae37135244fa2ef3c82b",
+      "format": "svg",
+      "viewBox": "0 0 32 32",
+      "background": "transparent",
+      "source": "Aestra-Brand-Kit-v1.zip"
+    },
+    {
+      "file": "assets/stacked/aestra-stacked-black-800.png",
+      "bytes": 24906,
+      "sha256": "711103aa36b5d48fae16ef516e00a246d2d8462f1eb99cd333573dd3b8cdd05f",
+      "format": "png",
+      "size": [
+        800,
+        760
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/stacked/aestra-stacked-black.svg",
+      "bytes": 5382,
+      "sha256": "b20dd4f41293b53eb6dcedda657a7e2512d55da0e7c458c8a9027480d1732b6a",
+      "format": "svg",
+      "viewBox": "0 0 400 380",
+      "background": "transparent",
+      "source": "Aestra-Brand-Kit-v1.zip"
+    },
+    {
+      "file": "assets/stacked/aestra-stacked-dark-800.png",
+      "bytes": 34479,
+      "sha256": "a51be2091db32ec9f3506505d673cd9e9c2600cc1e046fb717368134587e96bb",
+      "format": "png",
+      "size": [
+        800,
+        760
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/stacked/aestra-stacked-dark.svg",
+      "bytes": 5380,
+      "sha256": "84c33b8e008041ff25b33c3ce34315a368662b9597a94f0ab7f5f24df8cf0020",
+      "format": "svg",
+      "viewBox": "0 0 400 380",
+      "background": "transparent",
+      "source": "Aestra-Brand-Kit-v1.zip"
+    },
+    {
+      "file": "assets/stacked/aestra-stacked-light-800.png",
+      "bytes": 35827,
+      "sha256": "e5d94a1beb6cd419240faab12edcfea619f242ee9c0d7485a771c936b4db64ac",
+      "format": "png",
+      "size": [
+        800,
+        760
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/stacked/aestra-stacked-light.svg",
+      "bytes": 5382,
+      "sha256": "510d7f6250ad39b69b65bda5430c5ede52015bd9ff446b5810ee5ce08c5ea5aa",
+      "format": "svg",
+      "viewBox": "0 0 400 380",
+      "background": "transparent",
+      "source": "Aestra-Brand-Kit-v1.zip"
+    },
+    {
+      "file": "assets/stacked/aestra-stacked-white-800.png",
+      "bytes": 27239,
+      "sha256": "2758cbb73f842bd0721af643f26c4df5447de977eb1d74e40ca630607dca72e3",
+      "format": "png",
+      "size": [
+        800,
+        760
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/stacked/aestra-stacked-white.svg",
+      "bytes": 5382,
+      "sha256": "1a84b99e446550b83735515ee42a9ced496a377dd9b57e3ac64b8ff1a8b2e821",
+      "format": "svg",
+      "viewBox": "0 0 400 380",
+      "background": "transparent",
+      "source": "Aestra-Brand-Kit-v1.zip"
+    },
+    {
+      "file": "assets/tray/aestra-menu-symbol-72.png",
+      "bytes": 1580,
+      "sha256": "e9a807f662032067c3c187efa1101153ec2dddb5b5a6f1b83244174125706c4b",
+      "format": "png",
+      "size": [
+        72,
+        72
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/tray/aestra-menubar-template-36.png",
+      "bytes": 803,
+      "sha256": "d765c784fa0cbd2e14472a17c5ec98c5986888593fe84173eb47134752e07170",
+      "format": "png",
+      "size": [
+        36,
+        36
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/tray/aestra-tray-template.svg",
+      "bytes": 1182,
+      "sha256": "d8cfea09eb9be1fe994769575b64d48a8f428e6d7d9d31d0e6ffce8c0ac124fd",
+      "format": "svg",
+      "viewBox": "0 0 512 512",
+      "background": "transparent",
+      "source": "derived from symbol/aestra-symbol-black.svg"
+    },
+    {
+      "file": "assets/social/aestra-github-social-1280.png",
+      "bytes": 54928,
+      "sha256": "f662a6ba238a732e9ea61df46067a92e8af5a87b1ae113d9cda227da34be5d20",
+      "format": "png",
+      "size": [
+        1280,
+        640
+      ],
+      "background": "opaque",
+      "source": "approved kit export retained (already valid; byte-identical)"
+    },
+    {
+      "file": "assets/social/aestra-github-social.svg",
+      "bytes": 22078,
+      "sha256": "c527dddb85263d36f45a1cc8b226cfe1d1cfcf09a8cd1dd004283c643bab371e",
+      "format": "svg",
+      "viewBox": "0 0 1280 640",
+      "background": "opaque",
+      "source": "Aestra-Brand-Kit-v1.zip"
+    },
+    {
+      "file": "assets/symbol/aestra-symbol-black-128.png",
+      "bytes": 2729,
+      "sha256": "a2109a60ec54c4aeca8ace613f302a02789331457687c4b77dac07f969cb5d9e",
+      "format": "png",
+      "size": [
+        128,
+        128
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/symbol/aestra-symbol-black-16.png",
+      "bytes": 379,
+      "sha256": "cdcc8bf107814e726d2d0feabec1fb89badd1b3b92bd54cecece0753aaccd805",
+      "format": "png",
+      "size": [
+        16,
+        16
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/symbol/aestra-symbol-black-24.png",
+      "bytes": 560,
+      "sha256": "69591eb946db2da1430f538cb1dfd15d683cbf13c2945bb73ac5ddb410d58206",
+      "format": "png",
+      "size": [
+        24,
+        24
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/symbol/aestra-symbol-black-256.png",
+      "bytes": 6008,
+      "sha256": "6f6033104a9fab23822c8fcb7d6e9325d1df949aac404206067ed3286579757a",
+      "format": "png",
+      "size": [
+        256,
+        256
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/symbol/aestra-symbol-black-32.png",
+      "bytes": 678,
+      "sha256": "97cf477ad523616dbbdff047e2218bc6419fad0b8db4f2393a952c7c78b65223",
+      "format": "png",
+      "size": [
+        32,
+        32
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/symbol/aestra-symbol-black-48.png",
+      "bytes": 1001,
+      "sha256": "9db2448c550401a7aace2f9cdc9eadc7fb79142bc37cb6416007d5c5b6c84eeb",
+      "format": "png",
+      "size": [
+        48,
+        48
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/symbol/aestra-symbol-black-512.png",
+      "bytes": 12088,
+      "sha256": "8556fe42ef46d6cf728f8cb59ce4e45750b0e5f12ba185772b3c0b6bf695c132",
+      "format": "png",
+      "size": [
+        512,
+        512
+      ],
+      "background": "transparent",
+      "source": "approved kit export retained (already valid; byte-identical)"
+    },
+    {
+      "file": "assets/symbol/aestra-symbol-black-64.png",
+      "bytes": 1384,
+      "sha256": "77d34e2656e9ee2f4732b2af94d62c5c74ccdb9124cac936eebfd4d64f292564",
+      "format": "png",
+      "size": [
+        64,
+        64
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/symbol/aestra-symbol-black.svg",
+      "bytes": 910,
+      "sha256": "518e9aeaa60d003869614b5239e3ec3ad644b0d5a673f10ad4e11d808f055b11",
+      "format": "svg",
+      "viewBox": "0 0 512 512",
+      "background": "transparent",
+      "source": "Aestra-Brand-Kit-v1.zip"
+    },
+    {
+      "file": "assets/symbol/aestra-symbol-dark-512.png",
+      "bytes": 14821,
+      "sha256": "4305e8c06789c6081c756d5c8132ca28dd370a355845d622245ce5da11f9d86d",
+      "format": "png",
+      "size": [
+        512,
+        512
+      ],
+      "background": "transparent",
+      "source": "approved kit export retained (already valid; byte-identical)"
+    },
+    {
+      "file": "assets/symbol/aestra-symbol-dark.svg",
+      "bytes": 908,
+      "sha256": "20fb3ec57a1e724125f861e77f85276ca39e7c1d8bf12ab4a838674a8bdbdb5d",
+      "format": "svg",
+      "viewBox": "0 0 512 512",
+      "background": "transparent",
+      "source": "Aestra-Brand-Kit-v1.zip"
+    },
+    {
+      "file": "assets/symbol/aestra-symbol-light-512.png",
+      "bytes": 15190,
+      "sha256": "22139a59c5d75842b46a93641ecd534893ae42c412a03ee03e1f2a6540074022",
+      "format": "png",
+      "size": [
+        512,
+        512
+      ],
+      "background": "transparent",
+      "source": "approved kit export retained (already valid; byte-identical)"
+    },
+    {
+      "file": "assets/symbol/aestra-symbol-light.svg",
+      "bytes": 910,
+      "sha256": "615c56340e0de7943153c7c5f16fde46aef9a67f30ba9b513ab6a346977cff7c",
+      "format": "svg",
+      "viewBox": "0 0 512 512",
+      "background": "transparent",
+      "source": "Aestra-Brand-Kit-v1.zip"
+    },
+    {
+      "file": "assets/symbol/aestra-symbol-white-512.png",
+      "bytes": 12338,
+      "sha256": "66d19fdca50840fa68babd3ef37e5baafa919b8d890c2e6d1605060364ba39dd",
+      "format": "png",
+      "size": [
+        512,
+        512
+      ],
+      "background": "transparent",
+      "source": "approved kit export retained (already valid; byte-identical)"
+    },
+    {
+      "file": "assets/symbol/aestra-symbol-white.svg",
+      "bytes": 910,
+      "sha256": "3bc60df6ff5009a7eb684de9346f82cf8176052b91a7826f2f88e0ac7acc88c0",
+      "format": "svg",
+      "viewBox": "0 0 512 512",
+      "background": "transparent",
+      "source": "Aestra-Brand-Kit-v1.zip"
+    },
+    {
+      "file": "assets/reference/aestra-clearspace-1040.png",
+      "bytes": 22731,
+      "sha256": "fcaf0e1906058201f3399895b785865cc64c1f573d2fda9f5be269a13b869b6b",
+      "format": "png",
+      "size": [
+        1040,
+        640
+      ],
+      "background": "opaque",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/reference/aestra-clearspace.svg",
+      "bytes": 1517,
+      "sha256": "4b3d69b3bdea2d2c83ac1f60f1e0299572dbc2011f3a0f6ff77ab2c6a3b52fa9",
+      "format": "svg",
+      "viewBox": "0 0 520 320",
+      "background": "opaque",
+      "source": "Aestra-Brand-Kit-v1.zip with x-unit label converted from Arial text to outlined path"
+    },
+    {
+      "file": "assets/lockups/aestra-logo-black-1074.png",
+      "bytes": 16474,
+      "sha256": "dd5a850fb575a7b0092a9965b46e20dc7e5a089a2ffaa23e1a8af048ac184b6e",
+      "format": "png",
+      "size": [
+        1074,
+        296
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/lockups/aestra-logo-black.svg",
+      "bytes": 2260,
+      "sha256": "a5346ec0405e7481a84108d108a7201c603ef1fdc53f3637dd628f1d46f356fb",
+      "format": "svg",
+      "viewBox": "0 0 537 148",
+      "background": "transparent",
+      "source": "Aestra-Brand-Kit-v1.zip"
+    },
+    {
+      "file": "assets/lockups/aestra-logo-dark-1074.png",
+      "bytes": 23955,
+      "sha256": "544228c2efcf7c56fd8f033a7120df895eef825e7dfb9256a0e95a8b8cb5436f",
+      "format": "png",
+      "size": [
+        1074,
+        296
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/lockups/aestra-logo-dark.svg",
+      "bytes": 2258,
+      "sha256": "ef7a17d2391661943e68a90899e1df6361bfcaa4d8e38a442e75a9c7ec593161",
+      "format": "svg",
+      "viewBox": "0 0 537 148",
+      "background": "transparent",
+      "source": "Aestra-Brand-Kit-v1.zip"
+    },
+    {
+      "file": "assets/lockups/aestra-logo-descriptor-black-1074.png",
+      "bytes": 23806,
+      "sha256": "13fa183e920edb71dd251bad79d747d8a98022653ad77c25905ecafbb3dc1a22",
+      "format": "png",
+      "size": [
+        1074,
+        334
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/lockups/aestra-logo-descriptor-black.svg",
+      "bytes": 5403,
+      "sha256": "fc215b11042b38466d99fdae1b5f2e9bd888cfa2da9ec5d332e6d0000e8525df",
+      "format": "svg",
+      "viewBox": "0 0 537 167",
+      "background": "transparent",
+      "source": "Aestra-Brand-Kit-v1.zip"
+    },
+    {
+      "file": "assets/lockups/aestra-logo-descriptor-dark-1074.png",
+      "bytes": 34311,
+      "sha256": "12b45d31e013d8e38ed74f54691ad40b4ba2dc9b5175a67dd21cc096f5e2c55b",
+      "format": "png",
+      "size": [
+        1074,
+        334
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/lockups/aestra-logo-descriptor-dark.svg",
+      "bytes": 5401,
+      "sha256": "c115dcedb84b39e8c6e2b62293d110bfc59d55ca899410addb53a29246a25612",
+      "format": "svg",
+      "viewBox": "0 0 537 167",
+      "background": "transparent",
+      "source": "Aestra-Brand-Kit-v1.zip"
+    },
+    {
+      "file": "assets/lockups/aestra-logo-descriptor-light-1074.png",
+      "bytes": 36001,
+      "sha256": "8ae64bd9814d9b3dd5aabd3eb17809da3583dedd66b197f9cb704149e7a70369",
+      "format": "png",
+      "size": [
+        1074,
+        334
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/lockups/aestra-logo-descriptor-light.svg",
+      "bytes": 5403,
+      "sha256": "98f1718824e61d488fac2de0af12b60a14f2c8fc7145382355e7dae3352fef08",
+      "format": "svg",
+      "viewBox": "0 0 537 167",
+      "background": "transparent",
+      "source": "Aestra-Brand-Kit-v1.zip"
+    },
+    {
+      "file": "assets/lockups/aestra-logo-descriptor-white-1074.png",
+      "bytes": 25997,
+      "sha256": "697b58f9352f797b0e52f290a17f8aaa699e2129cec48688741fba108dd7ef5f",
+      "format": "png",
+      "size": [
+        1074,
+        334
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/lockups/aestra-logo-descriptor-white.svg",
+      "bytes": 5403,
+      "sha256": "c6f89b7fb21c2671d978f0acf7d77dd6490e3d5768926dc69c694f9f091d583f",
+      "format": "svg",
+      "viewBox": "0 0 537 167",
+      "background": "transparent",
+      "source": "Aestra-Brand-Kit-v1.zip"
+    },
+    {
+      "file": "assets/lockups/aestra-logo-light-1074.png",
+      "bytes": 24888,
+      "sha256": "87290bdd697b38633a49a826de6f5c0702b1a136b3cee27192ca3789b6a63fb6",
+      "format": "png",
+      "size": [
+        1074,
+        296
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/lockups/aestra-logo-light.svg",
+      "bytes": 2260,
+      "sha256": "4ee5ce0a3389e6db41715f8a606a66bc7f4112d0e5e009e2c22fe274126e86f7",
+      "format": "svg",
+      "viewBox": "0 0 537 148",
+      "background": "transparent",
+      "source": "Aestra-Brand-Kit-v1.zip"
+    },
+    {
+      "file": "assets/lockups/aestra-logo-white-1074.png",
+      "bytes": 18074,
+      "sha256": "fc2ae03dcf27bb319cda02aef7137a2285cf2ea726446ec7df9a0a0fda2671e9",
+      "format": "png",
+      "size": [
+        1074,
+        296
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/lockups/aestra-logo-white.svg",
+      "bytes": 2260,
+      "sha256": "c775963e4ffc2e63a4697fc584c582743db24245dea3b6dc345f7dc6a97ad467",
+      "format": "svg",
+      "viewBox": "0 0 537 148",
+      "background": "transparent",
+      "source": "Aestra-Brand-Kit-v1.zip"
+    },
+    {
+      "file": "assets/wordmark/aestra-wordmark-black-768.png",
+      "bytes": 11607,
+      "sha256": "ceae26e26f2e2cb5c7d49aa9b6d349997fc3d6cc1a9c08a7b4710744ddfe4c03",
+      "format": "png",
+      "size": [
+        768,
+        179
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/wordmark/aestra-wordmark-black.svg",
+      "bytes": 1525,
+      "sha256": "d5d6ad194953745e39d54e12e30742203840d2c24c61ae56d322837fde260c03",
+      "format": "svg",
+      "viewBox": "0 0 430 100",
+      "background": "transparent",
+      "source": "Aestra-Brand-Kit-v1.zip"
+    },
+    {
+      "file": "assets/wordmark/aestra-wordmark-dark-768.png",
+      "bytes": 17049,
+      "sha256": "f50e746efd6399c1367ee22c3e98e228ba45a967b9cb38d4f0f875e8f5ac6a86",
+      "format": "png",
+      "size": [
+        768,
+        179
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/wordmark/aestra-wordmark-dark.svg",
+      "bytes": 1523,
+      "sha256": "a6c59e31bab3c67379cea5df8b3ab4404e8827a9d5fe752356084ffd4ae2b60b",
+      "format": "svg",
+      "viewBox": "0 0 430 100",
+      "background": "transparent",
+      "source": "Aestra-Brand-Kit-v1.zip"
+    },
+    {
+      "file": "assets/wordmark/aestra-wordmark-light-768.png",
+      "bytes": 17704,
+      "sha256": "50866feaba54fa5e64f15c9d6727737c5bff8c2990fa1f0131d57a2b49b1b898",
+      "format": "png",
+      "size": [
+        768,
+        179
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/wordmark/aestra-wordmark-light.svg",
+      "bytes": 1525,
+      "sha256": "94ace4ac7c4d9f9635acb8b7f98b67c9e8ccb0a9afe39b32e043d5a62e28fa34",
+      "format": "svg",
+      "viewBox": "0 0 430 100",
+      "background": "transparent",
+      "source": "Aestra-Brand-Kit-v1.zip"
+    },
+    {
+      "file": "assets/wordmark/aestra-wordmark-white-768.png",
+      "bytes": 12923,
+      "sha256": "dcb7d232768540a5b26a6791a1959eb924a78ffc2b00ce844229723caea4748e",
+      "format": "png",
+      "size": [
+        768,
+        179
+      ],
+      "background": "transparent",
+      "source": "rendered from matching outlined SVG master via pinned Playwright Chromium (corrects blank or 1x-scaled kit PNG)"
+    },
+    {
+      "file": "assets/wordmark/aestra-wordmark-white.svg",
+      "bytes": 1525,
+      "sha256": "e5ad45224829c7402bb5a10e4326763d26b76a6df7816bdd59fa5be558eef193",
+      "format": "svg",
+      "viewBox": "0 0 430 100",
+      "background": "transparent",
+      "source": "Aestra-Brand-Kit-v1.zip"
+    }
+  ]
+}
