@@ -24,13 +24,14 @@ Specification: [spec.md](../spec.md).
 
 ## Preparation
 
-1. Install SLS into an isolated location from the commit under test:
+1. Install Aestra (the primary `aestra` executable plus the `sls` compatibility alias) into an
+   isolated location from the commit under test:
    `cargo install --path crates/sls-cli --locked --root "$(mktemp -d)/prefix"`.
    (The automated e2e coverage instead copies the freshly built `CARGO_BIN_EXE_sls` artifact into
    an isolated root — a copied build artifact, not the `cargo install` package; both routes
    exercise the same single embedded-asset executable.)
 2. Run every launch below **from a temporary directory outside the checkout** with an isolated
-   runtime: `export SLS_RUNTIME_DIR="$(mktemp -d)"`. The binary embeds all C3 artwork
+   runtime: `export SLS_RUNTIME_DIR="$(mktemp -d)"`. The binary embeds all Aestra Cell Mesh artwork
    (`include_bytes!`); no `.scratch`, working-directory, or home-cache asset lookup exists to
    prepare.
 
@@ -38,14 +39,14 @@ Specification: [spec.md](../spec.md).
 
 | # | Step                                                   | Expected result                                              | Outcome   | Evidence (screenshot/recording ref) |
 | - | ------------------------------------------------------ | ------------------------------------------------------------ | --------- | ----------------------------------- |
-| 1 | `sls ui` (installed copy, isolated runtime)            | One C3 icon appears in the menu bar after readiness          | _pending_ | _pending_                           |
-| 2 | Click the icon                                         | Menu opens with large C3 icon, "sls server", status line, one version row | _pending_ | _pending_ |
-| 3 | Inspect the open menu at 1x and 2x (Retina)            | C3 proportions, title/status alignment, green indicator, one version row; no clipping; small-icon legibility; no editorial caption or preview strips | _pending_ | _pending_ |
+| 1 | `aestra ui` (or `sls ui` compatibility alias; installed copy, isolated runtime) | One Aestra Cell Mesh template icon appears in the menu bar after readiness | _pending_ | _pending_ |
+| 2 | Click the icon                                         | Menu opens with the large Cell Mesh symbol, "Aestra server", status line, one version row | _pending_ | _pending_ |
+| 3 | Inspect the open menu at 1x and 2x (Retina)            | Cell Mesh proportions with all three open cells, title/status alignment, green indicator, one version row; no clipping; small-icon legibility; no editorial caption or preview strips | _pending_ | _pending_ |
 | 4 | Switch light ↔ dark appearance, reopen the menu        | Icon, text, and indicator remain legible in both             | _pending_ | _pending_ |
 | 5 | With the menu open, `kill -STOP` the server, wait > 5 s | Status goes neutral `Unknown`, version row shows unavailable while the menu stays open and responsive | _pending_ | _pending_ |
 | 6 | `kill -CONT` the server                                | Green `Running` and the verified version recover on the same boot | _pending_ | _pending_ |
 | 7 | Dismiss the menu (click away / Escape)                 | Menu dismisses normally; server and any Jobs keep running    | _pending_ | _pending_ |
-| 8 | VoiceOver over the open menu                           | Label, status, and version are announced in reading order    | _pending_ | _pending_ |
+| 8 | VoiceOver over the open menu                           | "Aestra server" label, "Aestra server status", status line, and version are announced in reading order | _pending_ | _pending_ |
 | 9 | `sls server shutdown`                                  | Icon disappears; companion exits on the confirmed stop       | _pending_ | _pending_ |
 | 10 | Immediately restart `sls ui`                          | Exactly one new icon bound to the new boot; no mixed boot/version state; the delayed old companion does not re-green | _pending_ | _pending_ |
 

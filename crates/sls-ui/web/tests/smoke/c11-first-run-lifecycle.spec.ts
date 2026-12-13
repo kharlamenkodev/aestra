@@ -67,7 +67,7 @@ test("C11: shows a run queued behind a running job as queued, then running with 
     await new QueuedLifecycle().observed(page),
     "a run queued behind the single evaluation worker must show queued, then running, then its terminal state",
   ).toEqual({
-    brand: "SLS UI",
+    brand: "Aestra",
     dialogVisible: true,
     switcherName: "project",
     emptyState: "No jobs yet",

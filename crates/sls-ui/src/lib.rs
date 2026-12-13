@@ -1,4 +1,4 @@
-//! Compile-time-embedded SLS UI assets for the shared server.
+//! Compile-time-embedded Aestra UI assets for the shared server.
 
 /// One served asset: bytes and its content type.
 #[derive(Debug, Clone, Copy)]
@@ -55,8 +55,8 @@ mod tests {
     fn finds_a_hashed_asset_with_its_content_type() {
         assert_eq!(
             [
-                "/assets/index-DAQIAvXH.css",
-                "/assets/index-C94fLTT4.js",
+                "/assets/index-C6vdPRGT.css",
+                "/assets/index-DNqerpXm.js",
                 "/index.html",
             ]
             .map(|path| StaticAssets.asset(path).map(|asset| asset.content_type)),
@@ -66,6 +66,24 @@ mod tests {
                 Some("text/html; charset=utf-8"),
             ],
             "every committed build file must resolve to its media type"
+        );
+    }
+
+    #[test]
+    fn finds_the_embedded_brand_artwork_with_image_content_types() {
+        assert_eq!(
+            [
+                "/aestra-logo-dark.svg",
+                "/aestra-favicon.svg",
+                "/aestra-favicon.ico",
+            ]
+            .map(|path| StaticAssets.asset(path).map(|asset| asset.content_type)),
+            [
+                Some("image/svg+xml"),
+                Some("image/svg+xml"),
+                Some("image/x-icon"),
+            ],
+            "the embedded logo and favicons must resolve to their image media types"
         );
     }
 

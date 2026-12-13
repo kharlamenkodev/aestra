@@ -46,7 +46,7 @@ test("A4: auto-reopens the most recent project after a server restart on the sam
     await new RestartedReopening().observed(page),
     "the most recent project must auto-reopen after a server restart on the same fixed port",
   ).toEqual({
-    brand: "SLS UI",
+    brand: "Aestra",
     dialogVisible: true,
     switcherName: "project",
     reopenedName: "project",

@@ -43,10 +43,11 @@ restart. Moving/copying an initialized store to a different canonical root fails
 
 ### Embedded web root
 
-`GET /` serves the committed SLS UI build embedded at compile time: the app shell as
-`text/html; charset=utf-8`, and each hashed build asset by exact path lookup, for example
+`GET /` serves the committed Aestra UI build embedded at compile time: the app shell as
+`text/html; charset=utf-8`, each hashed build asset by exact path lookup, for example
 `/assets/index-*.js` as `application/javascript` and `/assets/index-*.css` as
-`text/css; charset=utf-8`. Every web response carries `Cache-Control: no-store` and an exact
+`text/css; charset=utf-8`, and the brand resources (`/aestra-logo-dark.svg` and
+`/aestra-favicon.svg` as `image/svg+xml`, `/aestra-favicon.ico` as `image/x-icon`). Every web response carries `Cache-Control: no-store` and an exact
 `Content-Length`. Any other `GET` outside `/v1` is looked up the same way; a path with no
 matching asset — which includes any `..` segment, since the lookup is exact-match — returns the
 standard 404 `route_not_found` problem. `/v1/*` routes are unaffected.

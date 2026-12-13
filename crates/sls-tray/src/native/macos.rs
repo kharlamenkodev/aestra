@@ -1,4 +1,4 @@
-//! The AppKit status item, its C3-branded menu, and the proven safe
+//! The AppKit status item, its Aestra Cell Mesh menu, and the proven safe
 //! main-thread event path.
 //!
 //! The main thread builds and owns the native presentation; one worker runs
@@ -38,10 +38,10 @@ const LOGO_SIDE: f64 = 36.0;
 const INDICATOR_SIDE: f64 = 12.0;
 const MENU_BAR_SIDE: f64 = 18.0;
 
-/// The embedded monochrome template artwork of the menu bar item.
-const MENU_BAR_TEMPLATE: &[u8] = include_bytes!("../../assets/sls-menubar-template.png");
-/// The embedded transparent C3 symbol artwork of the menu header.
-const MENU_SYMBOL: &[u8] = include_bytes!("../../assets/sls-menu-symbol.png");
+/// The embedded monochrome Cell Mesh template artwork of the menu bar item.
+const MENU_BAR_TEMPLATE: &[u8] = include_bytes!("../../assets/aestra-menubar-template-36.png");
+/// The embedded transparent Cell Mesh symbol artwork of the menu header.
+const MENU_SYMBOL: &[u8] = include_bytes!("../../assets/aestra-menu-symbol-72.png");
 
 /// The menu bar companion bound to the selected runtime and expected boot.
 /// Its run claims the companion lease before any native resource, refuses a
@@ -116,14 +116,14 @@ impl Artwork {
     /// Decode the embedded bytes into an image at the display size.
     fn decode(&self) -> Result<Retained<NSImage>, Failure> {
         let image = NSImage::initWithData(NSImage::alloc(), &NSData::from_vec(self.bytes.to_vec()))
-            .ok_or("embedded C3 artwork is not a readable image")?;
+            .ok_or("embedded Aestra Cell Mesh artwork is not a readable image")?;
         image.setSize(NSSize::new(self.side, self.side));
         Ok(image)
     }
 }
 
-/// The owned native presentation: the menu bar icon, the C3-branded header,
-/// and the version row, all mutated live by delivered observations.
+/// The owned native presentation: the menu bar icon, the Aestra Cell Mesh
+/// header, and the version row, all mutated live by delivered observations.
 struct Presentation {
     icon: MenuBarIcon,
     header: Header,
@@ -131,7 +131,7 @@ struct Presentation {
 }
 
 impl Presentation {
-    /// Acquire the status item, its C3-branded menu, and every composed view.
+    /// Acquire the status item, its Cell Mesh menu, and every composed view.
     fn acquire(mtm: MainThreadMarker) -> Result<Self, Failure> {
         let header = Header::acquire(mtm)?;
         let version_row = VersionRow::acquire(mtm);
@@ -158,7 +158,7 @@ impl NativePresent for Presentation {
                 self.version_row.show(&format!("Version {version}"));
             }
             Observation::Unknown { cause, detail } => {
-                eprintln!("sls tray: status observation failed ({cause:?}): {detail}");
+                eprintln!("aestra tray: status observation failed ({cause:?}): {detail}");
                 self.header.show("Unknown", &NSColor::systemGrayColor());
                 self.version_row.show("Version unavailable");
             }
@@ -170,7 +170,7 @@ impl NativePresent for Presentation {
     }
 }
 
-/// The menu bar status item carrying the C3 template artwork.
+/// The menu bar status item carrying the Cell Mesh template artwork.
 struct MenuBarIcon {
     item: Retained<NSStatusItem>,
 }
@@ -202,8 +202,8 @@ impl MenuBarIcon {
     }
 }
 
-/// The menu's composed header: the C3 symbol, the `sls server` title, and
-/// the dot indicator with its status line.
+/// The menu's composed header: the Cell Mesh symbol, the `Aestra server`
+/// title, and the dot indicator with its status line.
 struct Header {
     view: Retained<NSView>,
     logo: Retained<NSImageView>,
@@ -212,9 +212,9 @@ struct Header {
 }
 
 impl Header {
-    /// Acquire the header view and every composed subview. The C3 symbol is
-    /// marked as a template image so its `labelColor` tint follows the
-    /// light/dark appearance; without template marking the tint is ignored.
+    /// Acquire the header view and every composed subview. The Cell Mesh
+    /// symbol is marked as a template image so its `labelColor` tint follows
+    /// the light/dark appearance; without template marking the tint is ignored.
     fn acquire(mtm: MainThreadMarker) -> Result<Self, Failure> {
         let view = NSView::initWithFrame(
             NSView::alloc(mtm),
@@ -235,7 +235,7 @@ impl Header {
         symbol.setTemplate(true);
         logo.setImage(Some(&symbol));
         logo.setFrameOrigin(NSPoint::new(14.0, 14.0));
-        let title = NSTextField::labelWithString(&NSString::from_str("sls server"), mtm);
+        let title = NSTextField::labelWithString(&NSString::from_str("Aestra server"), mtm);
         title.setFrameOrigin(NSPoint::new(64.0, 34.0));
         title.setFrameSize(NSSize::new(MENU_WIDTH - 72.0, ROW_HEIGHT));
         let indicator = NSImageView::initWithFrame(
@@ -247,7 +247,7 @@ impl Header {
         );
         let dot = NSImage::imageWithSystemSymbolName_accessibilityDescription(
             &NSString::from_str("circle.fill"),
-            Some(&NSString::from_str("SLS status")),
+            Some(&NSString::from_str("Aestra server status")),
         );
         if let Some(dot) = &dot {
             dot.setSize(NSSize::new(INDICATOR_SIDE, INDICATOR_SIDE));

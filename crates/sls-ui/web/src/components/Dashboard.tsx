@@ -1,20 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { cancelJob, type JobDetail, jobDetail, type JobState, type JobSummary } from "../api";
+import { cancelJob, type JobDetail, jobDetail, type JobSummary } from "../api";
 import { copyText } from "../clipboard";
 import { describeCause, shortId } from "../connection";
+import { STATE_COLORS } from "../jobState";
 import { deriveLabel, deriveName } from "../names";
 import { ConfigurationSection } from "./ConfigurationSection";
 import { ErrorCard } from "./ErrorCard";
 import { MetaGrid } from "./MetaGrid";
 import { ProgressCard } from "./ProgressCard";
-
-const STATE_COLORS: Record<JobState, string> = {
-  queued: "#d4a72c",
-  running: "#60a5fa",
-  succeeded: "#4ade80",
-  failed: "#f87171",
-  cancelled: "#989aa2",
-};
 
 function grouped(value: number): string {
   return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, " ");

@@ -1,45 +1,83 @@
 #!/usr/bin/env python3
-"""Render the committed C3 symbol rasters from the geometry of sls-symbol.svg.
+"""Render the committed Aestra Cell Mesh template rasters from aestra-tray-template.svg.
 
-The tile geometry below mirrors sls-symbol.svg exactly; keep both in sync.
-Uses only the Python standard library so raster provenance needs no external
-tool. Output: black-with-alpha rasters; macOS recolors both the menu bar
-template and the menu header (marked as a template image) at runtime.
+Geometry is read from the adjacent canonical Cell Mesh SVG master (outlined outer
+hexagons with even-odd inner openings); no superseded C3 pinwheel coordinates
+remain. Uses only the Python standard library. Output: black-with-alpha rasters
+that macOS recolors for light and dark appearances when marked as templates.
 """
 
+import re
 import struct
+import xml.etree.ElementTree as ET
 import zlib
+from pathlib import Path
 
-CANVAS = 512
-# Tiles as (x, y, width, height): the pinwheel stagger measured from the
-# approved C3 reference — tall tiles on the top-left and bottom-right.
-TILES = [
-    (134, 139, 117, 124),
-    (261, 139, 117, 95),
-    (134, 277, 117, 95),
-    (261, 247, 117, 125),
-]
-RADIUS = 30
+ASSETS = Path(__file__).resolve().parent
+MASTER = ASSETS / "aestra-tray-template.svg"
 SUPERSAMPLE = 8
-
 EXPORTS = [
-    ("sls-menubar-template.png", 36),
-    ("sls-menu-symbol.png", 72),
+    ("aestra-menubar-template-36.png", 36),
+    ("aestra-menu-symbol-72.png", 72),
 ]
+SVG_NS = {"svg": "http://www.w3.org/2000/svg"}
 
 
-def covered(x, y):
-    for tx, ty, tw, th in TILES:
-        if tx <= x < tx + tw and ty <= y < ty + th:
-            cx = min(max(x, tx + RADIUS), tx + tw - RADIUS)
-            cy = min(max(y, ty + RADIUS), ty + th - RADIUS)
-            if (x - cx) ** 2 + (y - cy) ** 2 <= RADIUS**2:
-                return True
-    return False
+def geometry():
+    """Read the square viewBox canvas and even-odd subpaths from the Cell Mesh SVG."""
+    root = ET.parse(MASTER).getroot()
+    view_box = [float(part) for part in root.attrib.get("viewBox", "").split()]
+    if len(view_box) != 4 or view_box[2] <= 0 or view_box[2] != view_box[3]:
+        raise ValueError(f"{MASTER.name} must declare a positive square viewBox")
+    canvas = view_box[2]
+    group = root.find("svg:g", SVG_NS)
+    if group is None:
+        raise ValueError(f"{MASTER.name} has no symbol group")
+    transform = group.attrib.get("transform", "")
+    match = re.fullmatch(
+        r"translate\(([-\d.]+)\s+([-\d.]+)\)\s+scale\(([-\d.]+)\)",
+        transform,
+    )
+    if match is None:
+        raise ValueError(f"unsupported Cell Mesh group transform in {MASTER.name}: {transform!r}")
+    tx, ty, scale = (float(value) for value in match.groups())
+    shapes = []
+    for path in group.findall("svg:path", SVG_NS):
+        tokens = re.findall(r"[MLZmlz]|-?\d+(?:\.\d+)?", path.attrib["d"])
+        subpaths = []
+        index = 0
+        while index < len(tokens):
+            if tokens[index] in ("M", "L"):
+                if tokens[index] == "M":
+                    subpaths.append([])
+                subpaths[-1].append(
+                    (
+                        tx + scale * float(tokens[index + 1]),
+                        ty + scale * float(tokens[index + 2]),
+                    )
+                )
+                index += 3
+            elif tokens[index] == "Z":
+                index += 1
+            else:
+                raise ValueError(f"unsupported Cell Mesh path token: {tokens[index]}")
+        for points in subpaths:
+            shapes.extend(zip(points, points[1:] + points[:1]))
+    if not shapes:
+        raise ValueError(f"{MASTER.name} contains no Cell Mesh path edges")
+    return canvas, shapes
 
 
-def alpha_rows(size):
-    step = CANVAS / (size * SUPERSAMPLE)
+def covered(edges, x, y):
+    crossings = 0
+    for (x1, y1), (x2, y2) in edges:
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+            crossings += 1
+    return crossings % 2 == 1
+
+
+def alpha_rows(canvas, edges, size):
+    step = canvas / (size * SUPERSAMPLE)
     for py in range(size):
         row = bytearray()
         for px in range(size):
@@ -48,7 +86,7 @@ def alpha_rows(size):
                 for sx in range(SUPERSAMPLE):
                     x = (px * SUPERSAMPLE + sx + 0.5) * step
                     y = (py * SUPERSAMPLE + sy + 0.5) * step
-                    if covered(x, y):
+                    if covered(edges, x, y):
                         hits += 1
             row += bytes((0, 0, 0, hits * 255 // (SUPERSAMPLE**2)))
         yield b"\x00" + bytes(row)
@@ -63,22 +101,22 @@ def chunk(kind, payload):
     )
 
 
-def render(path, size):
+def render(path, canvas, edges, size):
     header = struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)
-    body = zlib.compress(b"".join(alpha_rows(size)), 9)
+    body = zlib.compress(b"".join(alpha_rows(canvas, edges, size)), 9)
     png = (
         b"\x89PNG\r\n\x1a\n"
         + chunk(b"IHDR", header)
         + chunk(b"IDAT", body)
         + chunk(b"IEND", b"")
     )
-    with open(path, "wb") as target:
-        target.write(png)
+    path.write_bytes(png)
 
 
 def main():
+    canvas, edges = geometry()
     for name, size in EXPORTS:
-        render(name, size)
+        render(ASSETS / name, canvas, edges, size)
 
 
 if __name__ == "__main__":

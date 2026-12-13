@@ -21,7 +21,7 @@ class DirectoryBrowsing {
       const server = await startServer(owned);
       try {
         await page.goto(server.baseUrl);
-        const brand = page.locator(".brand .title");
+        const brand = page.getByRole("img", { name: "Aestra" });
         await brand.waitFor({ timeout: 5_000 });
         const dialog = page.getByRole("dialog", { name: "Open project" });
         const browser = dialog.locator(".browser");
@@ -43,7 +43,7 @@ class DirectoryBrowsing {
         const empty = page.locator(".empty-state h1");
         await empty.filter({ hasText: "No jobs yet" }).waitFor({ timeout: 5_000 });
         return {
-          brand: (await brand.textContent())?.trim(),
+          brand: (await brand.getAttribute("alt")) ?? undefined,
           homeCrumbVisible,
           crumbsAtRoot,
           crumbsAtProject,
@@ -64,7 +64,7 @@ test("B6: browsing from the home listing into a directory opens that project", a
     await new DirectoryBrowsing("b6").observed(page),
     "browsing from the home listing into a directory must open that project",
   ).toEqual({
-    brand: "SLS UI",
+    brand: "Aestra",
     homeCrumbVisible: true,
     crumbsAtRoot: expect.stringContaining("sls-ui-b6-"),
     crumbsAtProject: expect.stringContaining("project"),

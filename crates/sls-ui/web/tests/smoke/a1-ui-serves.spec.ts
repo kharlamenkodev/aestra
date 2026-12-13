@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { ServedBrandResources } from "../fixtures/brandResources";
 import { startServer } from "../fixtures/server";
 import { browse, workspace } from "../helpers/ui";
 
@@ -9,6 +10,14 @@ test("A1: the served UI renders the brand, the open-project empty state, and the
     try {
       await browse(page, server.baseUrl);
       await expect(page.locator(".empty-state h1")).toHaveText("Open project");
+      expect(await new ServedBrandResources().observed(page)).toEqual({
+        logoSource: "/aestra-logo-dark.svg",
+        logoLoaded: true,
+        iconStatus: 200,
+        iconType: "image/svg+xml",
+        fallbackStatus: 200,
+        fallbackType: "image/x-icon",
+      });
       const footer = page.locator(".server-footer");
       await expect(footer).toContainText(`localhost:${new URL(server.baseUrl).port}`);
       await expect(footer).toContainText("server");

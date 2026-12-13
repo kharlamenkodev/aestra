@@ -112,23 +112,24 @@ project's `.sls/` directory.
 
 Both `aestra` and the legacy spelling `sls` accept the same commands; `aestra` is shown below.
 
-| Command                              | What it does                                                                    |
-| ------------------------------------ | ------------------------------------------------------------------------------- |
-| `aestra`                             | Open the SLS UI in your default browser (same as `aestra ui`).                  |
-| `aestra ui`                          | Start (or reuse) the shared server and open the SLS UI in your default browser. |
-| `aestra server shutdown`             | Stop the shared server explicitly (fails while jobs are queued/running).        |
-| `aestra --help` / `aestra --version` | Usage / version, side-effect free.                                              |
+| Command                              | What it does                                                                       |
+| ------------------------------------ | ---------------------------------------------------------------------------------- |
+| `aestra`                             | Open the Aestra UI in your default browser (same as `aestra ui`).                  |
+| `aestra ui`                          | Start (or reuse) the shared server and open the Aestra UI in your default browser. |
+| `aestra server shutdown`             | Stop the shared server explicitly (fails while jobs are queued/running).           |
+| `aestra --help` / `aestra --version` | Usage / version, side-effect free.                                                 |
 
 ### Menu bar companion (macOS)
 
-On macOS, starting the shared server in a graphical desktop session also shows an SLS icon in the
-menu bar automatically — no separate command to run. Clicking it opens a compact menu with the SLS
-logo, a green `Running` indicator once the server is verified ready, and the running server's
-version. Several clients share one server and one icon; the icon disappears when the server stops.
-The companion is optional: if it cannot start, the server keeps working and the cause is logged.
+On macOS, starting the shared server in a graphical desktop session also shows the Aestra Cell Mesh
+icon in the menu bar automatically — no separate command to run. Clicking it opens a compact menu
+with the Cell Mesh symbol, the `Aestra server` title, a green `Running` indicator once the server is
+verified ready, and the running server's version. Several clients share one server and one icon; the
+icon disappears when the server stops. The companion is optional: if it cannot start, the server
+keeps working and the cause is logged.
 
-The companion is embedded in each installed executable (`aestra` and `sls`): the C3 menu bar artwork
-and menu symbol are embedded in the binary at compile time (`include_bytes!`), and the companion is
+The companion is embedded in each installed executable (`aestra` and `sls`): the Cell Mesh menu bar
+template and menu symbol are embedded in the binary at compile time (`include_bytes!`), and the companion is
 launched from the running executable's own path. An installed copy (`mise run install`, or `cargo install --path
 crates/sls-cli --locked`) therefore shows the menu from any working directory, with no
 checkout-relative resources, asset directory, or home-cache lookup. Stopping and quickly restarting
@@ -146,7 +147,7 @@ and accessibility acceptance is the manual procedure recorded in
 The retired `sls run`, `sls export` and monitor subcommands no longer exist; everything runs
 through the browser UI and the public HTTP API it uses.
 
-### SLS UI (browser)
+### Aestra UI (browser)
 
 `aestra ui` (or `sls ui`) discovers or starts the shared server and opens your default browser at
 `http://localhost:8935` (it prints the address too). The same page is reachable any time the
@@ -194,7 +195,7 @@ There are no per-test deadlines or stage-wide time budgets; tests run to complet
 ## Where the server lives
 
 The server listens on loopback for a single user; clients discover or start it via
-`$SLS_RUNTIME_DIR` (default `$HOME/.local/state/sls`). It also serves the SLS UI at its web root
+`$SLS_RUNTIME_DIR` (default `$HOME/.local/state/sls`). It also serves the Aestra UI at its web root
 (`http://localhost:<port>`), with `/v1/*` remaining the public HTTP API. Run records and results
 are stored per project under `.sls/`. Closing a browser tab or the CLI never stops the server or
 cancels submitted work — use `aestra server shutdown` (or the UI's shutdown button) for that. See

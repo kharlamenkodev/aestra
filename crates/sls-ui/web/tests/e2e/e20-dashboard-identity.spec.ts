@@ -83,7 +83,7 @@ test("E20: renders the derived name, timestamps, scenario, project, and job UUID
     await new DashboardIdentity(page).observed(),
     "the dashboard must render the derived name, timestamps, scenario subtitle, project root, and job UUID, and never a provenance block",
   ).toEqual({
-    brand: "SLS UI",
+    brand: "Aestra",
     dialogVisible: true,
     switcherName: "project",
     title: expect.stringMatching(/Move Away — \d{4}-\d{2}-\d{2} \d{2}:\d{2}/),

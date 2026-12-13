@@ -1,15 +1,8 @@
 import { useEffect, useState } from "react";
 import { cancelJob, type JobState, type JobSummary, listAllJobs } from "../api";
 import { describeCause } from "../connection";
+import { STATE_COLORS } from "../jobState";
 import { deriveLabel, formatShort } from "../names";
-
-const STATE_COLORS: Record<JobState, string> = {
-  queued: "#d4a72c",
-  running: "#60a5fa",
-  succeeded: "#4ade80",
-  failed: "#f87171",
-  cancelled: "#989aa2",
-};
 
 type Filter = "all" | JobState;
 

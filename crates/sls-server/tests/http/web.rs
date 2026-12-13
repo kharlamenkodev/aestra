@@ -1,4 +1,4 @@
-//! Web-root contracts: the embedded SLS UI build served beside the `/v1` API.
+//! Web-root contracts: the embedded Aestra UI build served beside the `/v1` API.
 use crate::support::resources::{Boot, OwnedServer, Readiness};
 use crate::support::space::{RuntimeSpace, TemporaryStorage};
 use serde_json::{Value, json};
@@ -68,7 +68,7 @@ impl WebAsset<'_> {
             "declared": declared,
             "bytes": bytes.len(),
             "detail": detail,
-            "shell": String::from_utf8_lossy(&bytes).contains("SLS UI"),
+            "shell": String::from_utf8_lossy(&bytes).contains("<title>Aestra</title>"),
         }))
     }
 }
@@ -77,19 +77,40 @@ impl WebAsset<'_> {
 fn serves_the_ui_index_at_the_web_root() {
     assert_eq!(
         WebAsset::new("/").observe().expect("read the web root"),
-        json!({"status":200,"media":"text/html; charset=utf-8","cache":"no-store","declared":389,"bytes":389,"detail":null,"shell":true}),
-        "GET / must serve the embedded SLS UI shell"
+        json!({"status":200,"media":"text/html; charset=utf-8","cache":"no-store","declared":542,"bytes":542,"detail":null,"shell":true}),
+        "GET / must serve the embedded Aestra UI shell"
     );
 }
 
 #[test]
 fn serves_a_hashed_asset_with_its_content_type() {
     assert_eq!(
-        WebAsset::new("/assets/index-C94fLTT4.js")
+        WebAsset::new("/assets/index-DNqerpXm.js")
             .observe()
             .expect("read the hashed script"),
-        json!({"status":200,"media":"application/javascript","cache":"no-store","declared":248919,"bytes":248919,"detail":null,"shell":true}),
+        json!({"status":200,"media":"application/javascript","cache":"no-store","declared":248806,"bytes":248806,"detail":null,"shell":false}),
         "a committed hashed build file must be served with its media type and exact length"
+    );
+}
+
+#[test]
+fn serves_the_embedded_brand_resources_with_image_content_types() {
+    assert_eq!(
+        [
+            "/aestra-logo-dark.svg",
+            "/aestra-favicon.svg",
+            "/aestra-favicon.ico"
+        ]
+        .map(|path| {
+            let observed = WebAsset::new(path).observe().expect("read a brand asset");
+            (observed["status"].clone(), observed["media"].clone())
+        }),
+        [
+            (json!(200), json!("image/svg+xml")),
+            (json!(200), json!("image/svg+xml")),
+            (json!(200), json!("image/x-icon")),
+        ],
+        "the embedded logo and favicons must be served as images without checkout files"
     );
 }
 

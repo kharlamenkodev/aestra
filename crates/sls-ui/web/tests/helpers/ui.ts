@@ -28,7 +28,8 @@ export async function workspace(prefix: string): Promise<Workspace> {
 
 export async function browse(page: Page, baseUrl: string): Promise<void> {
   await page.goto(baseUrl);
-  await expect(page.locator(".brand .title")).toHaveText("SLS UI");
+  await expect(page).toHaveTitle("Aestra");
+  await expect(page.getByRole("img", { name: "Aestra" })).toBeVisible();
 }
 
 export async function openProjectThroughPicker(

@@ -25,7 +25,7 @@ class ShellText {
       const container = app.mount();
       try {
         return {
-          brand: container.querySelector(".sidebar .brand")?.textContent,
+          brand: container.querySelector<HTMLImageElement>(".sidebar .brand-logo")?.alt,
           emptyState: container.querySelector(".content .empty-state")?.textContent,
         };
       } finally {
@@ -79,9 +79,9 @@ describe("App", () => {
   it("renders_the_brand_and_empty_project_state", () => {
     expect(
       new ShellText().observed(),
-      "the shell must render the brand and the open-project empty state",
+      "the shell must render the Aestra brand and the open-project empty state",
     ).toEqual({
-      brand: "SSLS UIv0.1",
+      brand: "Aestra",
       emptyState: "Open projectPick a folder on this machine to see its jobs.",
     });
   });
@@ -89,7 +89,10 @@ describe("App", () => {
   it("renders_the_brand", () => {
     healthyServer();
     render(<App />);
-    expect(screen.getByText("SLS UI")).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", { name: "Aestra" }).getAttribute("src"),
+      "the header logo must resolve to the served Aestra lockup",
+    ).toBe("/aestra-logo-dark.svg");
   });
 
   it("renders_the_empty_project_state", () => {

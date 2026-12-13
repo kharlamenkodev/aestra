@@ -10,9 +10,10 @@ test("F23: shutdown from the UI drains an idle server and the UI reports it stop
       await browse(page, server.baseUrl);
       await openProjectThroughPicker(page, owned.projectDir);
       await page.locator(".settings-section .btn", { hasText: "Shutdown" }).click();
-      await expect(page.locator(".stopped-state h1")).toHaveText("SLS UI server stopped", {
+      await expect(page.locator(".stopped-state h1")).toHaveText("Aestra server stopped", {
         timeout: 30_000,
       });
+      await expect(page.locator(".stopped-state")).toContainText("aestra ui");
     } finally {
       await server.stop();
     }

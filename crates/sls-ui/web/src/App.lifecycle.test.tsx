@@ -97,10 +97,10 @@ describe("App server lifecycle", () => {
     serverDead = true;
 
     const heading = await screen.findByRole("heading", {
-      name: "SLS UI server stopped",
+      name: "Aestra server stopped",
     });
 
-    expect(heading.parentElement).toHaveTextContent("sls ui");
+    expect(heading.parentElement).toHaveTextContent("aestra ui");
   });
 
   it("renders_the_busy_refusal_and_keeps_the_jobs_running", async () => {
@@ -202,7 +202,7 @@ describe("App server lifecycle", () => {
       healthPollsAfterStop: healthCalls() - healthBefore,
       jobPollsAfterStop: jobCalls() - jobsBefore,
       stoppedHeadingShown: screen.queryByRole("heading", {
-        name: "SLS UI server stopped",
+        name: "Aestra server stopped",
       }) !== null,
     }).toEqual({
       healthPollsAfterStop: 0,

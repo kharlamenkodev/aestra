@@ -22,12 +22,12 @@ Aestra's current version models one-gNodeB downlink experiments with antenna pat
 deterministic UMa LOS propagation, link budgets, and bounded PDSCH delivery; downlink-only
 operation is a current-version limitation rather than the project's permanent scope. The primary
 command is `aestra`, with `sls` retained as a compatibility alias over the same implementation,
-Project store, and shared server. Rebranded browser and tray surfaces remain follow-up work. See
-the [brand guide](docs/brand/README.md) and
+Project store, and shared server. The browser UI and macOS tray companion present the same Cell
+Mesh identity. See the [brand guide](docs/brand/README.md) and
 [prepared GitHub metadata](docs/brand/github-metadata.md). The agreed simulator scope is in the
 [local specification](.scratch/initial-sls/spec.md).
 
-Running `aestra` (or `aestra ui`, or the retained `sls` spelling) opens the **SLS UI** in your
+Running `aestra` (or `aestra ui`, or the retained `sls` spelling) opens the **Aestra UI** in your
 default browser through an automatically discovered or started shared loopback server, served at
 `http://localhost:8935` (port configurable): pick a project, launch one of the four bundled
 scenarios, follow progress, cancel, and inspect the frozen configuration and provenance. A
@@ -119,8 +119,8 @@ is needed only for frontend development and the Playwright browser tests.
 | `sls-core`   | Numerical engine: antenna element/array response, orientation, UMa LOS path loss, link budget                                                   |
 | `sls-server` | Shared-server lifecycle, discovery, HTTP API, project registration, and the embedded web root                                                   |
 | `sls-cli`    | The `aestra` executable (with the `sls` alias): browser-surface launch (`aestra ui`), server lifecycle (`aestra server shutdown`), help/version |
-| `sls-tray`   | macOS menu bar companion: read-only observation of one expected server boot and its native C3-branded status menu                               |
-| `sls-ui`     | The SLS UI frontend (React + TypeScript), its committed build, and the compile-time asset embedding                                             |
+| `sls-tray`   | macOS menu bar companion: read-only observation of one expected server boot and its native Cell Mesh status menu                                |
+| `sls-ui`     | The Aestra UI frontend (React + TypeScript), its committed build, and the compile-time asset embedding                                          |
 
 Packages are private and cannot be published accidentally.
 

@@ -23,7 +23,7 @@ export class ProjectOpening {
   async observed(baseUrl: string): Promise<OpeningObservation> {
     const name = path.basename(this.projectDir);
     await this.page.goto(baseUrl);
-    const brand = this.page.locator(".brand .title");
+    const brand = this.page.getByRole("img", { name: "Aestra" });
     await brand.waitFor({ timeout: 5_000 });
     const dialog = this.page.getByRole("dialog", { name: "Open project" });
     if (!(await dialog.isVisible())) {
@@ -39,7 +39,7 @@ export class ProjectOpening {
     const switcher = this.page.locator(".switcher-name");
     await switcher.filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) }).waitFor({ timeout: 5_000 });
     return {
-      brand: (await brand.textContent())?.trim(),
+      brand: (await brand.getAttribute("alt")) ?? undefined,
       dialogVisible,
       switcherName: (await switcher.textContent())?.trim(),
     };

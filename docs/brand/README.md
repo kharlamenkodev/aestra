@@ -9,8 +9,10 @@ browser, desktop, and release artwork rather than redrawing or recoloring the lo
 - Prepared GitHub description and topics: [github-metadata.md](github-metadata.md)
 - Visual authority: [approved design book](../../.scratch/aestra-branding/design/Aestra-Design-Book-v1.pdf)
 
-The repository presentation is updated first; the installed executable, browser UI, macOS tray,
-and release packages still use the `sls` identity until the follow-up branding tickets land.
+The repository presentation, installed executables (`aestra` primary, `sls` compatibility alias),
+browser UI, and macOS tray artwork use the Aestra identity. Native macOS tray appearance acceptance
+on a desktop Mac remains pending as recorded in
+[ticket 04](../../.scratch/aestra-branding/issues/04-apply-aestra-to-browser-and-tray.md).
 
 ## Variant selection
 
@@ -130,12 +132,18 @@ transparent screenshot (`omitBackground: true`) at `deviceScaleFactor: 1`. Repac
 Runtime assets embedded in the application are downstream copies of these masters, never
 independent redraws:
 
-- Browser favicon and header assets under `crates/sls-ui/` and native tray assets under
-  `crates/sls-tray/assets/` are updated from this collection by the browser/tray branding ticket.
-- The legacy C3 generator `crates/sls-tray/assets/rasterize.py` and the C3 SVGs beside it describe
-  the superseded four-tile pinwheel symbol still used by the un-rebranded tray binary. Do not run
-  that generator to produce Aestra artwork; replace it with Cell Mesh derivatives from this
-  directory when the tray is updated.
+- Browser favicon and header assets in `crates/sls-ui/web/public/` are byte-for-byte copies of
+  [assets/icons/aestra-favicon.svg](assets/icons/aestra-favicon.svg),
+  [assets/icons/aestra-favicon.ico](assets/icons/aestra-favicon.ico), and
+  [assets/lockups/aestra-logo-dark.svg](assets/lockups/aestra-logo-dark.svg), embedded into the
+  executable through the committed `crates/sls-ui/dist/` bundle.
+- Native tray assets in `crates/sls-tray/assets/` are the Cell Mesh template master
+  [assets/tray/aestra-tray-template.svg](assets/tray/aestra-tray-template.svg) and the 36 px / 72 px
+  black-with-alpha rasters produced from it by `crates/sls-tray/assets/rasterize.py`
+  (`python3 -B crates/sls-tray/assets/rasterize.py`). Those crate rasters are stdlib-supersampled
+  derivatives of the same SVG master, not byte-identical copies of the Playwright-rendered canonical
+  exports in [assets/tray/](assets/tray/) tracked in [manifest.json](manifest.json); both share the
+  exact master geometry. The superseded C3 pinwheel artwork and constants have been removed.
 - Installed executables must embed their copies of these assets so they run outside a source
   checkout, with no lookup of fonts, logos, or icons in the repository or a home directory.
 - Keep the social preview at `1280×640` px; regenerate it only from

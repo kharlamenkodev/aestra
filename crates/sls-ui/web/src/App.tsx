@@ -168,10 +168,10 @@ export function App() {
       <div className="shell">
         <main className="content">
           <section className="empty-state stopped-state">
-            <h1>SLS UI server stopped</h1>
+            <h1>Aestra server stopped</h1>
             <p>
               {"start it again with "}
-              <code>sls ui</code>
+              <code>aestra ui</code>
             </p>
           </section>
         </main>
@@ -183,8 +183,7 @@ export function App() {
     <div className="shell">
       <aside className="sidebar">
         <header className="brand">
-          <span className="mark">S</span>
-          <span className="title">SLS UI</span>
+          <img className="brand-logo" src="/aestra-logo-dark.svg" alt="Aestra" />
           <span className="version">v0.1</span>
         </header>
         <ProjectSwitcher project={project} onOpenPicker={() => setPickerOpen(true)} />
