@@ -4,32 +4,31 @@
   "identity": "Cell Mesh",
   "palette": "Graphite",
   "version": "1.0",
-  "upstream_kit": ".scratch/aestra-branding/design/Aestra-Brand-Kit-v1.zip",
   "notes": [
     "All SVGs—including every logo, lockup, wordmark, icon, social preview, and the clear-space x-unit label—use outlined paths; no installed font or external resource is required.",
     "PNG exports (except seven byte-identical valid kit exports) and the multi-resolution ICO were rendered from the approved outlined SVG masters via the repo's pinned headless Playwright Chromium, correcting blank small-size and 1x-cropped exports in the upstream zip.",
     "Full-bleed social/clearspace artwork is marked opaque; rounded app-icon/favicon containers and all lockup/symbol/wordmark/tray exports retain transparent backgrounds.",
-    "Browser and tray runtime derivatives have been removed with those components. The canonical brand masters and historical browser/native acceptance records remain as evidence of the original exports."
+    "Browser and tray runtime derivatives have been removed with those components. The canonical brand masters remain as evidence of the original exports."
   ],
   "files": [
     {
       "file": "README.md",
-      "bytes": 10886,
-      "sha256": "717ad3aaa635b1d2f5990f52b67c4e11b1da250a9e623615c333da6ede15b988",
+      "bytes": 9296,
+      "sha256": "1226a4a6306b3184c8d92569d995696e05b8ab4890f03ffe4f1989b1f7704472",
       "format": "markdown",
       "source": "authored for canonical docs/brand collection"
     },
     {
       "file": "color-tokens.json",
-      "bytes": 1764,
-      "sha256": "8c206fa38234d203f6c0d8eb647edc09a1922165733f44537eec37b2ae0e92fc",
+      "bytes": 1771,
+      "sha256": "726942b5ff52f80453e5fb0d8ec5cd849e20f89245cb77ada627be4590a3d787",
       "format": "json",
       "source": "approved Graphite tokens and design-book rules"
     },
     {
       "file": "github-metadata.md",
-      "bytes": 1781,
-      "sha256": "46b57c663985f8104bf06185e6963fb0a96155cce79293068bc94882c99eb5b0",
+      "bytes": 1759,
+      "sha256": "d190b38bc0c952c61f3d03fb1f3cf4b8131f8ba36f519449add7180b287668ae",
       "format": "markdown",
       "source": "authored for canonical docs/brand collection"
     },

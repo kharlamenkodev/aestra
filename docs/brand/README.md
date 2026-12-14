@@ -6,8 +6,8 @@ browser, desktop, and release artwork rather than redrawing or recoloring the lo
 
 - Machine-readable tokens: [color-tokens.json](color-tokens.json)
 - Asset inventory and checksums: [manifest.json](manifest.json)
-- Prepared GitHub description and topics: [github-metadata.md](github-metadata.md)
-- Visual authority: [approved design book](../../.scratch/aestra-branding/design/Aestra-Design-Book-v1.pdf)
+- Applied GitHub description and topics: [github-metadata.md](github-metadata.md)
+- Visual authority: the committed SVG masters and usage rules in this guide.
 
 The repository presentation and installed executables use the Aestra identity. Browser and
 tray artwork remain in this canonical collection as historical exports and reusable brand masters;

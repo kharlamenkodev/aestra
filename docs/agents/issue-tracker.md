@@ -1,6 +1,7 @@
 # Issue tracker: Local Markdown
 
-Issues and specs for this repo live as markdown files in `.scratch/`.
+Local working issues and draft specs use Markdown files in the ignored `.scratch/` directory.
+Maintained specifications belong under `docs/specs/`.
 
 ## Conventions
 

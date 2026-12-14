@@ -10,7 +10,7 @@ code and third-party examples are not exemptions. Passing Clippy or tests does n
 Before committing, follow the Conventional Commits section of [CONTRIBUTING.md](CONTRIBUTING.md).
 Use the repository hook; do not bypass it to create a nonconforming message.
 
-Read [the specification](.scratch/initial-sls/spec.md) before changing product behavior, physical
+Read [the specification](docs/specs/initial-sls.md) before changing product behavior, physical
 assumptions, or architecture. Read [the development guide](docs/development.md) when changing tooling
 or deciding which checks to run. Keep the numerical engine independent of server and client details.
 

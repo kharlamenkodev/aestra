@@ -6,7 +6,8 @@ mise.local.lock
 .env.*
 !.env.example
 .DS_Store
-# Specs in .scratch are project documents and are intentionally not ignored.
+# Local planning notes and temporary work stay outside version control.
+.scratch/
 # Frontend dependency trees and TypeScript build caches.
 **/node_modules/
 *.tsbuildinfo
