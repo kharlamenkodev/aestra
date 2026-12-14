@@ -105,9 +105,9 @@ prints plugin-registration warnings even with CUDA disabled; execution completed
 successfully on CPU. The Rust fixture tests never launch this generator.
 
 Standalone core comparison:
-`mise exec -- cargo test -p sls-core --test distance -- --nocapture`.
+`mise exec -- cargo test -p aestra-core --test distance -- --nocapture`.
 Complete real HTTP scientific comparison:
-`mise exec -- cargo test -p sls-server --test e2e distance -- --nocapture`.
+`mise exec -- cargo test -p aestra-server --test e2e distance -- --nocapture`.
 Full reference/replay HTTP checks are classified deep under the existing 60-second
 resource-test allowance; fast grid/admission/metadata HTTP checks retain the
 100 ms bound. No gate, timeout or scientific budget has changed.

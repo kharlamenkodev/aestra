@@ -19,7 +19,7 @@ if [ "$(uname -s)" = Linux ] && [ -d /dev/shm ] &&
   pipeline_temp_parent=/dev/shm
 fi
 pipeline_temp_parent=$(CDPATH='' cd -- "$pipeline_temp_parent" && pwd)
-AESTRA_TEST_RUNTIME_ROOT=$(mktemp -d "$pipeline_temp_parent/sls-ci-runtimes.XXXXXXXX")
+AESTRA_TEST_RUNTIME_ROOT=$(mktemp -d "$pipeline_temp_parent/aestra-ci-runtimes.XXXXXXXX")
 export AESTRA_TEST_RUNTIME_ROOT
 trap 'rm -rf -- "$AESTRA_TEST_RUNTIME_ROOT"' EXIT
 trap 'exit 129' HUP

@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "SLS implemented local server API",
+    "title": "Aestra implemented local server API",
     "version": "0.1.0",
     "description": "Implemented the server-owned timeline scenario as the only public job admission: launching a bundled scenario by id through POST /v1/projects/{project_id}/scenarios/{scenario_id}/jobs, with global FIFO and cancellation and project-local schema-1 run persistence. The retired configuration submission (POST /v1/projects/{project_id}/jobs), tick upload (POST /v1/projects/{project_id}/jobs/{job_id}/ticks) and result reads (GET .../result, .../manifest, .../export) answer 404 route_not_found; results are never served over HTTP. Reopening a project after restart fails unfinished prior-boot jobs with server_interrupted without resuming computation. Complete terminal snapshots remain immutable. A succeeded job's result is one job-owned CSV file in the project's job store, written incrementally per (tick, ue_id) observation with the ue_id identity column; the persisted record holds only the checked tick-times-UE row-count summary. Mutations require application/json and Content-Length <=65536. Responses include X-Request-Id and Cache-Control: no-store."
   },

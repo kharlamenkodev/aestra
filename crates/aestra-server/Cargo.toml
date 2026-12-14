@@ -1,0 +1,22 @@
+[package]
+name = "aestra-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+aestra-core = { path = "../aestra-core", version = "0.1.0" }
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+time = { workspace = true, features = ["parsing"] }
+tiny_http.workspace = true
+ureq.workspace = true
+rustix.workspace = true
+tempfile.workspace = true
+toml = "1.2"
+
+[lints]
+workspace = true

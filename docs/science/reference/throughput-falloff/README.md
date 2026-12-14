@@ -65,7 +65,7 @@ fixture uses):
 ```sh
 export AESTRA_RUNTIME_DIR=/tmp/sls-falloff-runtime
 mkdir -p /tmp/sls-falloff-runtime /tmp/sls-falloff-project
-aestra ui   # starts (or reuses) the shared server and opens the browser; `sls ui` is the same
+aestra scenario ls   # starts (or reuses) the shared server
 PORT=$(python3 -c "import json;print(json.load(open('$AESTRA_RUNTIME_DIR/server.json'))['port'])")
 
 PROJ=$(curl -s -X POST "http://127.0.0.1:$PORT/v1/projects" \

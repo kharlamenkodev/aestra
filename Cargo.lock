@@ -3,6 +3,44 @@
 version = 4
 
 [[package]]
+name = "aestra-cli"
+version = "0.1.0"
+dependencies = [
+ "aestra-server",
+ "clap",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tiny_http",
+ "ureq",
+ "uuid",
+]
+
+[[package]]
+name = "aestra-core"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "aestra-server"
+version = "0.1.0"
+dependencies = [
+ "aestra-core",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "time",
+ "tiny_http",
+ "toml",
+ "ureq",
+ "uuid",
+]
+
+[[package]]
 name = "anstream"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -613,44 +651,6 @@ name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
-
-[[package]]
-name = "sls-cli"
-version = "0.1.0"
-dependencies = [
- "clap",
- "rustix",
- "serde",
- "serde_json",
- "sls-server",
- "tempfile",
- "tiny_http",
- "ureq",
- "uuid",
-]
-
-[[package]]
-name = "sls-core"
-version = "0.1.0"
-dependencies = [
- "serde_json",
-]
-
-[[package]]
-name = "sls-server"
-version = "0.1.0"
-dependencies = [
- "rustix",
- "serde",
- "serde_json",
- "sls-core",
- "tempfile",
- "time",
- "tiny_http",
- "toml",
- "ureq",
- "uuid",
-]
 
 [[package]]
 name = "smallvec"

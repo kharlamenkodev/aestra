@@ -69,7 +69,7 @@ This separates scientific agreement from cross-boundary consistency.
 
 ## Observed comparison metrics
 
-`mise exec -- cargo test -p sls-core --test sweep -- --nocapture` executes all
+`mise exec -- cargo test -p aestra-core --test sweep -- --nocapture` executes all
 reference comparisons. The maximum errors over the five cases are:
 
 | Quantity                 | Maximum absolute difference   | Fixed acceptance |

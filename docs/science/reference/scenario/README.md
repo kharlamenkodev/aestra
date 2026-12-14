@@ -18,7 +18,7 @@ submitted by a client. [generate.py](generate.py) regenerates it offline (never
 run by tests or CI); [independent.json](independent.json) holds the independent
 70-digit start/end SNR and path loss; [plot.py](plot.py) renders the job-owned
 CSV result as `snr-vs-distance.png`. The milestone checks are enforced by
-`crates/sls-cli/tests/e2e/scenario.rs` through the real executable, which
+`crates/aestra-cli/tests/e2e/scenario.rs` through the real executable, which
 launches this scenario through the scenario route and reads the server-side CSV
 from the project's job store.
 
@@ -69,10 +69,10 @@ client never submits a configuration:
 ```sh
 export AESTRA_RUNTIME_DIR=/tmp/sls17-runtime
 mkdir -p /tmp/sls17-runtime /tmp/sls17-project
-aestra ui   # starts (or reuses) the shared server and opens the browser; `sls ui` is the same
+aestra scenario ls   # starts (or reuses) the shared server
 PORT=$(python3 -c "import json;print(json.load(open('$AESTRA_RUNTIME_DIR/server.json'))['port'])")
 
-# Open the isolated project (the UI picker does the same interactively).
+# Open the isolated project.
 PROJ=$(curl -s -X POST "http://127.0.0.1:$PORT/v1/projects" \
     -H 'Content-Type: application/json' -d '{"root":"/tmp/sls17-project"}' \
     | python3 -c "import json,sys;print(json.load(sys.stdin)['id'])")
@@ -99,7 +99,7 @@ per tick in tick order. See
 Stop the shared server afterwards (it refuses while a job is queued/running):
 
 ```sh
-aestra server shutdown   # `sls server shutdown` is the compatibility alias
+aestra server shutdown   # `aestra server shutdown` is the compatibility alias
 ```
 
 The plotting step is offline and not part of `aestra` or the CI runtime:

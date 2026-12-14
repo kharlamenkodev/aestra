@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: SLS implemented local server API
+  title: Aestra implemented local server API
   version: 0.1.0
   description: "Implemented the server-owned timeline scenario as the only public job admission: launching
     a bundled scenario by id through POST /v1/projects/{project_id}/scenarios/{scenario_id}/jobs, with

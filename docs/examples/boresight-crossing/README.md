@@ -28,12 +28,11 @@ symmetric about the crossing. The result is a **parabola**: SNR peaks at the clo
 
 ## Run
 
-Scenarios launch by catalog id through the co-equal browser and CLI frontends (in the browser,
-pick the project, then "Perpendicular Crossing" under **New Job**). The equivalent raw HTTP flow
-against the shared server:
+Scenarios launch by catalog id through the CLI. The equivalent raw HTTP flow against the
+shared server:
 
 ```sh
-aestra ui   # starts (or reuses) the shared server; `sls ui` is the same
+aestra scenario ls   # starts (or reuses) the shared server
 PORT=$(python3 -c "import json;print(json.load(open('$HOME/.local/state/aestra/server.json'))['port'])")
 PROJ=$(curl -s -X POST "http://127.0.0.1:$PORT/v1/projects" \
     -H 'Content-Type: application/json' -d '{"root":"/path/to/project"}' \

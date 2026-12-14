@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: SLS local server API
+  title: Aestra local server API
   version: 0.1.0-design
   description: Proposed target contract, not an implemented server. Transport, job,
     and result schemas are concrete; the first workload is antenna-element evaluation/sweeps.

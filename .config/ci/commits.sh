@@ -7,7 +7,7 @@ if ! git rev-parse --verify --quiet HEAD >/dev/null; then
   exit 0
 fi
 
-commit_workspace=$(mktemp -d "${TMPDIR:-/tmp}/sls-commit-check.XXXXXX")
+commit_workspace=$(mktemp -d "${TMPDIR:-/tmp}/aestra-commit-check.XXXXXX")
 trap 'rm -rf "$commit_workspace"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM

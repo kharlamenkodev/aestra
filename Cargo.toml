@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/sls-core", "crates/sls-server", "crates/sls-cli"]
+members = ["crates/aestra-core", "crates/aestra-server", "crates/aestra-cli"]
 resolver = "3"
 
 [workspace.package]
@@ -35,7 +35,7 @@ opt-level = 3
 # builds exactly like the TOML/serde dependencies above whenever it is built
 # as a dependency unit (the CLI/server binaries and integration tests); the
 # in-library unit-test targets keep the default development profile.
-[profile.dev.package.sls-server]
+[profile.dev.package.aestra-server]
 opt-level = 1
 
 [profile.dev.package.toml_parser]

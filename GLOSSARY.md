@@ -1,6 +1,6 @@
-# System Level Simulator
+# Aestra
 
-The shared vocabulary for the SLS domain: the server owns fixed scenarios and runs them, a client
+The shared vocabulary for the Aestra domain: the server owns fixed scenarios and runs them, a client
 (the CLI) controls and monitors jobs, and results are CSV files on the server.
 
 ## Language

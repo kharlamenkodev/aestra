@@ -30,13 +30,13 @@ mise run ci
 test suites, coverage, artifacts). Build just the CLI without the full gate:
 
 ```sh
-mise exec -- cargo build -p sls-cli
+mise exec -- cargo build -p aestra-cli
 ```
 
 Both binaries land at `target/debug/aestra` (primary) and `target/debug/sls` (compatibility alias);
-`cargo build --release -p sls-cli` produces `target/release/aestra` and `target/release/sls`. Both
+`cargo build --release -p aestra-cli` produces `target/release/aestra` and `target/release/sls`. Both
 entry points run the same command implementation over the same runtime and Project store. You can
-also run the primary binary directly with `mise exec -- cargo run -p sls-cli -- <args>`; `mise`
+also run the primary binary directly with `mise exec -- cargo run -p aestra-cli -- <args>`; `mise`
 selects the pinned toolchain without needing shell activation.
 
 ## Install
@@ -86,7 +86,7 @@ Install both executables into Cargo's bin directory (`~/.cargo/bin`, usually on 
 release build:
 
 ```sh
-mise run install        # == cargo install --path crates/sls-cli --locked
+mise run install        # == cargo install --path crates/aestra-cli --locked
 ```
 
 The primary command is `aestra` (`~/.cargo/bin/aestra`), and `sls` (`~/.cargo/bin/sls`) is
@@ -94,8 +94,8 @@ installed alongside it as a compatibility alias. To install without mise or into
 prefix, use Cargo directly:
 
 ```sh
-cargo install --path crates/sls-cli --locked                        # ~/.cargo/bin/aestra and sls
-cargo install --path crates/sls-cli --locked --root "$HOME/.local"  # $HOME/.local/bin/aestra and sls
+cargo install --path crates/aestra-cli --locked                        # ~/.cargo/bin/aestra and sls
+cargo install --path crates/aestra-cli --locked --root "$HOME/.local"  # $HOME/.local/bin/aestra and sls
 ```
 
 The packages are `publish = false`, so `cargo install --path` is the source install route (there
@@ -129,7 +129,7 @@ otherwise the CLI discovers `.aestra/` upward from the working directory.
 
 Attached `run` and `wait` exit 0 when the Job succeeds, 2 when it fails, and 3 when it is
 cancelled; progress is written to stderr and Job summaries/JSON to stdout. The earlier
-TOML-submission `sls run`/`sls export` commands and the interactive TUI monitor were superseded
+TOML-submission `aestra run`/`sls export` commands and the interactive TUI monitor were superseded
 by server-owned Scenarios and the Scenario CLI; the current `aestra run <scenario>` admits
 only a bundled Catalog Scenario id. There are no `/result`, `/manifest`, or `/export` HTTP routes.
 

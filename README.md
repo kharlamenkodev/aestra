@@ -68,14 +68,14 @@ Install [mise](https://mise.jdx.dev/installing-mise.html), Rust via
 ```sh
 mise trust
 mise install --locked
-mise run install        # cargo install --path crates/sls-cli --locked -> ~/.cargo/bin
+mise run install        # cargo install --path crates/aestra-cli --locked -> ~/.cargo/bin
 ```
 
 Or install directly with Cargo into a chosen prefix:
 
 ```sh
-cargo install --path crates/sls-cli --locked                        # ~/.cargo/bin/aestra and sls
-cargo install --path crates/sls-cli --locked --root "$HOME/.local"  # $HOME/.local/bin/aestra and sls
+cargo install --path crates/aestra-cli --locked                        # ~/.cargo/bin/aestra and sls
+cargo install --path crates/aestra-cli --locked --root "$HOME/.local"  # $HOME/.local/bin/aestra and sls
 ```
 
 Both entry points run the same command implementation over Aestra-only storage and the shared
@@ -90,7 +90,7 @@ The **CLI** controls Jobs over one shared loopback server
 (default `http://localhost:8935`, configurable via `AESTRA_PORT` or `server.toml`). Until a branded
 release is published, the prebuilt installer provides `sls` only, so substitute `sls` for `aestra`
 in these steps (or use the source install above). Run the CLI steps after installing, or substitute
-`mise exec -- cargo run -p sls-cli -- <args>` from a checkout:
+`mise exec -- cargo run -p aestra-cli -- <args>` from a checkout:
 
 ```sh
 # 1. Create the directory (project init requires an existing directory), then initialize .aestra/
@@ -213,11 +213,11 @@ mise run test:smoke                     # quick real-executable readiness checks
 mise run ci                             # complete mandatory local gate (all 23 stages, incl. coverage)
 ```
 
-| Crate        | Responsibility                                                                                           |
-| ------------ | -------------------------------------------------------------------------------------------------------- |
-| `sls-core`   | Numerical engine: antenna element/array response, orientation, UMa LOS path loss, link budget, PDSCH PHY |
-| `sls-server` | Shared-server lifecycle, discovery, HTTP API, Project registration, job store, and HTTP API              |
-| `sls-cli`    | The `aestra` executable (with the `sls` alias): Project/Catalog/Job commands, offline `plot`             |
+| Crate           | Responsibility                                                                                           |
+| --------------- | -------------------------------------------------------------------------------------------------------- |
+| `aestra-core`   | Numerical engine: antenna element/array response, orientation, UMa LOS path loss, link budget, PDSCH PHY |
+| `aestra-server` | Shared-server lifecycle, discovery, HTTP API, Project registration, job store, and HTTP API              |
+| `aestra-cli`    | The `aestra` executable (with the `sls` alias): Project/Catalog/Job commands, offline `plot`             |
 
 Packages are private (`publish = false`). The implemented HTTP contract is documented in
 [server-api.md](docs/api/server-api.md) and [openapi.yaml](docs/api/openapi.yaml). Visual identity,

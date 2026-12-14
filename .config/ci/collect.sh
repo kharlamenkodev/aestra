@@ -11,7 +11,7 @@ if [ "$(uname -s)" = Linux ] && [ -d /dev/shm ] &&
   coverage_temp_parent=/dev/shm
 fi
 coverage_temp_parent=$(CDPATH='' cd -- "$coverage_temp_parent" && pwd)
-coverage_profiles=$(mktemp -d "$coverage_temp_parent/sls-ci-profiles.XXXXXXXX")
+coverage_profiles=$(mktemp -d "$coverage_temp_parent/aestra-ci-profiles.XXXXXXXX")
 trap 'rm -rf -- "$coverage_profiles"' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT

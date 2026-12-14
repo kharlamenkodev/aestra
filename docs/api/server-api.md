@@ -1,4 +1,4 @@
-# SLS local server API v1
+# Aestra local server API v1
 
 Status: current build. The server-owned timeline scenario is the only public job
 admission: a client launches one of the four bundled scenarios by id through the
@@ -418,7 +418,7 @@ loopback HTTP API. External clients use the same Project, Catalog, and Job route
 `scenario ls`, `run`, `ps`, `inspect`, `wait`, `stop`, `server status`, and
 `server shutdown` drive the shared loopback server; `aestra plot` reads the
 job-owned CSV from the Project filesystem offline without contacting the server.
-The legacy TOML-submission `sls run`/`sls export` commands, the interactive
+The legacy TOML-submission `aestra run`/`sls export` commands, the interactive
 monitor, and the corresponding HTTP routes are retired. External HTTP clients
 can drive the same public routes as the CLI.
 

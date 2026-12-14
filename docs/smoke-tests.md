@@ -4,7 +4,7 @@ Smoke tests are a small black-box readiness gate: does the built executable laun
 essential public behavior in a clean environment? They exercise the real executable, not the Rust
 parser directly or a fake implementation of the application.
 
-| Suite       | Purpose                                                                     | Typical SLS example                         |
+| Suite       | Purpose                                                                     | Typical Aestra example                      |
 | ----------- | --------------------------------------------------------------------------- | ------------------------------------------- |
 | Unit        | Verify an object's behavioral contract and numerical boundaries             | Antenna normalization                       |
 | Integration | Verify collaborating components and public APIs                             | Job launch and persistence                  |
@@ -33,7 +33,7 @@ folders:
 Each test has one final assertion with diagnostics, uses a fixture object whose constructor only binds
 arguments, and stays below 40 nonblank body lines after formatting. The version assertion checks
 one response contract: exit status and version text belong to that same operation. The legacy
-TOML-submission `sls run`/`sls export`/interactive-monitor invocation paths left the suite when
+TOML-submission `aestra run`/`sls export`/interactive-monitor invocation paths left the suite when
 those workflows were retired; launching, progress, and cancellation are now covered through the
 Scenario CLI in the E2E scenario suite.
 

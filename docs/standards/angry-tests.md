@@ -63,7 +63,7 @@ Rust test attributes and module-level documentation required by the compiler are
 they do not justify explanatory comments around individual test functions. Native assert macros or
 small Rust matchers serve the assertion role; no Java library dependency is implied.
 
-## SLS-specific acceptance
+## Aestra-specific acceptance
 
 Test the numerical engine through its public evaluation contracts, the server through HTTP, and a
 small set of actual client/server workflows through process boundaries. Error categories and output

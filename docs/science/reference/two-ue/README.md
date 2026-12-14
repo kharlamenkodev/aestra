@@ -19,8 +19,8 @@ as the bundled catalog scenario `two-ue` (label "Two UEs"). It is never
 submitted by a client. [generate.py](generate.py) regenerates it offline (never
 run by tests or CI); [independent.json](independent.json) holds the independent
 70-digit reference observations for both UEs at ticks 0, 10000 and 19999. The
-acceptance checks are enforced by `crates/sls-cli/tests/e2e/scenario.rs` and
-`crates/sls-server/tests/http/scenarios.rs`, which launch this scenario through
+acceptance checks are enforced by `crates/aestra-cli/tests/e2e/scenario.rs` and
+`crates/aestra-server/tests/http/scenarios.rs`, which launch this scenario through
 the scenario route and read the server-side CSV from the project's job store.
 
 ## Independent reference and provenance
@@ -71,7 +71,7 @@ client never submits a configuration:
 ```sh
 export AESTRA_RUNTIME_DIR=/tmp/sls-two-ue-runtime
 mkdir -p /tmp/sls-two-ue-runtime /tmp/sls-two-ue-project
-aestra ui   # starts (or reuses) the shared server and opens the browser; `sls ui` is the same
+aestra scenario ls   # starts (or reuses) the shared server
 PORT=$(python3 -c "import json;print(json.load(open('$AESTRA_RUNTIME_DIR/server.json'))['port'])")
 
 PROJ=$(curl -s -X POST "http://127.0.0.1:$PORT/v1/projects" \

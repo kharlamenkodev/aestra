@@ -102,7 +102,7 @@ magnitude under the tolerance. No receiver implementation can deviate from these
 anchors, so they pin the lookup's curve selection, axis, and grid boundaries across all
 78 curves; the mid-waterfall points between them remain seeded Monte Carlo estimates
 covered by the structural cross-checks above. The Rust acceptance test
-`bler_lookup_matches_the_independent_reference` (in `crates/sls-core/tests/phy.rs`)
+`bler_lookup_matches_the_independent_reference` (in `crates/aestra-core/tests/phy.rs`)
 drives the production `BlerCurveRepository` at every committed point.
 
 Reproduction (standard library only, seconds):

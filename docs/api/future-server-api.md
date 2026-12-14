@@ -1,4 +1,4 @@
-# Proposed SLS server API v1
+# Proposed Aestra server API v1
 
 Status: historical design proposal, kept for reference only. The server _is_
 implemented, but along the different lines recorded in
