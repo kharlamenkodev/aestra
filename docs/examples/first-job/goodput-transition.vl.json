@@ -1,0 +1,16 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+  "description": "Throughput Falloff (job ecf4c62c-6c18-4d1e-a4b8-5403c8ddb7fc), filtered to 1620–1860 m: each tick delivers either a full 3072-bit block (6.144 Mbps) or nothing as the seeded PDSCH BLER verdicts turn from success to error.",
+  "width": 640,
+  "height": 300,
+  "transform": [
+    {
+      "filter": "datum.propagation_horizontal_distance_m >= 1620 && datum.propagation_horizontal_distance_m <= 1860"
+    }
+  ],
+  "mark": { "type": "line", "strokeWidth": 1.2, "color": "#1D2329" },
+  "encoding": {
+    "x": { "field": "propagation_horizontal_distance_m", "type": "quantitative" },
+    "y": { "field": "phy_goodput_bits", "type": "quantitative" }
+  }
+}

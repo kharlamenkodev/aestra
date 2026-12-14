@@ -65,7 +65,7 @@ fixture uses):
 ```sh
 export SLS_RUNTIME_DIR=/tmp/sls-falloff-runtime
 mkdir -p /tmp/sls-falloff-runtime /tmp/sls-falloff-project
-sls ui   # starts (or reuses) the shared server and opens the browser; prints the address
+aestra ui   # starts (or reuses) the shared server and opens the browser; `sls ui` is the same
 PORT=$(python3 -c "import json;print(json.load(open('$SLS_RUNTIME_DIR/server.json'))['port'])")
 
 PROJ=$(curl -s -X POST "http://127.0.0.1:$PORT/v1/projects" \
@@ -78,7 +78,7 @@ curl -s -X POST "http://127.0.0.1:$PORT/v1/projects/$PROJ/scenarios/throughput-f
 
 The completed job publishes `.sls/jobs/<job_id>.csv`: 20 000 rows, one per tick,
 with the `phy_goodput_bits` and `propagation_horizontal_distance_m` columns.
-Plot it offline (not part of `sls` or the CI runtime):
+Plot it offline (not part of `aestra` or the CI runtime):
 
 ```sh
 uv venv --python 3.11 /tmp/sls-falloff-plot

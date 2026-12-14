@@ -18,8 +18,7 @@ test jobs in CI. Windows support has not been verified. Linux process smoke fixt
 
 1. Install mise using its [official installation instructions](https://mise.jdx.dev/installing-mise.html).
    The version used by this setup is 2026.11.8.
-2. Install Git and a native compiler/linker. On Debian/Ubuntu, install `build-essential`, `pkg-config`,
-   and `libssl-dev` if missing.
+2. Install Git and a native compiler/linker. On Debian/Ubuntu, install `build-essential` if missing.
 3. Review the repository's mise configuration, then run `mise trust`.
 4. Run `mise install --locked` to install the pinned tools and the Rust toolchain.
 5. Run `mise run hooks:install` to enable local Conventional Commits checks for this clone.
@@ -68,9 +67,9 @@ That allowlist is a project dependency policy, not a selection of our own distri
 
 ## Offline result plotting
 
-`sls plot <job-id> <spec.json> --format png|svg --output <path>` renders a job's Result as a static
-plot, offline: it reads the job-owned CSV at `<project>/.sls/jobs/<job-id>.csv` (option `--project`
-selects another project root) and never contacts a running server. The spec is a Vega-Lite JSON
+`aestra plot <job-id> <spec.json> --format png|svg --output <path>` (or the `sls` alias) renders a
+job's Result as a static plot, offline: it reads the job-owned CSV at `<project>/.sls/jobs/<job-id>.csv`
+(option `--project` selects another project root) and never contacts a running server. The spec is a Vega-Lite JSON
 document referencing the Result's field keys; the command validates and binds it against the
 self-describing header before rendering. Rendering is delegated to the `vl-convert` binary, pinned
 as a mise tool and invoked as a subprocess — a tool dependency only, so the numerical engine, the

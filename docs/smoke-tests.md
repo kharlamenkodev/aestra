@@ -64,10 +64,10 @@ folders:
 
 Each test has one final assertion with diagnostics, uses a fixture object whose constructor only binds
 arguments, and stays below 40 nonblank body lines after formatting. The version assertion checks
-one response contract: exit status and version text belong to that same operation. The retired
-`sls run`/`sls export`/monitor invocation paths left the suite when the CLI shrank to the browser
-surface plus server lifecycle; launching, progress and cancellation are covered by the browser
-suites and the E2E scenario run.
+one response contract: exit status and version text belong to that same operation. The legacy
+TOML-submission `sls run`/`sls export`/interactive-monitor invocation paths left the suite when
+those workflows were retired; launching, progress, and cancellation are now covered through the
+co-equal Scenario CLI and browser frontends in the E2E scenario and browser suites.
 
 The smoke target has its own nextest profile and task. Public-interface integration selection excludes
 the smoke target, so its dedicated five-minute budget does not weaken the per-crate run budgets.
@@ -120,9 +120,10 @@ session and report a skip otherwise. The actual menu interaction and accessibili
 installed copy is a manual procedure recorded in `.scratch/tray-icon/verification/macos-menu.md`,
 currently **pending**; no hosted runner claim substitutes for it.
 
-The legacy TOML-submission, monitor and `sls export` smoke paths described in the original
-per-ticket notes (tickets 05–12) retired with the CLI shrink and the retirement of the
-configuration-submission, tick-upload and result/export HTTP routes; the CLI smoke suite is now
-the five lifecycle/argument checks listed above, and launch/progress/cancellation behavior lives
-in the browser smoke and E2E suites. The historical notes are kept in the repository history, not
-here, so this page describes only the current gate.
+The legacy TOML-submission, interactive-monitor, and `sls export` smoke paths described in the
+original per-ticket notes (tickets 05–12) retired alongside the configuration-submission,
+tick-upload, and result/export HTTP routes. The CLI smoke suite is the five lifecycle/argument
+checks listed above, while launch/progress/cancellation behavior across the co-equal Scenario CLI
+(`aestra`, with the `sls` alias) and browser frontends lives in the browser smoke and E2E suites.
+The historical notes are kept in the repository history, not here, so this page describes only
+the current gate.

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+  "description": "Move Away (job b66c959c-2099-429b-8635-41bf73e2c8a9): link-budget SNR against horizontal distance as one UE moves from 100 m to 200 m at 10 m/s (20,000 slots at 0.5 ms).",
+  "width": 640,
+  "height": 300,
+  "mark": { "type": "line", "strokeWidth": 2, "color": "#1D2329" },
+  "encoding": {
+    "x": {
+      "field": "propagation_horizontal_distance_m",
+      "type": "quantitative"
+    },
+    "y": {
+      "field": "snr_db",
+      "type": "quantitative"
+    }
+  }
+}

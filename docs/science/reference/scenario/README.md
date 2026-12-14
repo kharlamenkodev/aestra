@@ -69,7 +69,7 @@ client never submits a configuration:
 ```sh
 export SLS_RUNTIME_DIR=/tmp/sls17-runtime
 mkdir -p /tmp/sls17-runtime /tmp/sls17-project
-sls ui   # starts (or reuses) the shared server and opens the browser; prints the address
+aestra ui   # starts (or reuses) the shared server and opens the browser; `sls ui` is the same
 PORT=$(python3 -c "import json;print(json.load(open('$SLS_RUNTIME_DIR/server.json'))['port'])")
 
 # Open the isolated project (the UI picker does the same interactively).
@@ -99,10 +99,10 @@ per tick in tick order. See
 Stop the shared server afterwards (it refuses while a job is queued/running):
 
 ```sh
-sls server shutdown
+aestra server shutdown   # `sls server shutdown` is the compatibility alias
 ```
 
-The plotting step is offline and not part of `sls` or the CI runtime:
+The plotting step is offline and not part of `aestra` or the CI runtime:
 
 ```sh
 uv venv --python 3.11 /tmp/sls17-plot

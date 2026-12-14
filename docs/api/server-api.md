@@ -4,8 +4,8 @@ Status: current build. The server-owned timeline scenario is the only public job
 admission: a client launches one of the four bundled scenarios by id through the
 scenario route, follows the job to a terminal state, and reads the result as the
 job-owned CSV file in the project's job store. Results are never served over
-HTTP. The browser is the sole interactive user surface; the CLI is `sls ui` plus
-the server lifecycle (`sls server shutdown`). The retired configuration
+HTTP. The browser UI and the Scenario CLI (`aestra` primary, `sls` compatibility
+alias) are both first-class clients of this HTTP API. The retired configuration
 submission (`POST /v1/projects/{project_id}/jobs`), tick upload
 (`POST /v1/projects/{project_id}/jobs/{job_id}/ticks`) and result/export routes
 (`GET .../result`, `GET .../manifest`, `GET .../export`) answer 404
@@ -423,13 +423,17 @@ restart.
 
 ## User surface
 
-The browser UI served at the web root is the only interactive user surface: the
-project picker (`/v1/fs`), the scenario catalog and launch, the job list with
-progress and cancellation, and the dashboard all run there. The CLI is reduced
-to `sls`/`sls ui` (open the UI in the default browser) and `sls server
-shutdown`; `sls run`, `sls export` and the interactive monitor are retired and
-their subcommands fail argument validation. External HTTP clients can drive the
-same public routes as the UI.
+The browser UI served at the web root and the CLI (`aestra`, with the `sls`
+alias) are co-equal frontends over the same public HTTP routes: the project
+picker (`/v1/fs`, `/v1/projects`), the scenario catalog and launch, the job list
+with progress and cancellation, and the dashboard/job inspection. On the CLI,
+`aestra project init` initializes the local `.sls/` store offline, while
+`scenario ls`, `run`, `ps`, `inspect`, `wait`, `stop`, `server status`, and
+`server shutdown` drive the shared loopback server; `aestra plot` reads the
+job-owned CSV from the Project filesystem offline without contacting the server.
+The legacy TOML-submission `sls run`/`sls export` commands, the interactive
+monitor, and the corresponding HTTP routes are retired. External HTTP clients
+can drive the same public routes as the UI and CLI.
 
 Tests use independent private runtime/project directories, ephemeral ports,
 bounded readiness pipe/HTTP events, and owned process groups or joined server

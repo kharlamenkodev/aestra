@@ -71,7 +71,7 @@ client never submits a configuration:
 ```sh
 export SLS_RUNTIME_DIR=/tmp/sls-two-ue-runtime
 mkdir -p /tmp/sls-two-ue-runtime /tmp/sls-two-ue-project
-sls ui   # starts (or reuses) the shared server and opens the browser; prints the address
+aestra ui   # starts (or reuses) the shared server and opens the browser; `sls ui` is the same
 PORT=$(python3 -c "import json;print(json.load(open('$SLS_RUNTIME_DIR/server.json'))['port'])")
 
 PROJ=$(curl -s -X POST "http://127.0.0.1:$PORT/v1/projects" \

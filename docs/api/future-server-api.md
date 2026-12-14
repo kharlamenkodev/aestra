@@ -4,7 +4,7 @@ Status: historical design proposal, kept for reference only. The server _is_
 implemented, but along the different lines recorded in
 [server-api.md](server-api.md) and the served
 [OpenAPI contract](implemented-openapi.json): server-owned scenarios launched by
-id, a server-side job-owned CSV result, and a browser-only user surface. The
+id, a server-side job-owned CSV result, and co-equal browser and CLI frontends. The
 endpoints described below — configuration submission, `/result`, `/manifest`,
 `/export`, CLI/TUI clients — were not adopted in this form; do not treat this
 page as a description of the running server. The HTTP/JSON contract of the

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+  "description": "Throughput Falloff (job ecf4c62c-6c18-4d1e-a4b8-5403c8ddb7fc): link-budget SNR against horizontal distance from 1000 m to 2500 m. The MCS 28 PDSCH BLER waterfall crosses this SNR range near 1.6–1.8 km.",
+  "width": 640,
+  "height": 300,
+  "mark": { "type": "line", "strokeWidth": 2, "color": "#1D2329" },
+  "encoding": {
+    "x": { "field": "propagation_horizontal_distance_m", "type": "quantitative" },
+    "y": { "field": "snr_db", "type": "quantitative" }
+  }
+}
