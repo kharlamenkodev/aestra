@@ -1,8 +1,7 @@
-//! Executable-boundary checks for the primary `aestra` command and its
-//! retained `sls` compatibility alias over one shared server and Project store.
+//! Executable-boundary checks for Aestra over one shared server and Project store.
 
 use super::commands::{
-    Capture, CommandName, Installed, InstalledCommands, OwnedWorkspace, Workspace,
+    Capture, ExecutableSource, Installation, Installed, OwnedWorkspace, Workspace,
 };
 use super::support::{Launch, Observation, Process, ProcessResult, RuntimeCleanup, ServiceCleanup};
 use aestra_server::{Exchange, Failure, HttpClient};
@@ -28,9 +27,7 @@ impl Observation for HelpReply<'_> {
         Ok(json!({
             "exit": output.status.code(),
             "usage": usage,
-            "mentions_legacy_alias": stdout.contains(
-                "The legacy `sls` command remains available as a compatibility alias."
-            ),
+            "mentions_retired_command": stdout.contains("sls"),
         }))
     }
 }
@@ -87,21 +84,19 @@ impl Observation for UnregisteredShutdown<'_> {
     }
 }
 
-struct MixedCompletion;
+struct InstalledCompletion<'a> {
+    executable: &'a Path,
+}
 
-impl Observation for MixedCompletion {
+impl Observation for InstalledCompletion<'_> {
     fn observe(&self) -> Result<Value, Failure> {
-        let installed = InstalledCommands::acquire()?;
+        let installed = ExecutableSource::new(self.executable).install()?;
         let space = Workspace::acquire()?;
         let _runtime_cleanup = RuntimeCleanup::new(space.runtime());
         space
-            .process(
-                &installed.executable(CommandName::Sls),
-                &["project", "init"],
-            )
+            .process(&installed.executable(), &["project", "init"])
             .succeed()?;
-        let legacy = installed.executable(CommandName::Sls);
-        let primary = installed.executable(CommandName::Aestra);
+        let primary = installed.executable();
         let admitted = space
             .process(&primary, &["run", "move-away", "--detach", "--quiet"])
             .succeed()?;
@@ -109,11 +104,11 @@ impl Observation for MixedCompletion {
         let launched_boot = space.boot()?;
         let _service_cleanup = ServiceCleanup::acquire(&launched_boot)?;
         let inspected = space
-            .process(&legacy, &["inspect", &job, "--json"])
+            .process(&primary, &["inspect", &job, "--json"])
             .succeed()?;
         let during: Value = serde_json::from_slice(&inspected.stdout)?;
         let waiter =
-            Process::with_executable(space.runtime(), space.project(), &["wait", &job], &legacy)
+            Process::with_executable(space.runtime(), space.project(), &["wait", &job], &primary)
                 .launch()?;
         let wait_exit = waiter.exit_within(WAIT_BOUND)?;
         let settled = space
@@ -122,7 +117,7 @@ impl Observation for MixedCompletion {
         let terminal: Value = serde_json::from_slice(&settled.stdout)?;
         let (_, health) =
             HttpClient::new(launched_boot.port).exchange("GET", "/v1/health", None)?;
-        let plotted = space.plots_png(&legacy, &job)?;
+        let plotted = space.plots_png(&primary, &job)?;
         let shutdown = space.process(&primary, &["server", "shutdown"]).succeed()?;
         Ok(json!({
             "launch_exit": admitted.status.code(),
@@ -139,18 +134,19 @@ impl Observation for MixedCompletion {
     }
 }
 
-struct MixedControl;
+struct InstalledControl<'a> {
+    executable: &'a Path,
+}
 
-impl Observation for MixedControl {
+impl Observation for InstalledControl<'_> {
     fn observe(&self) -> Result<Value, Failure> {
-        let installed = InstalledCommands::acquire()?;
+        let installed = ExecutableSource::new(self.executable).install()?;
         let space = Workspace::acquire()?;
         let _runtime_cleanup = RuntimeCleanup::new(space.runtime());
-        let primary = installed.executable(CommandName::Aestra);
-        let legacy = installed.executable(CommandName::Sls);
+        let primary = installed.executable();
         space.process(&primary, &["project", "init"]).succeed()?;
         let admitted = space
-            .process(&legacy, &["run", "move-away", "--detach", "--quiet"])
+            .process(&primary, &["run", "move-away", "--detach", "--quiet"])
             .succeed()?;
         let job = String::from_utf8(admitted.stdout)?.trim().to_owned();
         let launched_boot = space.boot()?;
@@ -161,7 +157,7 @@ impl Observation for MixedControl {
         let during: Value = serde_json::from_slice(&inspected.stdout)?;
         let stopped = space.process(&primary, &["stop", &job]).succeed()?;
         let waiter =
-            Process::with_executable(space.runtime(), space.project(), &["wait", &job], &legacy)
+            Process::with_executable(space.runtime(), space.project(), &["wait", &job], &primary)
                 .launch()?;
         let cancel_exit = waiter.exit_within(Duration::from_secs(30))?;
         let settled = space
@@ -172,7 +168,7 @@ impl Observation for MixedControl {
             .process(&primary, &["server", "status", "--json"])
             .succeed()?;
         let reported: Value = serde_json::from_slice(&status.stdout)?;
-        let shutdown = space.process(&legacy, &["server", "shutdown"]).succeed()?;
+        let shutdown = space.process(&primary, &["server", "shutdown"]).succeed()?;
         Ok(json!({
             "observed_job": during["id"] == job,
             "preserved_revision": during["provenance"]["model_revision"],
@@ -186,7 +182,7 @@ impl Observation for MixedControl {
 }
 
 #[test]
-fn identifies_aestra_and_its_retained_alias_in_primary_help() {
+fn identifies_aestra_without_advertising_a_retired_command() {
     assert_eq!(
         HelpReply {
             executable: Path::new(env!("CARGO_BIN_EXE_aestra")),
@@ -196,26 +192,9 @@ fn identifies_aestra_and_its_retained_alias_in_primary_help() {
         json!({
             "exit": 0,
             "usage": "Usage: aestra [OPTIONS] [COMMAND]",
-            "mentions_legacy_alias": true,
+            "mentions_retired_command": false,
         }),
-        "primary help must present the aestra usage spelling and the retained sls alias"
-    );
-}
-
-#[test]
-fn identifies_aestra_and_its_retained_alias_in_legacy_help() {
-    assert_eq!(
-        HelpReply {
-            executable: Path::new(env!("CARGO_BIN_EXE_sls")),
-        }
-        .observe()
-        .expect("request legacy help"),
-        json!({
-            "exit": 0,
-            "usage": "Usage: aestra [OPTIONS] [COMMAND]",
-            "mentions_legacy_alias": true,
-        }),
-        "legacy sls help must present the same Aestra identity and preferred usage spelling"
+        "help must present Aestra without advertising the retired command"
     );
 }
 
@@ -229,19 +208,6 @@ fn reports_the_aestra_version_from_the_primary_command() {
         .expect("request primary version"),
         json!({"exit": 0, "stdout": format!("aestra {}", env!("CARGO_PKG_VERSION"))}),
         "the primary executable must report the built version under the Aestra identity"
-    );
-}
-
-#[test]
-fn reports_the_aestra_version_from_the_legacy_command() {
-    assert_eq!(
-        VersionReply {
-            executable: Path::new(env!("CARGO_BIN_EXE_sls")),
-        }
-        .observe()
-        .expect("request legacy version"),
-        json!({"exit": 0, "stdout": format!("aestra {}", env!("CARGO_PKG_VERSION"))}),
-        "the compatibility executable must report the built version under the Aestra identity"
     );
 }
 
@@ -279,11 +245,13 @@ fn fails_an_unregistered_shutdown_without_starting_a_server() {
 }
 
 #[test]
-fn completes_a_primary_launch_through_the_legacy_command_on_one_server() {
+fn completes_and_plots_an_installed_aestra_job_on_one_server() {
     assert_eq!(
-        MixedCompletion
-            .observe()
-            .expect("run the mixed-name workflow"),
+        InstalledCompletion {
+            executable: Path::new(env!("CARGO_BIN_EXE_aestra"))
+        }
+        .observe()
+        .expect("run the installed Aestra workflow"),
         json!({
             "launch_exit": 0,
             "same_boot": true,
@@ -296,16 +264,18 @@ fn completes_a_primary_launch_through_the_legacy_command_on_one_server() {
             "plot_png_signature": true,
             "shutdown_exit": 0,
         }),
-        "aestra launch and sls inspect/wait/plot must share one live server and the persisted Result"
+        "installed Aestra must launch, inspect, wait, and plot the persisted Result through one live server"
     );
 }
 
 #[test]
-fn controls_a_legacy_launch_through_the_primary_command_on_one_server() {
+fn cancels_an_installed_aestra_job_on_one_server() {
     assert_eq!(
-        MixedControl
-            .observe()
-            .expect("run the reverse mixed-name workflow"),
+        InstalledControl {
+            executable: Path::new(env!("CARGO_BIN_EXE_aestra"))
+        }
+        .observe()
+        .expect("cancel through the installed Aestra executable"),
         json!({
             "observed_job": true,
             "preserved_revision": "uma-los-timeline-v3",
@@ -315,6 +285,6 @@ fn controls_a_legacy_launch_through_the_primary_command_on_one_server() {
             "same_server": true,
             "shutdown_exit": 0,
         }),
-        "sls launch and aestra inspect/stop/wait must share one server and preserve exit code 3"
+        "installed Aestra must inspect, stop, and wait through one server and preserve exit code 3"
     );
 }

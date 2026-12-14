@@ -42,8 +42,10 @@ impl Target {
 /// Archive layout published by a release for the detected host target.
 #[derive(Clone, Copy)]
 pub enum ArchiveLayout {
-    /// Dual-command `aestra-<target>.tar.gz` prepared by the Aestra workflow.
+    /// Single-executable `aestra-<target>.tar.gz` prepared by the Aestra workflow.
     Aestra,
+    /// A branded archive containing only the retired executable and notices.
+    AestraWithoutExecutable,
     /// Legacy `sls-<target>.tar.gz` published before the Aestra command existed.
     LegacySls,
 }
@@ -51,10 +53,10 @@ pub enum ArchiveLayout {
 /// Executable payload placed into the owned release archive.
 #[derive(Clone, Copy)]
 pub enum Payload {
-    /// Small POSIX executables reporting distinct per-command stub versions.
-    StubCommands,
-    /// The real debug binaries built by Cargo for this test run.
-    BuiltCommands,
+    /// A small POSIX executable reporting a stub version.
+    StubExecutable,
+    /// The real debug executable built by Cargo for this test run.
+    BuiltExecutable,
 }
 
 /// Immutable plan for one locally served release fixture.
@@ -84,70 +86,34 @@ impl LocalRelease {
         }
     }
 
-    /// Bind a valid dual-command Aestra release for the host carrying the supplied payload.
-    pub fn aestra(payload: Payload) -> Result<Self, Failure> {
-        Ok(Self::new(
-            ArchiveLayout::Aestra,
-            payload,
-            Target::host()?,
-            false,
-            false,
-        ))
-    }
-
-    /// Bind a legacy `sls`-only host release in the shape published for `v0.1.0`.
-    pub fn legacy() -> Result<Self, Failure> {
-        Ok(Self::new(
-            ArchiveLayout::LegacySls,
-            Payload::StubCommands,
-            Target::host()?,
-            false,
-            false,
-        ))
-    }
-
-    /// Bind a host Aestra release whose manifest disagrees with the archive bytes.
-    pub fn tampered() -> Result<Self, Failure> {
-        Ok(Self::new(
-            ArchiveLayout::Aestra,
-            Payload::StubCommands,
-            Target::host()?,
-            true,
-            false,
-        ))
-    }
-
-    /// Bind a host release that publishes no archive for the detected host target.
-    pub fn missing() -> Result<Self, Failure> {
-        Ok(Self::new(
-            ArchiveLayout::Aestra,
-            Payload::StubCommands,
-            Target::host()?,
-            false,
-            true,
-        ))
+    fn archive(&self) -> String {
+        let target = self.target.triple();
+        match self.layout {
+            ArchiveLayout::Aestra | ArchiveLayout::AestraWithoutExecutable => {
+                format!("aestra-{target}.tar.gz")
+            }
+            ArchiveLayout::LegacySls => format!("sls-{target}.tar.gz"),
+        }
     }
 
     fn populate(&self, staging: &Path) -> Result<(), Failure> {
-        for name in ["aestra", "sls"] {
-            let destination = staging.join(name);
-            match self.payload {
-                Payload::StubCommands => {
-                    let stub = format!(
-                        "#!/bin/sh\nif [ \"${{1:-}}\" = \"--version\" ]; then\n  printf 'aestra 0.0.0-stub-{name}\\n'\n  exit 0\nfi\nprintf 'stub %s\\n' \"$(basename \"$0\")\"\n"
-                    );
-                    std::fs::write(&destination, stub)?;
-                }
-                Payload::BuiltCommands => {
-                    let built = match name {
-                        "aestra" => env!("CARGO_BIN_EXE_aestra"),
-                        _ => env!("CARGO_BIN_EXE_sls"),
-                    };
-                    std::fs::copy(built, &destination)?;
-                }
+        let name = match self.layout {
+            ArchiveLayout::Aestra => "aestra",
+            ArchiveLayout::AestraWithoutExecutable | ArchiveLayout::LegacySls => "sls",
+        };
+        let destination = staging.join(name);
+        match (self.layout, self.payload) {
+            (ArchiveLayout::Aestra, Payload::BuiltExecutable) => {
+                std::fs::copy(env!("CARGO_BIN_EXE_aestra"), &destination)?;
             }
-            std::fs::set_permissions(&destination, std::fs::Permissions::from_mode(0o755))?;
+            _ => {
+                std::fs::write(
+                    &destination,
+                    format!("#!/bin/sh\nprintf 'aestra 0.0.0-stub-{name}\\n'\n"),
+                )?;
+            }
         }
+        std::fs::set_permissions(&destination, std::fs::Permissions::from_mode(0o755))?;
         Ok(())
     }
 
@@ -171,15 +137,11 @@ impl LocalRelease {
         )?)
     }
 
-    fn package_legacy(
-        &self,
-        staging: &Path,
-        output: &Path,
-        archive: &str,
-    ) -> Result<String, Failure> {
+    fn package_retired_payload(&self, staging: &Path, output: &Path) -> Result<String, Failure> {
+        let archive = self.archive();
         let status = Command::new("tar")
             .arg("-czf")
-            .arg(output.join(archive))
+            .arg(output.join(&archive))
             .arg("-C")
             .arg(staging)
             .arg("sls")
@@ -190,14 +152,14 @@ impl LocalRelease {
         }
         let hashed = if Command::new("sha256sum").arg("--version").output().is_ok() {
             Command::new("sha256sum")
-                .arg(archive)
+                .arg(&archive)
                 .current_dir(output)
                 .output()?
         } else {
             Command::new("shasum")
                 .arg("-a")
                 .arg("256")
-                .arg(archive)
+                .arg(&archive)
                 .current_dir(output)
                 .output()?
         };
@@ -219,7 +181,6 @@ impl Served for LocalRelease {
         let directory = tempfile::Builder::new()
             .prefix("aestra local release ")
             .tempdir()?;
-        let target = self.target.triple();
         let staging = directory.path().join("staging");
         std::fs::DirBuilder::new()
             .recursive(true)
@@ -228,14 +189,11 @@ impl Served for LocalRelease {
         self.populate(&staging)?;
         let notices = staging.join("THIRD_PARTY_LICENSES.md");
         std::fs::write(&notices, "# Third-Party Licenses\n\nFixture notices.\n")?;
-        let archive = match self.layout {
-            ArchiveLayout::Aestra => format!("aestra-{target}.tar.gz"),
-            ArchiveLayout::LegacySls => format!("sls-{target}.tar.gz"),
-        };
+        let archive = self.archive();
         let checksum = match self.layout {
             ArchiveLayout::Aestra => self.package(&staging, &notices, directory.path())?,
-            ArchiveLayout::LegacySls => {
-                self.package_legacy(&staging, directory.path(), &archive)?
+            ArchiveLayout::LegacySls | ArchiveLayout::AestraWithoutExecutable => {
+                self.package_retired_payload(&staging, directory.path())?
             }
         };
         let manifest = if self.tampered {
@@ -335,58 +293,56 @@ pub struct ObservedPaths {
 }
 
 /// Isolated prefix, home, runtime, and Project directories under an owned root.
-pub struct InstallSandbox {
-    prefix: PathBuf,
-    home: PathBuf,
-    runtime: PathBuf,
-    project: PathBuf,
+pub struct InstallSandbox<'a> {
+    root: &'a Path,
 }
 
-impl InstallSandbox {
-    /// Bind sandbox locations beneath the caller-owned root without touching disk.
-    pub fn new(root: &Path) -> Self {
-        Self {
-            prefix: root.join("custom prefix"),
-            home: root.join("home"),
-            runtime: root.join("runtime"),
-            project: root.join("project"),
-        }
+impl<'a> InstallSandbox<'a> {
+    /// Bind the caller-owned root without deriving paths or touching disk.
+    pub fn new(root: &'a Path) -> Self {
+        Self { root }
     }
 }
 
-impl InstallerSandbox for InstallSandbox {
+impl InstallerSandbox for InstallSandbox<'_> {
     fn prepare(&self) -> Result<(), Failure> {
-        for directory in [&self.prefix, &self.home, &self.runtime, &self.project] {
+        let paths = self.paths();
+        for directory in [&paths.prefix, &paths.home, &paths.runtime, &paths.project] {
             std::fs::DirBuilder::new()
                 .recursive(true)
                 .mode(0o700)
                 .create(directory)?;
         }
-        std::fs::write(self.home.join(".bashrc"), "# existing user configuration\n")?;
-        std::fs::write(self.runtime.join("server.toml"), "port = 0\n")?;
-        std::fs::create_dir_all(self.project.join(".aestra/jobs"))?;
         std::fs::write(
-            self.project.join(".aestra/jobs/existing.csv"),
+            paths.home.join(".bashrc"),
+            "# existing user configuration\n",
+        )?;
+        std::fs::write(paths.runtime.join("server.toml"), "port = 0\n")?;
+        std::fs::create_dir_all(paths.project.join(".aestra/jobs"))?;
+        std::fs::write(
+            paths.project.join(".aestra/jobs/existing.csv"),
             "tick,ue_id\n",
         )?;
         self.seed_command("sls", "old-sls")
     }
 
     fn seed_command(&self, name: &str, body: &str) -> Result<(), Failure> {
-        let path = self.prefix.join(name);
+        let paths = self.paths();
+        let path = paths.prefix.join(name);
         std::fs::write(&path, body)?;
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))?;
         Ok(())
     }
 
     fn install(&self, release: &ServedRelease) -> Result<Output, Failure> {
+        let paths = self.paths();
         let script = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../install.sh")
             .canonicalize()?;
         let mut child = Command::new("sh")
             .arg(script)
-            .env("AESTRA_INSTALL_DIR", &self.prefix)
-            .env("HOME", &self.home)
+            .env("AESTRA_INSTALL_DIR", &paths.prefix)
+            .env("HOME", &paths.home)
             .env("SHELL", "/bin/bash")
             .env("AESTRA_RELEASE_API_URL", &release.api_url)
             .env("AESTRA_RELEASE_DOWNLOAD_BASE", &release.download_base)
@@ -427,13 +383,13 @@ impl InstallerSandbox for InstallSandbox {
     }
 }
 
-impl SandboxLayout for InstallSandbox {
+impl SandboxLayout for InstallSandbox<'_> {
     fn paths(&self) -> ObservedPaths {
         ObservedPaths {
-            prefix: self.prefix.clone(),
-            home: self.home.clone(),
-            runtime: self.runtime.clone(),
-            project: self.project.clone(),
+            prefix: self.root.join("custom prefix"),
+            home: self.root.join("home"),
+            runtime: self.root.join("runtime"),
+            project: self.root.join("project"),
         }
     }
 }

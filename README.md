@@ -22,9 +22,8 @@ _Reproducible wireless network experiments._
 
 Aestra's current version models one-gNodeB downlink experiments with antenna patterns,
 deterministic UMa LOS propagation, link budgets, and bounded PDSCH delivery; downlink-only
-operation is a current-version limitation rather than the project's permanent scope. The primary
-command is `aestra`, with `sls` retained as a compatibility alias over the same implementation,
-Project store, and shared server. The CLI controls simulation Jobs through the shared server.
+operation is a current-version limitation rather than the project's permanent scope. The `aestra`
+executable controls simulation Jobs through the shared loopback server.
 
 **Contents:** [Install](#install) · [First Job](#first-job) · [Implemented models](#implemented-models-and-functions) ·
 [Worked example](#worked-example) · [Result workflow](#result-workflow) · [Current limitations](#current-limitations) ·
@@ -43,20 +42,17 @@ curl -fsSL https://raw.githubusercontent.com/kharlamenkodev/system-level-simulat
 ```
 
 The installer downloads the release metadata and archive, verifies the archive against
-`sha256sums.txt` before extracting or replacing any file, then installs mode-`0755` commands and
+`sha256sums.txt` before extracting or replacing any file, then installs the mode-`0755` executable and
 `THIRD_PARTY_LICENSES.md` into `~/.local/bin` (override with `AESTRA_INSTALL_DIR`). If that directory is
 not on `PATH`, it appends the export line once when your `.bashrc` or `.zshrc` already exists and
-otherwise prints the line for you to add manually. Re-running the same command updates the binaries
+otherwise prints the line for you to add manually. Re-running the same command updates the executable
 in place without moving Projects, Results, or runtime configuration (`$AESTRA_RUNTIME_DIR`, default
 `~/.local/state/aestra`).
 
-- **Branded archives (`aestra-<target>.tar.gz`, prepared):** the packaging and installer support
-  are implemented, but no branded prebuilt release has been published yet. When published, each
-  archive installs both `aestra` (primary) and `sls` (compatibility alias).
-- **Currently published `v0.1.0` (`sls-<target>.tar.gz`, legacy):** predates the rename and
-  installs `sls` only; the installer reports that this build does not yet include `aestra`.
-
-To run the current source with the Aestra identity today, use the source install below. See
+Aestra archives (`aestra-<target>.tar.gz`) contain only `aestra` and the required notices.
+The installer requires these artifacts and rejects releases that publish only the retired
+`sls-<target>.tar.gz` archives. No Aestra prebuilt release has been published yet; use the source
+install below until one is available. Existing legacy binaries are left untouched. See
 [build and run](docs/build-and-run.md#install) for archive layout and failure behavior.
 
 ### From source
@@ -74,12 +70,12 @@ mise run install        # cargo install --path crates/aestra-cli --locked -> ~/.
 Or install directly with Cargo into a chosen prefix:
 
 ```sh
-cargo install --path crates/aestra-cli --locked                        # ~/.cargo/bin/aestra and sls
-cargo install --path crates/aestra-cli --locked --root "$HOME/.local"  # $HOME/.local/bin/aestra and sls
+cargo install --path crates/aestra-cli --locked                        # ~/.cargo/bin/aestra
+cargo install --path crates/aestra-cli --locked --root "$HOME/.local"  # $HOME/.local/bin/aestra
 ```
 
-Both entry points run the same command implementation over Aestra-only storage and the shared
-loopback server. Project discovery requires `.aestra/`; environment overrides use `AESTRA_*`,
+Aestra uses only its own configuration and storage with the shared loopback server. Project
+discovery requires `.aestra/`; environment overrides use `AESTRA_*`,
 and the default runtime is `~/.local/state/aestra`. Legacy stores, runtime directories, and
 `SLS_*` overrides are ignored. No migration, copying, or deletion of old user data is performed. The optional
 `vl-convert` renderer (pinned in `mise.toml`) is used solely by the offline `aestra plot` command.
@@ -87,9 +83,8 @@ and the default runtime is `~/.local/state/aestra`. Legacy stores, runtime direc
 ## First Job
 
 The **CLI** controls Jobs over one shared loopback server
-(default `http://localhost:8935`, configurable via `AESTRA_PORT` or `server.toml`). Until a branded
-release is published, the prebuilt installer provides `sls` only, so substitute `sls` for `aestra`
-in these steps (or use the source install above). Run the CLI steps after installing, or substitute
+(default `http://localhost:8935`, configurable via `AESTRA_PORT` or `server.toml`). Use the source install above until an Aestra prebuilt
+release is available. Run the CLI steps after installing, or substitute
 `mise exec -- cargo run -p aestra-cli -- <args>` from a checkout:
 
 ```sh
@@ -217,7 +212,7 @@ mise run ci                             # complete mandatory local gate (all 23 
 | --------------- | -------------------------------------------------------------------------------------------------------- |
 | `aestra-core`   | Numerical engine: antenna element/array response, orientation, UMa LOS path loss, link budget, PDSCH PHY |
 | `aestra-server` | Shared-server lifecycle, discovery, HTTP API, Project registration, job store, and HTTP API              |
-| `aestra-cli`    | The `aestra` executable (with the `sls` alias): Project/Catalog/Job commands, offline `plot`             |
+| `aestra-cli`    | The `aestra` executable: Project/Catalog/Job commands, offline `plot`                                    |
 
 Packages are private (`publish = false`). The implemented HTTP contract is documented in
 [server-api.md](docs/api/server-api.md) and [openapi.yaml](docs/api/openapi.yaml). Visual identity,

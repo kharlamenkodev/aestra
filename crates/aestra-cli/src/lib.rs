@@ -32,7 +32,7 @@ use clap::{CommandFactory, Parser, Subcommand};
     bin_name = "aestra",
     version,
     about = "5G NR system-level simulator",
-    long_about = "5G NR system-level simulator.\n\nControl simulation Jobs through the command line.\nThe legacy `sls` command remains available as a compatibility alias."
+    long_about = "5G NR system-level simulator.\n\nControl simulation Jobs through the command line."
 )]
 struct Cli {
     /// Absolute project root overriding discovery from the working directory.

@@ -4,8 +4,7 @@ Status: current build. The server-owned timeline scenario is the only public job
 admission: a client launches one of the four bundled scenarios by id through the
 scenario route, follows the job to a terminal state, and reads the result as the
 job-owned CSV file in the project's job store. Results are never served over
-HTTP. The Scenario CLI (`aestra` primary, `sls` compatibility
-alias) are both first-class clients of this HTTP API. The retired configuration
+HTTP. The Scenario CLI (`aestra`) is the first-party client of this HTTP API. The retired configuration
 submission (`POST /v1/projects/{project_id}/jobs`), tick upload
 (`POST /v1/projects/{project_id}/jobs/{job_id}/ticks`) and result/export routes
 (`GET .../result`, `GET .../manifest`, `GET .../export`) answer 404
@@ -400,7 +399,7 @@ first-party probe deadlines do not imply forced takeover of a slow service.
 
 ## Shutdown
 
-Closing the CLI leaves the service alive. `sls
+Closing the CLI leaves the service alive. `aestra
 server shutdown` discovers an existing server without starting one, then calls
 the public shutdown route. A missing/stale service returns a nonzero failure.
 If any job is queued/running, shutdown returns 409 `server_busy` and leaves
@@ -412,7 +411,7 @@ restart.
 
 ## User surface
 
-The CLI (`aestra`, with the retained `sls` alias) controls the simulator over the shared
+The CLI (`aestra`) controls the simulator over the shared
 loopback HTTP API. External clients use the same Project, Catalog, and Job routes.
 `aestra project init` initializes the local `.aestra/` store offline, while
 `scenario ls`, `run`, `ps`, `inspect`, `wait`, `stop`, `server status`, and

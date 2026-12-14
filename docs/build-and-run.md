@@ -1,7 +1,6 @@
 # Build and run Aestra
 
-How to build the workspace and run the `aestra` executable (with the retained `sls` compatibility
-alias). The numerical engine and the loopback server are one Rust workspace; the server is started
+How to build the workspace and run the `aestra` executable. The numerical engine and the loopback server are one Rust workspace; the server is started
 or discovered automatically by online CLI commands over the shared Project store.
 Bare `aestra` shows help without starting resources.
 
@@ -33,15 +32,14 @@ test suites, coverage, artifacts). Build just the CLI without the full gate:
 mise exec -- cargo build -p aestra-cli
 ```
 
-Both binaries land at `target/debug/aestra` (primary) and `target/debug/sls` (compatibility alias);
-`cargo build --release -p aestra-cli` produces `target/release/aestra` and `target/release/sls`. Both
-entry points run the same command implementation over the same runtime and Project store. You can
-also run the primary binary directly with `mise exec -- cargo run -p aestra-cli -- <args>`; `mise`
-selects the pinned toolchain without needing shell activation.
+The executable lands at `target/debug/aestra`; `cargo build --release -p aestra-cli` produces
+`target/release/aestra`. You can also run it directly with
+`mise exec -- cargo run -p aestra-cli -- <args>`; `mise` selects the pinned toolchain without
+needing shell activation.
 
 ## Install
 
-### Prebuilt binary (recommended)
+### Prebuilt binary
 
 Prebuilt archives are prepared for Linux x86_64 (`x86_64-unknown-linux-gnu`) and macOS on Apple
 Silicon (`aarch64-apple-darwin`); no other operating system or architecture is supported. Install
@@ -51,28 +49,23 @@ or update the latest release with a one-liner:
 curl -fsSL https://raw.githubusercontent.com/kharlamenkodev/system-level-simulator/main/install.sh | sh
 ```
 
-The installer reads the release metadata and selects the archive published for the host target:
-
-- **Aestra releases** publish `aestra-<target>.tar.gz` containing `aestra`, `sls`, and
-  `THIRD_PARTY_LICENSES.md`. The installer places both commands in the prefix with mode `0755`
-  and the notices with mode `0644`.
-- **Legacy releases** (including the currently published `v0.1.0`) publish only
-  `sls-<target>.tar.gz`. The installer detects that asset, installs `sls` and the notices, and
-  states that this build does not include `aestra`; it does not assume an unpublished branded
-  archive exists. Re-running the installer after an Aestra release is published adds `aestra`
-  alongside the updated `sls` command.
+The installer requires `aestra-<target>.tar.gz` containing `aestra` and
+`THIRD_PARTY_LICENSES.md`. It installs the executable with mode `0755` and notices with mode
+`0644`. Releases containing only the retired `sls-<target>.tar.gz` archives are rejected clearly;
+there is no legacy fallback. No Aestra prebuilt release has been published yet, so use the source
+route below until one is available. The installer leaves existing legacy binaries untouched.
 
 Before extracting or replacing any file, the installer checks the exact archive entry in
 `sha256sums.txt` with `sha256sum` (or `shasum -a 256`). A missing target archive, missing checksum
 entry, or checksum mismatch exits nonzero without modifying the prefix or reporting success. Only
 after verification does it extract into a private staging directory, check that the promised
-executables and notices are present, and install them into `~/.local/bin` (override the prefix with
+executable and notices are present, and install them into `~/.local/bin` (override the prefix with
 `AESTRA_INSTALL_DIR`). If that directory is not on `PATH`, the installer appends the export line once
 when the user's `.bashrc` or `.zshrc` already exists, and otherwise prints the line for the user to
-add manually. Re-running the same command updates the commands in place without relocating
+add manually. Re-running the same command updates Aestra in place without relocating
 Projects, Results, or runtime configuration (`$AESTRA_RUNTIME_DIR`, default `~/.local/state/aestra`).
 
-The release workflow builds both binaries and runs `.config/ci/package-release.sh` to stage
+The release workflow builds the Aestra executable and runs `.config/ci/package-release.sh` to stage
 `aestra-<target>.tar.gz` and its per-archive `.sha256` file; the publish job then concatenates the
 per-archive files into the aggregated `sha256sums.txt`. Uploading those assets happens only when a
 tag-triggered release is published. For offline checks,
@@ -82,25 +75,27 @@ fixture. Prebuilt archives are attached to each
 
 ### From source
 
-Install both executables into Cargo's bin directory (`~/.cargo/bin`, usually on `PATH`) with a
+Install the Aestra executable into Cargo's bin directory (`~/.cargo/bin`, usually on `PATH`) with a
 release build:
 
 ```sh
 mise run install        # == cargo install --path crates/aestra-cli --locked
 ```
 
-The primary command is `aestra` (`~/.cargo/bin/aestra`), and `sls` (`~/.cargo/bin/sls`) is
-installed alongside it as a compatibility alias. To install without mise or into a specific
+Only `aestra` (`~/.cargo/bin/aestra`) is installed. To install without mise or into a specific
 prefix, use Cargo directly:
 
 ```sh
-cargo install --path crates/aestra-cli --locked                        # ~/.cargo/bin/aestra and sls
-cargo install --path crates/aestra-cli --locked --root "$HOME/.local"  # $HOME/.local/bin/aestra and sls
+cargo install --path crates/aestra-cli --locked                        # ~/.cargo/bin/aestra
+cargo install --path crates/aestra-cli --locked --root "$HOME/.local"  # $HOME/.local/bin/aestra
 ```
 
 The packages are `publish = false`, so `cargo install --path` is the source install route (there
 is no crates.io release). Neither install route moves or rewrites existing Projects, Results, or
 runtime configuration.
+If Cargo reports that an older package already owns `aestra`, use the same explicit
+`cargo install --path crates/aestra-cli --locked --force` command (and your chosen `--root`)
+to replace that executable. A separately installed legacy `sls` command is left in place.
 
 ## Run
 
@@ -108,7 +103,6 @@ All commands share one loopback server per user, discovered or started automatic
 owns the four bundled scenarios and stores each project's run records and results under that
 project's `.aestra/` directory.
 
-Both `aestra` and the legacy spelling `sls` accept the same commands; `aestra` is shown below.
 Pass `--project <path>` (accepted before or after the subcommand) to select a Project explicitly;
 otherwise the CLI discovers `.aestra/` upward from the working directory.
 

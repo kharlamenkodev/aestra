@@ -134,5 +134,5 @@ description = "Launch the real executable through the bounded black-box readines
 run = "umask 077; cargo nextest run -p aestra-cli --test smoke --profile smoke --all-features --locked --no-tests=fail --retries 0 --flaky-result fail"
 
 [tasks.install]
-description = "Install the aestra and sls binaries into ~/.cargo/bin (release build)"
+description = "Install the aestra executable into ~/.cargo/bin (release build)"
 run = "cargo install --path crates/aestra-cli --locked"

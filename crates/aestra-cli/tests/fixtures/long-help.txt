@@ -1,7 +1,6 @@
 5G NR system-level simulator.
 
 Control simulation Jobs through the command line.
-The legacy `sls` command remains available as a compatibility alias.
 
 Usage: aestra [OPTIONS] [COMMAND]
 

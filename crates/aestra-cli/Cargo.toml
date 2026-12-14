@@ -11,10 +11,6 @@ default-run = "aestra"
 name = "aestra"
 path = "src/main.rs"
 
-[[bin]]
-name = "sls"
-path = "src/bin/sls.rs"
-
 [[test]]
 name = "e2e"
 path = "tests/e2e/main.rs"

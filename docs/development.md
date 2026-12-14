@@ -67,7 +67,7 @@ That allowlist is a project dependency policy, not a selection of our own distri
 
 ## Offline result plotting
 
-`aestra plot <job-id> <spec.json> --format png|svg --output <path>` (or the `sls` alias) renders a
+`aestra plot <job-id> <spec.json> --format png|svg --output <path>` renders a
 job's Result as a static plot, offline: it reads the job-owned CSV at `<project>/.aestra/jobs/<job-id>.csv`
 (option `--project` selects another project root) and never contacts a running server. The spec is a Vega-Lite JSON
 document referencing the Result's field keys; the command validates and binds it against the

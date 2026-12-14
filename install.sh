@@ -1,9 +1,6 @@
 #!/bin/sh
 # Install or update the Aestra simulator from the latest GitHub release.
-# Installs the primary `aestra` command and the retained `sls` compatibility
-# command when the release publishes an aestra-<target> archive. For earlier
-# releases that only publish sls-<target> archives, installs the `sls` command
-# and reports that the build predates the `aestra` executable.
+# Requires an aestra-<target> archive containing the aestra executable and notices.
 #
 # Usage (one-liner):
 #   curl -fsSL https://raw.githubusercontent.com/kharlamenkodev/system-level-simulator/main/install.sh | sh
@@ -11,7 +8,7 @@
 # Honors AESTRA_INSTALL_DIR to override the install prefix (default: ~/.local/bin).
 # AESTRA_RELEASE_API_URL and AESTRA_RELEASE_DOWNLOAD_BASE override the release
 # metadata and download endpoints (used by offline local release tests).
-# Install and update are the same command: re-running it replaces the commands
+# Install and update are the same command: re-running it replaces the executable
 # without touching Projects, Results, or runtime configuration.
 
 set -eu
@@ -54,18 +51,8 @@ detect_target() {
 
 select_archive() {
   archive="aestra-$target.tar.gz"
-  if grep -q "\"name\": *\"$archive\"" "$tmpdir/release.json"; then
-    layout='aestra'
-    log "release $tag publishes $archive with the aestra and sls commands"
-    return 0
-  fi
-  archive="sls-$target.tar.gz"
-  if grep -q "\"name\": *\"$archive\"" "$tmpdir/release.json"; then
-    layout='legacy'
-    log "release $tag publishes only the legacy $archive asset; installing the sls command (this build does not include aestra)"
-    return 0
-  fi
-  die "release $tag publishes neither aestra-$target.tar.gz nor sls-$target.tar.gz for this platform"
+  grep -q "\"name\": *\"$archive\"" "$tmpdir/release.json" ||
+    die "release $tag does not publish the required $archive for this platform; install Aestra from source or select a release with Aestra artifacts"
 }
 
 verify_checksum() {
@@ -133,39 +120,24 @@ main() {
 
   mkdir -p "$tmpdir/extract"
   tar -xzf "$tmpdir/$archive" -C "$tmpdir/extract"
-  [ -f "$tmpdir/extract/sls" ] || die "archive $archive does not contain the sls executable"
+  [ -f "$tmpdir/extract/aestra" ] || die "archive $archive does not contain the aestra executable"
   [ -f "$tmpdir/extract/THIRD_PARTY_LICENSES.md" ] ||
     die "archive $archive does not contain THIRD_PARTY_LICENSES.md"
-  if [ "$layout" = aestra ]; then
-    [ -f "$tmpdir/extract/aestra" ] || die "archive $archive does not contain the aestra executable"
-  fi
 
   log "installing to $install_dir ..."
   mkdir -p "$install_dir"
-  if [ "$layout" = aestra ]; then
-    install -m 755 "$tmpdir/extract/aestra" "$install_dir/aestra"
-  fi
-  install -m 755 "$tmpdir/extract/sls" "$install_dir/sls"
+  install -m 755 "$tmpdir/extract/aestra" "$install_dir/aestra"
   install -m 644 "$tmpdir/extract/THIRD_PARTY_LICENSES.md" "$install_dir/THIRD_PARTY_LICENSES.md"
 
   if [ "$(uname -s)" = Darwin ] && command -v xattr >/dev/null 2>&1; then
-    if [ "$layout" = aestra ]; then
-      xattr -d com.apple.quarantine "$install_dir/aestra" 2>/dev/null || true
-    fi
-    xattr -d com.apple.quarantine "$install_dir/sls" 2>/dev/null || true
+    xattr -d com.apple.quarantine "$install_dir/aestra" 2>/dev/null || true
   fi
 
   ensure_path
 
-  if [ "$layout" = aestra ]; then
-    log "installed aestra $tag to $install_dir/aestra (compatibility command: $install_dir/sls)"
-    "$install_dir/aestra" --version || true
-    log "run 'aestra' (or 'sls') to show CLI help; re-run this installer to update."
-  else
-    log "installed sls $tag to $install_dir/sls (legacy release; this build does not include the aestra command)"
-    "$install_dir/sls" --version || true
-    log "run 'sls' to show CLI help; re-run this installer after a branded release is published to add 'aestra'."
-  fi
+  "$install_dir/aestra" --version
+  log "installed aestra $tag to $install_dir/aestra"
+  log "run 'aestra' to show CLI help; re-run this installer to update."
 }
 
 main "$@"

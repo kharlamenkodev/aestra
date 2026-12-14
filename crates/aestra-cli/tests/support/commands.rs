@@ -1,4 +1,4 @@
-//! Shared command-capture and isolated dual-executable fixtures.
+//! Shared command-capture and isolated installed-executable fixtures.
 
 use crate::support::Process;
 use aestra_server::{Failure, ServiceRecord};
@@ -29,53 +29,43 @@ impl Capture for Process<'_> {
     }
 }
 
-/// The two installed executable spellings backed by the same CLI.
-#[derive(Clone, Copy)]
-pub enum CommandName {
-    Aestra,
-    Sls,
+/// The built executable to copy into an owned installation outside the checkout.
+pub struct ExecutableSource<'a> {
+    source: &'a Path,
 }
 
-impl CommandName {
-    pub fn built(self) -> &'static str {
-        match self {
-            Self::Aestra => env!("CARGO_BIN_EXE_aestra"),
-            Self::Sls => env!("CARGO_BIN_EXE_sls"),
-        }
-    }
-
-    fn file_name(self) -> &'static str {
-        match self {
-            Self::Aestra => "aestra",
-            Self::Sls => "sls",
-        }
+impl<'a> ExecutableSource<'a> {
+    pub fn new(source: &'a Path) -> Self {
+        Self { source }
     }
 }
 
-/// Both built executables copied into an isolated install root outside the checkout.
-pub struct InstalledCommands {
+pub trait Installation {
+    fn install(&self) -> Result<InstalledExecutable, Failure>;
+}
+
+impl Installation for ExecutableSource<'_> {
+    fn install(&self) -> Result<InstalledExecutable, Failure> {
+        let root = tempfile::Builder::new()
+            .prefix("aestra installed executable ")
+            .tempdir()?;
+        std::fs::copy(self.source, root.path().join("aestra"))?;
+        Ok(InstalledExecutable { root })
+    }
+}
+
+/// The owned installation keeps the copied executable alive during the workflow.
+pub struct InstalledExecutable {
     root: tempfile::TempDir,
 }
 
-impl InstalledCommands {
-    pub fn acquire() -> Result<Self, Failure> {
-        let root = tempfile::Builder::new()
-            .prefix("aestra installed commands ")
-            .tempdir()?;
-        for name in [CommandName::Aestra, CommandName::Sls] {
-            std::fs::copy(name.built(), root.path().join(name.file_name()))?;
-        }
-        Ok(Self { root })
-    }
-}
-
 pub trait Installed {
-    fn executable(&self, name: CommandName) -> PathBuf;
+    fn executable(&self) -> PathBuf;
 }
 
-impl Installed for InstalledCommands {
-    fn executable(&self, name: CommandName) -> PathBuf {
-        self.root.path().join(name.file_name())
+impl Installed for InstalledExecutable {
+    fn executable(&self) -> PathBuf {
+        self.root.path().join("aestra")
     }
 }
 

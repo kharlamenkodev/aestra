@@ -3,7 +3,7 @@ use aestra_server::{Failure, RuntimeLocation, UserRuntime};
 use std::path::PathBuf;
 
 /// One executable launch bound to its parsed action and environment inputs,
-/// shared by the primary `aestra` binary and its compatibility `sls` spelling.
+/// used by the `aestra` executable.
 /// Process exit mapping stays at the binary entry points.
 pub struct Entry {
     action: Action,
