@@ -21,7 +21,7 @@ jobs:
         include:
           - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
-          - os: macos-15
+          - os: macos-15-intel
             target: aarch64-apple-darwin
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,14 +31,16 @@ jobs:
         with:
           version: 2026.11.8
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install release target
+        run: rustup target add "${{ matrix.target }}"
       - name: Build release binary
-        run: cargo build --release -p aestra-cli --locked
+        run: cargo build --release -p aestra-cli --locked --target "${{ matrix.target }}"
       - name: Install cargo-about
         run: cargo install cargo-about --locked --version 0.9.3 --features cli
       - name: Generate third-party license notices
         run: cargo about generate about.hbs > THIRD_PARTY_LICENSES.md
       - name: Package release archive
-        run: .config/ci/package-release.sh "${{ matrix.target }}" target/release THIRD_PARTY_LICENSES.md dist
+        run: .config/ci/package-release.sh "${{ matrix.target }}" "target/${{ matrix.target }}/release" THIRD_PARTY_LICENSES.md dist
       - name: Upload release archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
