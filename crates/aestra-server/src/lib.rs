@@ -48,7 +48,7 @@ pub trait Exchange {
     ) -> Result<(u16, Value), HttpFailure>;
 }
 
-/// Requests whose response body is not JSON, such as a bounded binary payload.
+/// Bounded data reads returned as exact bytes, without assuming a response format.
 pub trait Raw {
     /// Perform a bounded GET and return its status and exact response bytes.
     fn raw(&self, path: &str) -> Result<(u16, Vec<u8>), HttpFailure>;
@@ -105,8 +105,8 @@ impl Exchange for HttpClient {
 
 impl Raw for HttpClient {
     fn raw(&self, path: &str) -> Result<(u16, Vec<u8>), HttpFailure> {
-        // Large payloads, such as a job listing page, legitimately exceed the
-        // interactive one-second exchange budget.
+        // Data reads can include full-Result validation as well as a large payload.
+        // They legitimately exceed the interactive one-second probe budget.
         let agent = Self::agent(Some(Duration::from_secs(30)));
         let url = format!("http://127.0.0.1:{}{path}", self.port);
         let mut response = agent.get(url).call().map_err(HttpFailure::Transport)?;

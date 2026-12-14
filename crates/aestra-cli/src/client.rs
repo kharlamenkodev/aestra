@@ -1,4 +1,6 @@
-use aestra_server::{Exchange, Failure, HttpClient, LocalService, ServiceLocation, ServiceRecord};
+use aestra_server::{
+    Exchange, Failure, HttpClient, LocalService, Raw, ServiceLocation, ServiceRecord,
+};
 use serde_json::Value;
 use std::path::Path;
 
@@ -307,11 +309,9 @@ impl Jobs for RemoteJobs {
     }
 
     fn job(&self, project: &str, job: &str) -> Result<Job, Failure> {
-        let (status, body) = HttpClient::new(self.port).exchange(
-            "GET",
-            &format!("/v1/projects/{project}/jobs/{job}"),
-            None,
-        )?;
+        let (status, bytes) =
+            HttpClient::new(self.port).raw(&format!("/v1/projects/{project}/jobs/{job}"))?;
+        let body: Value = serde_json::from_slice(&bytes)?;
         if status != 200 {
             return Err(format!("job status request failed ({status}): {body}").into());
         }

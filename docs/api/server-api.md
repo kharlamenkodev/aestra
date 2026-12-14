@@ -397,6 +397,11 @@ uses fallible `recv`, rather than an iterator that hides listener failures.
 Request-body reads remain serial and do not have a server-side deadline;
 first-party probe deadlines do not imply forced takeover of a slow service.
 
+Full Job reads (`GET /v1/projects/{project_id}/jobs/{job_id}`) may validate an entire completed
+CSV Result. The first-party CLI uses the existing bounded data-read transport for these requests
+(30 seconds), while interactive/discovery probes retain their one-second deadline. No server-side
+latency guarantee or scientific validation is removed by this distinction.
+
 ## Shutdown
 
 Closing the CLI leaves the service alive. `aestra

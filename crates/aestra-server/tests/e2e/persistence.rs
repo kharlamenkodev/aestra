@@ -1,6 +1,6 @@
 use aestra_server::{
     EvaluationFailure, EvaluationOutcome, EvaluationProgress, Exchange, Failure, HttpClient,
-    HttpService, JobEvaluation, NumericalEvaluation, Service, ServiceRecord,
+    HttpService, JobEvaluation, NumericalEvaluation, Raw, Service, ServiceRecord,
 };
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
@@ -700,7 +700,8 @@ impl<'a> TerminalRead<'a> {
     fn record(&self) -> Result<Value, Failure> {
         let deadline = Instant::now() + Duration::from_secs(240);
         loop {
-            let (status, job) = self.client.exchange("GET", self.path, None)?;
+            let (status, bytes) = self.client.raw(self.path)?;
+            let job: Value = serde_json::from_slice(&bytes)?;
             if status != 200 {
                 return Err(format!("job read {status}: {job}").into());
             }
@@ -1366,9 +1367,19 @@ fn fails_an_interrupted_legacy_timeline_and_tolerates_its_tick_artifact() {
 
 /// One launched catalog scenario whose CSV result must survive a restart
 /// byte-for-byte: the writer's `finish` fsync is what makes it durable.
-struct RetainedCsv;
-impl RetainedCsv {
-    fn records<T>(report: impl FnOnce(Value, Value) -> T) -> Result<T, Failure> {
+struct RetainedCsv<'a> {
+    scenario: &'a str,
+}
+impl<'a> RetainedCsv<'a> {
+    fn new(scenario: &'a str) -> Self {
+        Self { scenario }
+    }
+}
+trait CsvObservation {
+    fn observed(&self) -> Result<Value, Failure>;
+}
+impl CsvObservation for RetainedCsv<'_> {
+    fn observed(&self) -> Result<Value, Failure> {
         let directory = tempfile::tempdir()?;
         let root = directory.path().join("project");
         std::fs::create_dir(&root)?;
@@ -1384,7 +1395,7 @@ impl RetainedCsv {
         );
         let (_, admitted) = first.client().exchange(
             "POST",
-            &format!("{base}/scenarios/perpendicular-crossing/jobs"),
+            &format!("{base}/scenarios/{}/jobs", self.scenario),
             Some(&json!({})),
         )?;
         let id = admitted["id"]
@@ -1394,32 +1405,42 @@ impl RetainedCsv {
         let job_path = format!("{base}/jobs/{id}");
         TerminalRead::new(&first.client(), &job_path).record()?;
         let csv_path = root.join(".aestra/jobs").join(format!("{id}.csv"));
-        let before = std::fs::read_to_string(&csv_path)?;
+        let before = std::fs::read(&csv_path)?;
         first.stop(false)?;
         let second = ProcessBoot::new(&runtime, None).launch()?;
         second
             .client()
             .exchange("POST", "/v1/projects", Some(&json!({"root":root})))?;
-        // The thorough job read validates the CSV against the persisted summary.
-        let (_, job) = second.client().exchange("GET", &job_path, None)?;
-        let after = std::fs::read_to_string(&csv_path)?;
+        // The thorough Job read still validates the complete CSV against its summary.
+        let (status, bytes) = second.client().raw(&job_path)?;
+        let job: Value = serde_json::from_slice(&bytes)?;
+        if status != 200 {
+            return Err(format!("reopened Job read {status}: {job}").into());
+        }
+        let after = std::fs::read(&csv_path)?;
         second.stop(false)?;
-        Ok(report(
-            json!({"state": "succeeded", "csv": before}),
-            json!({"state": job["state"], "csv": after}),
-        ))
+        let differences: Vec<Value> = (0..before.len().max(after.len()))
+            .filter(|offset| before.get(*offset) != after.get(*offset))
+            .take(8)
+            .map(|offset| {
+                json!({
+                    "offset":offset, "expected":before.get(offset), "observed":after.get(offset)
+                })
+            })
+            .collect();
+        Ok(json!({"state":job["state"], "byte_differences":differences}))
     }
 }
 
 #[test]
 fn retains_a_completed_timeline_csv_byte_identical_across_restart() {
-    RetainedCsv::records(|expected, observed| {
-        assert_eq!(
-            observed, expected,
-            "the completed job's CSV must be present and byte-identical after a server restart"
-        )
-    })
-    .expect("restart a real service over a completed timeline project");
+    assert_eq!(
+        RetainedCsv::new("perpendicular-crossing")
+            .observed()
+            .expect("restart a real service over a completed timeline Project"),
+        json!({"state":"succeeded", "byte_differences":[]}),
+        "the completed Job's entire CSV must remain byte-identical after a server restart",
+    );
 }
 
 #[test]
