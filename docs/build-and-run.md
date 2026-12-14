@@ -50,9 +50,8 @@ curl -fsSL https://raw.githubusercontent.com/kharlamenkodev/aestra/main/install.
 
 The installer requires `aestra-<target>.tar.gz` containing `aestra` and
 `THIRD_PARTY_LICENSES.md`. It installs the executable with mode `0755` and notices with mode
-`0644`. Releases containing only the retired `sls-<target>.tar.gz` archives are rejected clearly;
-there is no legacy fallback. No Aestra prebuilt release has been published yet, so use the source
-route below until one is available. The installer leaves existing legacy binaries untouched.
+`0644`. Download the archives from the
+[Aestra releases](https://github.com/kharlamenkodev/aestra/releases) page or use the installer above.
 
 Before extracting or replacing any file, the installer checks the exact archive entry in
 `sha256sums.txt` with `sha256sum` (or `shasum -a 256`). A missing target archive, missing checksum

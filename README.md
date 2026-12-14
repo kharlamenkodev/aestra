@@ -30,12 +30,9 @@ physical assumptions explicit, experiments repeatable, and results easy to inspe
 
 ## Installation
 
-Build and run Aestra with Rust, or use prebuilt packages for Linux x86_64 and macOS on Apple Silicon
-when available.
+Install prebuilt packages for Linux x86_64 and macOS on Apple Silicon, or build Aestra from source.
 
 ### Prebuilt installer
-
-Until the first Aestra prebuilt release is published, use [From source](#from-source) below.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/kharlamenkodev/aestra/main/install.sh | sh
