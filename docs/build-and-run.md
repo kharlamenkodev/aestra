@@ -37,13 +37,12 @@ The executable lands at `target/debug/aestra`; `cargo build --release -p aestra-
 `mise exec -- cargo run -p aestra-cli -- <args>`; `mise` selects the pinned toolchain without
 needing shell activation.
 
-## Install
+## Installation
 
 ### Prebuilt binary
 
 Prebuilt archives are prepared for Linux x86_64 (`x86_64-unknown-linux-gnu`) and macOS on Apple
-Silicon (`aarch64-apple-darwin`); no other operating system or architecture is supported. Install
-or update the latest release with a one-liner:
+Silicon (`aarch64-apple-darwin`). Install or update the latest release with a one-liner:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/kharlamenkodev/aestra/main/install.sh | sh

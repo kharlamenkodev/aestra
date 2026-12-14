@@ -1,59 +1,48 @@
-<picture>
-  <source
-    media="(prefers-color-scheme: dark)"
-    srcset="docs/brand/assets/lockups/aestra-logo-dark.svg"
-  >
-  <img
-    alt="Aestra — Cell Mesh logo"
-    src="docs/brand/assets/lockups/aestra-logo-light.svg"
-    width="320"
-  >
-</picture>
+<p align="center">
+  <picture>
+    <source
+      media="(prefers-color-scheme: dark)"
+      srcset="docs/brand/assets/lockups/aestra-logo-dark.svg"
+    >
+    <img
+      alt="Aestra — Cell Mesh logo"
+      src="docs/brand/assets/lockups/aestra-logo-light.svg"
+      width="320"
+    >
+  </picture>
+</p>
 
 # Aestra
 
-**A Rust-based 5G NR system-level simulator for reproducible wireless network experiments.**
-
-_Reproducible wireless network experiments._
+**A 5G NR system-level simulator written in Rust.**
 
 [![CI](https://github.com/kharlamenkodev/aestra/actions/workflows/ci.yml/badge.svg)](https://github.com/kharlamenkodev/aestra/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/kharlamenkodev/aestra)](https://github.com/kharlamenkodev/aestra/releases)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-1D2329)](#license)
 
-Aestra's current version models one-gNodeB downlink experiments with antenna patterns,
-deterministic UMa LOS propagation, link budgets, and bounded PDSCH delivery; downlink-only
-operation is a current-version limitation rather than the project's permanent scope. The `aestra`
-executable controls simulation Jobs through the shared loopback server.
+Aestra is being developed to help researchers and engineers study 5G NR networks, test new models,
+and understand how radio and network configuration choices affect performance. It aims to make
+physical assumptions explicit, experiments repeatable, and results easy to inspect and compare.
 
-**Contents:** [Install](#install) · [First Job](#first-job) · [Implemented models](#implemented-models-and-functions) ·
+**Contents:** [Installation](#installation) · [First Job](#first-job) · [Implemented models](#implemented-models-and-functions) ·
 [Worked example](#worked-example) · [Result workflow](#result-workflow) · [Current limitations](#current-limitations) ·
 [Future direction](#future-direction) · [Development](#development-and-contribution) · [License](#license)
 
-## Install
+## Installation
 
-Prebuilt support covers Linux x86_64 (`x86_64-unknown-linux-gnu`) and macOS on Apple Silicon
-(`aarch64-apple-darwin`); no other operating system or architecture is published. Building,
-installing, and running Aestra requires no Node.js or Python runtime.
+Build and run Aestra with Rust, or use prebuilt packages for Linux x86_64 and macOS on Apple Silicon
+when available.
 
 ### Prebuilt installer
+
+Until the first Aestra prebuilt release is published, use [From source](#from-source) below.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/kharlamenkodev/aestra/main/install.sh | sh
 ```
 
-The installer downloads the release metadata and archive, verifies the archive against
-`sha256sums.txt` before extracting or replacing any file, then installs the mode-`0755` executable and
-`THIRD_PARTY_LICENSES.md` into `~/.local/bin` (override with `AESTRA_INSTALL_DIR`). If that directory is
-not on `PATH`, it appends the export line once when your `.bashrc` or `.zshrc` already exists and
-otherwise prints the line for you to add manually. Re-running the same command updates the executable
-in place without moving Projects, Results, or runtime configuration (`$AESTRA_RUNTIME_DIR`, default
-`~/.local/state/aestra`).
-
-Aestra archives (`aestra-<target>.tar.gz`) contain only `aestra` and the required notices.
-The installer requires these artifacts and rejects releases that publish only the retired
-`sls-<target>.tar.gz` archives. No Aestra prebuilt release has been published yet; use the source
-install below until one is available. Existing legacy binaries are left untouched. See
-[build and run](docs/build-and-run.md#install) for archive layout and failure behavior.
+Installs `aestra` into `~/.local/bin` (override with `AESTRA_INSTALL_DIR`). Run the command again to
+update. See [build and run](docs/build-and-run.md#installation) for checksum verification and installer details.
 
 ### From source
 
@@ -74,17 +63,14 @@ cargo install --path crates/aestra-cli --locked                        # ~/.carg
 cargo install --path crates/aestra-cli --locked --root "$HOME/.local"  # $HOME/.local/bin/aestra
 ```
 
-Aestra uses only its own configuration and storage with the shared loopback server. Project
-discovery requires `.aestra/`; environment overrides use `AESTRA_*`,
-and the default runtime is `~/.local/state/aestra`. Legacy stores, runtime directories, and
-`SLS_*` overrides are ignored. No migration, copying, or deletion of old user data is performed. The optional
+Aestra stores Projects in `.aestra/` and runtime configuration in `~/.local/state/aestra`;
+environment overrides use `AESTRA_*`. The optional
 `vl-convert` renderer (pinned in `mise.toml`) is used solely by the offline `aestra plot` command.
 
 ## First Job
 
 The **CLI** controls Jobs over one shared loopback server
-(default `http://localhost:8935`, configurable via `AESTRA_PORT` or `server.toml`). Use the source install above until an Aestra prebuilt
-release is available. Run the CLI steps after installing, or substitute
+(default `http://localhost:8935`, configurable via `AESTRA_PORT` or `server.toml`). Run the CLI steps after installing, or substitute
 `mise exec -- cargo run -p aestra-cli -- <args>` from a checkout:
 
 ```sh
@@ -113,7 +99,7 @@ aestra server shutdown
 
 Step 5 uses the Plot spec from a source checkout (or your own copy of the spec) and requires
 the optional `vl-convert` renderer (`mise install --locked`); prebuilt archives ship only the
-binaries and license notices.
+executable and license notices.
 
 Bare `aestra` displays command help without starting the server.
 
