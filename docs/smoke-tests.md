@@ -28,7 +28,10 @@ folders:
 2. Explicit help exits successfully.
 3. Version exits successfully and reports this build's version.
 4. Unsupported options retain the argument-error exit status.
-5. Explicit help leaves an uninitialized project directory untouched.
+5. Explicit help leaves an uninitialized Project directory untouched.
+6. Bare invocation shows help without creating Project/runtime state.
+7. Help succeeds without runtime environment variables.
+8. The removed `ui` command is rejected.
 
 Each test has one final assertion with diagnostics, uses a fixture object whose constructor only binds
 arguments, and stays below 40 nonblank body lines after formatting. The version assertion checks
@@ -38,16 +41,14 @@ those workflows were retired; launching, progress, and cancellation are now cove
 Scenario CLI in the E2E scenario suite.
 
 The smoke target has its own nextest profile and task. Public-interface integration selection excludes
-the smoke target, so its dedicated five-minute budget does not weaken the per-crate run budgets.
-Full test/coverage runs still include smoke tests under the same profile.
+the smoke target. Nextest has no per-test or run-level time budget; process fixtures bound
+readiness and cleanup. Full test runs also include smoke tests; coverage instruments unit tests only.
 
 ## Pass/fail criteria
 
 - At least one enabled smoke test must execute.
 - Every executed test must pass, with zero retries and no success-on-timeout.
-- The dedicated smoke execution must finish within 5 minutes; compilation is outside this
-  budget. There is no per-test deadline; the run-level budget is a readiness limit, not a
-  simulator benchmark.
+- Tests run to completion under `.config/nextest.toml`; stage durations are recorded without a speed threshold.
 - The JUnit report must exist and be nonempty at `target/nextest/smoke/junit.xml`.
 - Failure stops the local pipeline at its smoke stage. The complete pipeline still runs all other
   required suites and coverage after smoke passes.
@@ -73,8 +74,7 @@ Own temporary directories and server processes. Use ephemeral ports and event-dr
 waiting, not arbitrary sleeps. Do not reuse a real user's running daemon or contact an external
 reference service. Offline reference generation does not belong in smoke execution.
 
-The current suite checks a Cargo-built development executable. When installable/release artifacts
-exist, add a smoke invocation against the actual packaged artifact; development-binary success alone
-must not be presented as release-package verification. Deployment is not implemented by this suite.
-
-The smoke suite also verifies bare help without Project/runtime writes and rejects the removed `ui` command.
+The smoke suite checks a Cargo-built development executable. The E2E installer suite separately
+packages and installs locally owned release artifacts and exercises the installed Aestra executable
+outside the checkout, including bare help, Jobs, Results, shutdown, and offline plotting. Neither
+suite publishes or verifies deployment of a hosted release.

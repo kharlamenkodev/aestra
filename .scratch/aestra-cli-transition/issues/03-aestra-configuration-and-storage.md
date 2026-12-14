@@ -32,4 +32,6 @@ configuration and stored work are neither discovered nor migrated.
       `mise run ci` gate. Report its result and any failed stage or blocker; fix failures and rerun.
       Review EO and Angry Tests compliance separately.
 
+## Comments
+
 Completed: Aestra-only runtime variables and storage, with observable legacy-input rejection and preservation checks. Full `mise run ci` passed all 18 stages (server E2E 49/49; CLI E2E 71/71). EO/Angry Tests review completed separately: constructors bind inputs; new process tests own isolated resources and use one assertion per observation.

@@ -16,7 +16,7 @@ trap 'rm -rf -- "$coverage_profiles"' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-LLVM_PROFILE_FILE_NAME=$coverage_profiles/system-level-simulator-%6m.profraw
+LLVM_PROFILE_FILE_NAME=$coverage_profiles/aestra-%6m.profraw
 export LLVM_PROFILE_FILE_NAME
 printf '[coverage] Private raw counter storage: %s\n' "$coverage_profiles"
 

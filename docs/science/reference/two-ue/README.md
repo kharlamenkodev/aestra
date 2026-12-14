@@ -69,13 +69,13 @@ by catalog id through the scenario route; the server owns the TOML and the
 client never submits a configuration:
 
 ```sh
-export AESTRA_RUNTIME_DIR=/tmp/sls-two-ue-runtime
-mkdir -p /tmp/sls-two-ue-runtime /tmp/sls-two-ue-project
+export AESTRA_RUNTIME_DIR=/tmp/aestra-two-ue-runtime
+mkdir -p /tmp/aestra-two-ue-runtime /tmp/aestra-two-ue-project
 aestra scenario ls   # starts (or reuses) the shared server
 PORT=$(python3 -c "import json;print(json.load(open('$AESTRA_RUNTIME_DIR/server.json'))['port'])")
 
 PROJ=$(curl -s -X POST "http://127.0.0.1:$PORT/v1/projects" \
-    -H 'Content-Type: application/json' -d '{"root":"/tmp/sls-two-ue-project"}' \
+    -H 'Content-Type: application/json' -d '{"root":"/tmp/aestra-two-ue-project"}' \
     | python3 -c "import json,sys;print(json.load(sys.stdin)['id'])")
 
 curl -s -X POST "http://127.0.0.1:$PORT/v1/projects/$PROJ/scenarios/two-ue/jobs" \

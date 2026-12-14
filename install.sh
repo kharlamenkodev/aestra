@@ -3,7 +3,7 @@
 # Requires an aestra-<target> archive containing the aestra executable and notices.
 #
 # Usage (one-liner):
-#   curl -fsSL https://raw.githubusercontent.com/kharlamenkodev/system-level-simulator/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/kharlamenkodev/aestra/main/install.sh | sh
 #
 # Honors AESTRA_INSTALL_DIR to override the install prefix (default: ~/.local/bin).
 # AESTRA_RELEASE_API_URL and AESTRA_RELEASE_DOWNLOAD_BASE override the release
@@ -13,7 +13,7 @@
 
 set -eu
 
-repo='kharlamenkodev/system-level-simulator'
+repo='kharlamenkodev/aestra'
 install_dir=${AESTRA_INSTALL_DIR:-"$HOME/.local/bin"}
 release_api=${AESTRA_RELEASE_API_URL:-"https://api.github.com/repos/$repo/releases/latest"}
 download_base=${AESTRA_RELEASE_DOWNLOAD_BASE:-"https://github.com/$repo/releases/download"}

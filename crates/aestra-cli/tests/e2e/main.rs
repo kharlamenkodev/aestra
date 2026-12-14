@@ -126,7 +126,7 @@ fn identifies_the_unsupported_option() {
 #[test]
 fn rejects_the_retired_submission_subcommand_with_exit_two() {
     assert_eq!(
-        Invocation::new(&["run", "--config", "sls.toml"])
+        Invocation::new(&["run", "--config", "scenario.toml"])
             .exit_code()
             .expect("reject the retired subcommand"),
         Some(2),

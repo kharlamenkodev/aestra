@@ -33,4 +33,6 @@ in the workspace.
       `mise run ci` gate. Report its result and any failed stage or blocker; fix failures and rerun.
       Review EO and Angry Tests compliance separately.
 
+## Comments
+
 Completed: retained crates, Rust imports, package metadata, lockfile, development and release selectors now use Aestra. Full `mise run ci` passed all 18 stages. EO/Angry Tests review completed separately: the refactor changes identities and diagnostic/resource labels; numerical-engine diffs contain only package/import changes and import ordering, with no equation, fixture value, or model-revision edits. Current reproduction guides start the retained service through the CLI.

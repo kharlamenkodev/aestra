@@ -46,7 +46,7 @@ Silicon (`aarch64-apple-darwin`); no other operating system or architecture is s
 or update the latest release with a one-liner:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/kharlamenkodev/system-level-simulator/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/kharlamenkodev/aestra/main/install.sh | sh
 ```
 
 The installer requires `aestra-<target>.tar.gz` containing `aestra` and
@@ -71,7 +71,7 @@ per-archive files into the aggregated `sha256sums.txt`. Uploading those assets h
 tag-triggered release is published. For offline checks,
 `AESTRA_RELEASE_API_URL` and `AESTRA_RELEASE_DOWNLOAD_BASE` point the installer at a local release
 fixture. Prebuilt archives are attached to each
-[release](https://github.com/kharlamenkodev/system-level-simulator/releases) when published.
+[release](https://github.com/kharlamenkodev/aestra/releases) when published.
 
 ### From source
 

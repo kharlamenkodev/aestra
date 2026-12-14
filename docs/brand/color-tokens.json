@@ -62,5 +62,5 @@
     "descriptor_lockup_width": 480,
     "favicon": 16
   },
-  "status": "Canonical repository brand masters (ticket 01); executable, UI, and release assets remain on sls until later tickets"
+  "status": "Canonical Aestra brand masters; the CLI-only executable embeds no browser or tray artwork. Historical exports are retained."
 }

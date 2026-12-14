@@ -662,7 +662,10 @@ impl PersistenceObservation for TerminalHistory {
                 200
             },
         );
-        std::fs::write(root.join("sls.toml"), "edited and no longer parseable = [")?;
+        std::fs::write(
+            root.join("scenario.toml"),
+            "edited and no longer parseable = [",
+        )?;
         first.stop(false)?;
         let second = ProcessBoot::new(&runtime, None).launch()?;
         second
@@ -1255,7 +1258,10 @@ impl PersistedDistance {
             return Err(format!("full distance result {status}: {before}").into());
         }
         first.stop(false)?;
-        std::fs::write(root.join("sls.toml"), "source replaced after completion")?;
+        std::fs::write(
+            root.join("scenario.toml"),
+            "source replaced after completion",
+        )?;
         let second = ProcessBoot::new(&runtime, None).launch()?;
         second
             .client()

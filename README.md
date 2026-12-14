@@ -16,8 +16,8 @@
 
 _Reproducible wireless network experiments._
 
-[![CI](https://github.com/kharlamenkodev/system-level-simulator/actions/workflows/ci.yml/badge.svg)](https://github.com/kharlamenkodev/system-level-simulator/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/kharlamenkodev/system-level-simulator)](https://github.com/kharlamenkodev/system-level-simulator/releases)
+[![CI](https://github.com/kharlamenkodev/aestra/actions/workflows/ci.yml/badge.svg)](https://github.com/kharlamenkodev/aestra/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/kharlamenkodev/aestra)](https://github.com/kharlamenkodev/aestra/releases)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-1D2329)](#license)
 
 Aestra's current version models one-gNodeB downlink experiments with antenna patterns,
@@ -38,7 +38,7 @@ installing, and running Aestra requires no Node.js or Python runtime.
 ### Prebuilt installer
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/kharlamenkodev/system-level-simulator/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/kharlamenkodev/aestra/main/install.sh | sh
 ```
 
 The installer downloads the release metadata and archive, verifies the archive against
@@ -205,13 +205,13 @@ over **Angry Tests**, which has priority over the official Rust style. Read the
 mise run hooks:install                  # Conventional Commits validation for this clone
 mise run fmt                            # rustfmt, Taplo, dprint, shfmt
 mise run test:smoke                     # quick real-executable readiness checks
-mise run ci                             # complete mandatory local gate (all 23 stages, incl. coverage)
+mise run ci                             # complete mandatory local gate (all 18 stages, incl. coverage)
 ```
 
 | Crate           | Responsibility                                                                                           |
 | --------------- | -------------------------------------------------------------------------------------------------------- |
 | `aestra-core`   | Numerical engine: antenna element/array response, orientation, UMa LOS path loss, link budget, PDSCH PHY |
-| `aestra-server` | Shared-server lifecycle, discovery, HTTP API, Project registration, job store, and HTTP API              |
+| `aestra-server` | Shared-server lifecycle, discovery, HTTP API, Project registration, and Job/Result persistence           |
 | `aestra-cli`    | The `aestra` executable: Project/Catalog/Job commands, offline `plot`                                    |
 
 Packages are private (`publish = false`). The implemented HTTP contract is documented in

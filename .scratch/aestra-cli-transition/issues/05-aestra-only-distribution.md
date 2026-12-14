@@ -51,3 +51,7 @@ the intermittent timeout is unproven. Logs: `/tmp/aestra-ticket05-ci.log`,
 EO/Angry Tests review completed separately: changed observation objects bind their release/path
 collaborators, constructors perform no acquisition or validation, effects occur in observation
 behavior, and tests assert one coherent response/workflow through owned isolated resources.
+
+Follow-up in ticket 06: a controlled reproduction of the timeout located a full Job-read deadline
+mismatch. Prerequisite fix `2337a4c` and its regression evidence are documented in the
+[final audit](../rename-audit.md). Historical failed-run evidence above remains preserved.

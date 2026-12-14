@@ -1,14 +1,14 @@
-# Prepared GitHub repository metadata
+# GitHub repository metadata
 
-These values prepare the GitHub repository presentation to match the Aestra identity. They have
-**not** been uploaded or applied: changing repository settings, uploading the social preview,
-renaming the remote repository, and publishing releases are separate maintainer actions outside
-this implementation slice. The repository address remains
-`https://github.com/kharlamenkodev/system-level-simulator`.
+The canonical repository is [kharlamenkodev/aestra](https://github.com/kharlamenkodev/aestra).
+The repository name, description, and topics below were applied and verified during the CLI-only
+transition. Repository identity and historical releases were preserved.
+The social preview remains a prepared brand asset for a maintainer to upload; it is not part of
+simulator execution. Existing releases and their asset names are preserved.
 
 ## Repository description
 
-Paste into **Settings → General → Description**:
+Applied repository description:
 
 ```text
 A Rust-based 5G NR system-level simulator for reproducible wireless network experiments.
@@ -20,11 +20,12 @@ Optional short tagline for documentation and release notes:
 Reproducible wireless network experiments.
 ```
 
-## Suggested topics
+## Repository topics
 
-Paste into **Settings → General → Topics** (all lowercase, hyphen-separated):
+Applied topics (all lowercase, hyphen-separated):
 
 ```text
+aestra
 5g-nr
 system-level-simulator
 wireless-networks

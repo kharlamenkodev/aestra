@@ -16,6 +16,11 @@ test jobs in CI. Windows support has not been verified. Linux process smoke fixt
 
 ## First checkout
 
+```sh
+git clone https://github.com/kharlamenkodev/aestra.git
+cd aestra
+```
+
 1. Install mise using its [official installation instructions](https://mise.jdx.dev/installing-mise.html).
    The version used by this setup is 2026.11.8.
 2. Install Git and a native compiler/linker. On Debian/Ubuntu, install `build-essential` if missing.
@@ -72,7 +77,7 @@ job's Result as a static plot, offline: it reads the job-owned CSV at `<project>
 (option `--project` selects another project root) and never contacts a running server. The spec is a Vega-Lite JSON
 document referencing the Result's field keys; the command validates and binds it against the
 self-describing header before rendering. Rendering is delegated to the `vl-convert` binary, pinned
-as a mise tool and invoked as a subprocess — a tool dependency only, so the numerical engine, the
+as a mise tool and invoked as a subprocess — a tool dependency only, so the numerical engine
 and server stay plotting-free.
 
 ## Git hooks
@@ -95,34 +100,34 @@ not replace the final complete gate.
 ## Smoke tests
 
 Run `mise run test:smoke` to launch the real executable through the bounded readiness suite.
-This gate is also required by `mise run ci`. It has no per-test deadline; the dedicated execution
-must finish within 5 minutes. It writes a separate JUnit report and complements the detailed
-unit/integration/E2E suites.
+This gate is also required by `mise run ci`. Nextest imposes no per-test or run-level time budget;
+process fixtures bound their readiness and cleanup operations. The task writes a separate JUnit
+report and complements the detailed unit/integration/E2E suites.
 See [the smoke-test contract](smoke-tests.md) for current checks and future service/job readiness paths.
 
 ## Testing boundaries
 
-Tickets 02–05 exercise these boundaries:
+Current suites exercise these boundaries:
 
-- Core public reference fixtures: scalar element gain, endpoint compound rotations, opposite look directions, seams/poles and invalid numerical inputs.
-- Unit: CLI selection, canonical directory resolution, discovery parsing/staleness and runtime paths.
-- Integration: public HTTP health/project/empty-job/OpenAPI/error contracts using owned local servers;
-  application failures through controlled HTTP responses; real element admission, snapshots, execution errors, results and pagination.
-- End to end: actual monitor startup, reuse, concurrent discovery, selected projects, invalid/stale
-  registrations, lifetime conflicts, disconnection, plus help/version/option and infrastructure regressions; TOML wait/detach, HTTP equivalence and monitor result inspection.
-- Smoke: real monitor and PTY readiness, monitor closure with a live service, explicit owned shutdown,
-  one actual supported scalar job and the retained help/version/unsupported-option/no-project-write regressions.
+- Core public reference fixtures independently validate antenna patterns, orientation, propagation,
+  geometry, link budgets, and PDSCH delivery.
+- Unit tests cover object contracts, CLI selection, service discovery, storage, and Result binding.
+- Integration tests cover the public HTTP API, Project registration, Catalog/Scenario admission,
+  execution, cancellation, persistence, recovery, and failure responses using owned local servers.
+- End-to-end tests launch actual CLI/server workflows in isolated Projects and runtimes. They
+  verify Job inspection/wait/stop, filesystem Results, service lifecycle, offline plots, local
+  release packaging/installation, and a single installed executable outside the checkout.
+- Smoke tests check help/version/error behavior, bare invocation without state, rejection of the
+  removed UI command, and explicit shutdown of an owned isolated server.
 
 Nextest runs normal Rust tests. Documentation tests run separately with Cargo because nextest does not
-run doctests. Nextest retries are disabled so flaky behavior remains visible; the CI profile writes
-JUnit output. Tests must use temporary project directories rather than touching real user projects.
+run doctests. Retries are disabled so flaky behavior remains visible; the CI profile writes JUnit
+output. Tests own temporary Projects rather than touching real user data. The stage list and test
+configuration in `.config/ci/pipeline.sh` and `.config/nextest.toml` are authoritative.
 
-Ticket 05 adds independent public-core array scaling/null/phase fixtures, HTTP/core
-array consistency and admission/execution failures, real TOML wait/detach and array
-monitor inspection, plus one tiny actual array coefficient smoke observation.
-
-The project tests behavior through public core evaluation contracts, the public HTTP server API,
-and a small suite of actual process/TUI workflows. See the [implemented API](api/server-api.md) for current contracts and separately linked future designs.
+See the [implemented API](api/server-api.md) and [CLI-only architecture decision](adr/0007-cli-only-simulator.md)
+for current contracts. Historical implementation notes below describe their original builds and are
+not current interface or acceptance requirements.
 
 ## Coverage
 
@@ -151,8 +156,8 @@ cleans its own prior instrumentation output.
 ## Continuous integration
 
 The supplied GitHub Actions workflow runs on pushes, pull requests, and manual dispatch. It invokes the complete local pipeline on Linux and runs an additional macOS test job. Pull requests receive read-only default
-permissions; actions use immutable revisions. No remote repository or CI service is created by this
-scaffold, and hosted workflow execution must be checked once the project is pushed.
+permissions; actions use immutable revisions. Hosted workflow execution is separate from the required
+local gate. Local verification does not imply a hosted run or release publication.
 
 ## Tools to add when their use case exists
 
@@ -170,6 +175,11 @@ scaffold, and hosted workflow execution must be checked once the project is push
 These tools are deliberately not installed as mandatory dependencies before their test targets exist.
 The initial workspace forbids unsafe Rust; evaluate Miri and sanitizers if future code introduces a
 concrete need for them.
+
+## Historical implementation record
+
+These notes describe earlier builds, including retired TOML/monitor interfaces. They are historical
+evidence; use the current testing boundaries and CLI/API guides above for acceptance.
 
 Ticket 06 adds standalone public grid/sweep contracts with independent analytic
 and executed pinned Sionna fixtures (offline Rust tests), real HTTP ordered

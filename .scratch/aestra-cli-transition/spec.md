@@ -2,6 +2,8 @@
 
 Status: ready-for-agent
 
+Implementation: completed on 2026-12-14; all six issues passed their required final local gates.
+
 Approved scope and six-ticket breakdown: user conversation, 2026-12-14.
 
 ## Outcome
@@ -76,3 +78,19 @@ the checkout with the active development environment so work resumes from the ne
 - Completion requires an audit of old names and removed-component dependencies. Remaining matches
   must be historical, scientific, third-party, or explicitly necessary descriptions of the break,
   not active compatibility behavior or stale current instructions.
+
+## Implementation record
+
+| Ticket | Commit |
+| --- | --- |
+| 01: remove web UI | `a6fc0f8` |
+| 02: remove macOS tray | `c16ac4c` |
+| 03: Aestra configuration/storage | `d77da67` |
+| 04: retained workspace rename | `31a4bc0` |
+| 05: Aestra-only distribution | `beb2060` |
+| Prerequisite: full Job read reliability | `2337a4c` |
+| 06: repository/checkout transition and final audit | Included with this implementation record |
+
+Canonical repository: `https://github.com/kharlamenkodev/aestra`.
+Local checkout: `/home/kharlamenko/projects/aestra`.
+The [final audit](rename-audit.md) records verification and preserved historical/scientific names.

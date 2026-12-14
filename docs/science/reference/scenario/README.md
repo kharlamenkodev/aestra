@@ -67,14 +67,14 @@ by catalog id through the scenario route; the server owns the TOML and the
 client never submits a configuration:
 
 ```sh
-export AESTRA_RUNTIME_DIR=/tmp/sls17-runtime
-mkdir -p /tmp/sls17-runtime /tmp/sls17-project
+export AESTRA_RUNTIME_DIR=/tmp/aestra-scenario-runtime
+mkdir -p /tmp/aestra-scenario-runtime /tmp/aestra-scenario-project
 aestra scenario ls   # starts (or reuses) the shared server
 PORT=$(python3 -c "import json;print(json.load(open('$AESTRA_RUNTIME_DIR/server.json'))['port'])")
 
 # Open the isolated project.
 PROJ=$(curl -s -X POST "http://127.0.0.1:$PORT/v1/projects" \
-    -H 'Content-Type: application/json' -d '{"root":"/tmp/sls17-project"}' \
+    -H 'Content-Type: application/json' -d '{"root":"/tmp/aestra-scenario-project"}' \
     | python3 -c "import json,sys;print(json.load(sys.stdin)['id'])")
 
 # Launch the committed scenario by id; 202 admits the job with its known tick count.
@@ -88,7 +88,7 @@ curl -s "http://127.0.0.1:$PORT/v1/projects/$PROJ/jobs" | grep -o '"state":"succ
 
 # The result is the job-owned CSV in the project's job store; it is never
 # served over HTTP.
-ls /tmp/sls17-project/.aestra/jobs/$JOB.csv
+ls /tmp/aestra-scenario-project/.aestra/jobs/$JOB.csv
 ```
 
 The CSV is self-describing: two `# key: <json>` metadata lines (provenance and
@@ -107,7 +107,7 @@ The plotting step is offline and not part of `aestra` or the CI runtime:
 ```sh
 uv venv --python 3.11 /tmp/sls17-plot
 uv pip install --python /tmp/sls17-plot/bin/python matplotlib
-/tmp/sls17-plot/bin/python docs/science/reference/scenario/plot.py /tmp/sls17-project/.aestra/jobs/$JOB.csv
+/tmp/sls17-plot/bin/python docs/science/reference/scenario/plot.py /tmp/aestra-scenario-project/.aestra/jobs/$JOB.csv
 ```
 
 writes `snr-vs-distance.png` beside this script (SNR on the y-axis against
