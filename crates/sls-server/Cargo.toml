@@ -8,7 +8,6 @@ publish.workspace = true
 
 [dependencies]
 sls-core = { path = "../sls-core", version = "0.1.0" }
-sls-ui = { path = "../sls-ui", version = "0.1.0" }
 serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true

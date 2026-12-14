@@ -1,6 +1,6 @@
 # The CLI is a first-class frontend alongside the browser
 
-Status: accepted
+Status: superseded by ADR-0007
 
 ADR-0003 reduced the CLI to lifecycle (`sls ui`, `sls server shutdown`) and made the browser the
 sole user surface. We now reverse that: the CLI becomes a co-equal frontend over the same loopback

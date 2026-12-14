@@ -135,7 +135,7 @@ impl HostLifetime for ChildHost {
                 ),
             };
             let home = tempfile::tempdir()?;
-            HttpService::with_evaluation(runtime, evaluation, &sls_ui::StaticAssets, home.path())
+            HttpService::with_evaluation(runtime, evaluation, home.path())
                 .serve(&mut std::io::stdout())?;
             return Ok(202);
         }

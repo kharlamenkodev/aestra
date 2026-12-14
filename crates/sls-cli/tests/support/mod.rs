@@ -1,9 +1,9 @@
 mod scenario;
 use scenario::EvaluationWorkflow;
 use sls_server::{Exchange, Failure, HttpClient, ServiceRecord};
-use std::io::{BufRead, Write};
+use std::io::BufRead;
 use std::os::unix::process::CommandExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
@@ -38,7 +38,8 @@ impl Observation for Workflow<'_> {
         let _runtime_cleanup = RuntimeCleanup::new(&runtime);
         let project = directory.path().join("project");
         std::fs::create_dir(&project)?;
-        let (first, opened) = StartedService::new(directory.path(), &runtime, &project).start()?;
+        let first = Process::new(&runtime, &project, &["scenario", "ls"]).launch()?;
+        first.output.recv_timeout(Duration::from_secs(30))??;
         let record: ServiceRecord =
             serde_json::from_slice(&std::fs::read(runtime.join("server.json"))?)?;
         let client = HttpClient::new(record.port);
@@ -46,17 +47,6 @@ impl Observation for Workflow<'_> {
             return Err("service must be a distinct child process".into());
         }
         let _service_cleanup = ServiceCleanup::acquire(&record)?;
-        if self.scenario == "browser-ui" {
-            let exit = first.exit()?;
-            return Ok(serde_json::json!({
-                "exit": exit,
-                "printed": opened
-                    .printed
-                    .ok_or("the Aestra UI line missing")?,
-                "opened": opened.url.ok_or("the browser stub never echoed the URL")?,
-                "port": record.port
-            }));
-        }
         if self.scenario == "shutdown" {
             first.exit()?;
             let shutdown = Process::new(&runtime, &project, &["server", "shutdown"]).launch()?;
@@ -98,79 +88,11 @@ impl Observation for Workflow<'_> {
     }
 }
 
-struct BrowserLines {
-    printed: Option<String>,
-    url: Option<String>,
-}
-
-/// One `aestra ui` launch through a stubbed browser that starts the shared service.
-struct StartedService<'a> {
-    workspace: &'a Path,
-    runtime: &'a Path,
-    project: &'a Path,
-}
-
-impl<'a> StartedService<'a> {
-    fn new(workspace: &'a Path, runtime: &'a Path, project: &'a Path) -> Self {
-        Self {
-            workspace,
-            runtime,
-            project,
-        }
-    }
-
-    fn start(&self) -> Result<(OwnedProcess, BrowserLines), Failure> {
-        let stub = self.workspace.join("browser stub");
-        std::fs::create_dir(&stub)?;
-        let opener = if cfg!(target_os = "macos") {
-            "open"
-        } else {
-            "xdg-open"
-        };
-        use std::os::unix::fs::OpenOptionsExt;
-        std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o755)
-            .open(stub.join(opener))?
-            .write_all(b"#!/bin/sh\nprintf '%s\\n' \"$1\"\n")?;
-        let process = Process::with_path(
-            self.runtime,
-            self.project,
-            &["ui"],
-            &stub,
-            Path::new(env!("CARGO_BIN_EXE_sls")),
-        )
-        .launch()?;
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        let mut lines = BrowserLines {
-            printed: None,
-            url: None,
-        };
-        while lines.url.is_none() {
-            match process.output.recv_timeout(Duration::from_secs(30)) {
-                Ok(Ok(line)) if line.starts_with("Aestra UI: ") => lines.printed = Some(line),
-                Ok(Ok(line)) if line.starts_with("http://localhost:") => lines.url = Some(line),
-                Ok(Ok(_)) => {}
-                Ok(Err(error)) => return Err(error.into()),
-                Err(_) => {
-                    if std::time::Instant::now() >= deadline {
-                        return Err("the browser stub never echoed the URL".into());
-                    }
-                }
-            }
-        }
-        Ok((process, lines))
-    }
-}
-
 pub struct Process<'a> {
     runtime: &'a Path,
     project: &'a Path,
     arguments: &'a [&'a str],
     executable: &'a Path,
-    prepend_path: Option<PathBuf>,
 }
 
 impl<'a> Process<'a> {
@@ -181,19 +103,6 @@ impl<'a> Process<'a> {
             arguments,
             Path::new(env!("CARGO_BIN_EXE_sls")),
         )
-    }
-
-    pub(super) fn with_path(
-        runtime: &'a Path,
-        project: &'a Path,
-        arguments: &'a [&'a str],
-        prepend_path: &'a Path,
-        executable: &'a Path,
-    ) -> Self {
-        Self {
-            prepend_path: Some(prepend_path.to_path_buf()),
-            ..Self::with_executable(runtime, project, arguments, executable)
-        }
     }
 
     pub fn with_executable(
@@ -207,7 +116,6 @@ impl<'a> Process<'a> {
             project,
             arguments,
             executable,
-            prepend_path: None,
         }
     }
 
@@ -225,12 +133,6 @@ impl<'a> Process<'a> {
             .env_remove("SLS_PORT")
             .current_dir(self.project)
             .process_group(0);
-        if let Some(directory) = &self.prepend_path {
-            let existing = std::env::var_os("PATH").unwrap_or_default();
-            let mut paths = vec![directory.clone()];
-            paths.extend(std::env::split_paths(&existing));
-            command.env("PATH", std::env::join_paths(paths)?);
-        }
         Ok(command)
     }
 }

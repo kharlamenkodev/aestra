@@ -9,7 +9,6 @@ extend-exclude = [
   "target/",
   ".sls/",
   "node_modules",
-  "crates/sls-ui/dist",
   ".scratch/",
 ]
 

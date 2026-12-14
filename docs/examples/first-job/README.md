@@ -1,8 +1,8 @@
 # First Job: reproducible README example
 
-This directory holds the real browser captures and offline Result plots from the executed
-walkthrough: the [root README](../../../README.md) embeds `browser-catalog.png`,
-`browser-dashboard.png`, and `snr-vs-distance.png`, while this guide also records the
+This directory preserves historical browser captures and offline Result plots from an executed
+walkthrough. The browser frontend has since been removed; current CLI usage is documented in the
+[root README](../../../README.md), which embeds the Result plots. This record also includes the
 Throughput Falloff SNR and goodput-transition plots. Every image and number below comes
 from an executed Aestra 0.1.0 build at commit `faac616` (`aestra` and the `sls` alias),
 not from the approved design book or hand-written values.

@@ -31,7 +31,6 @@ jobs:
           version: 2026.11.8
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: mise run hooks:install
-      - run: mise run ui:install-browsers
       # The commit-message lint (cog verify) reads a git identity; hosted runners
       # have none by default. Set a stable CI identity so it does not panic.
       - run: |
@@ -46,7 +45,6 @@ jobs:
           path: |
             target/nextest/ci/junit.xml
             target/nextest/smoke/junit.xml
-            target/ui/
             target/coverage/
             target/ci/stages.tsv
           if-no-files-found: warn
@@ -64,7 +62,6 @@ jobs:
           version: 2026.11.8
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: mise run hooks:install
-      - run: mise run ui:install-browsers
       # The commit-message hook (cog verify) reads a git identity; hosted
       # runners have none by default. Set a stable CI identity so it does not
       # panic (the isolated-commit e2e tests exercise this hook).
@@ -72,7 +69,6 @@ jobs:
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
       - run: mise run test
-      - run: mise run test:ui-smoke
       # Compile and lint the macOS-gated menu bar companion for the native
       # target. We assume hosted macOS runners provide no usable GUI session
       # (this cannot be demonstrated from a Linux host); under that assumption

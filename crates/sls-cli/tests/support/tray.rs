@@ -9,7 +9,6 @@ use sls_server::{Exchange, Failure, HttpClient, ServiceRecord};
 use sls_tray::{Activation, CompanionLease};
 use sls_tray::{Cancel, Cancellation, Observation, Presence, Present, RunUntil, Session};
 use std::fs::OpenOptions;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -131,46 +130,29 @@ impl<'a> LeaseProbe<'a> {
     }
 }
 
-/// One isolated runtime with a stubbed browser, owning every launched client
+/// One isolated runtime owning every launched client
 /// and shutting the shared server down when the exercise ends.
 pub struct DesktopSpace {
     _directory: tempfile::TempDir,
     runtime: PathBuf,
     project: PathBuf,
-    stub: PathBuf,
 }
 
 impl DesktopSpace {
-    /// Acquire the isolated workspace, project, and stubbed browser.
+    /// Acquire the isolated workspace and project.
     pub fn acquire() -> Result<Self, Failure> {
         let directory = tempfile::tempdir()?;
         let runtime = directory.path().join("runtime");
         let project = directory.path().join("project");
         std::fs::create_dir(&project)?;
-        let stub = directory.path().join("browser stub");
-        std::fs::create_dir(&stub)?;
-        let opener = if cfg!(target_os = "macos") {
-            "open"
-        } else {
-            "xdg-open"
-        };
-        use std::os::unix::fs::OpenOptionsExt;
-        OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o755)
-            .open(stub.join(opener))?
-            .write_all(b"#!/bin/sh\nexit 0\n")?;
         Ok(Self {
             _directory: directory,
             runtime,
             project,
-            stub,
         })
     }
 
-    /// Launch one real `sls ui` client and return once the shared server
+    /// Launch one real `sls scenario ls` client and return once the shared server
     /// answers its public health operation.
     pub fn client(&self) -> Result<OwnedProcess, Failure> {
         let client = self.spawn_client()?;
@@ -211,15 +193,14 @@ impl DesktopSpace {
         Ok(server)
     }
 
-    /// Launch one real `sls ui` client from the given executable and return
+    /// Launch one real `sls scenario ls` client from the given executable and return
     /// once the shared server answers its public health operation.
     #[cfg(target_os = "macos")]
     pub fn client_from(&self, executable: &Path) -> Result<OwnedProcess, Failure> {
-        let client = Process::with_path(
+        let client = Process::with_executable(
             &self.runtime,
             &self.project,
-            &["ui"],
-            &self.stub,
+            &["scenario", "ls"],
             executable,
         )
         .launch()?;
@@ -262,11 +243,10 @@ impl DesktopSpace {
     }
 
     fn spawn_client(&self) -> Result<OwnedProcess, Failure> {
-        Process::with_path(
+        Process::with_executable(
             &self.runtime,
             &self.project,
-            &["ui"],
-            &self.stub,
+            &["scenario", "ls"],
             Path::new(env!("CARGO_BIN_EXE_sls")),
         )
         .launch()
@@ -604,7 +584,7 @@ impl Installation {
         space.serve_from(&self.executable)
     }
 
-    /// Launch one real `sls ui` client from this copied build artifact and
+    /// Launch one real `sls scenario ls` client from this copied build artifact and
     /// return once the shared server answers its public health operation.
     #[cfg(target_os = "macos")]
     pub fn client(&self, space: &DesktopSpace) -> Result<OwnedProcess, Failure> {

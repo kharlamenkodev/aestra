@@ -17,10 +17,9 @@ idiomatic_version_file_enable_tools = ["rust"]
 "aqua:koalaman/shellcheck" = "0.11.0"
 "aqua:mvdan/sh" = "3.14.1"
 "github:vega/vl-convert" = "1.9.0"
-node = "22"
 
 [tasks.fmt]
-description = "Format Rust, TOML, Markdown, JSON, YAML, TypeScript, and shell"
+description = "Format Rust, TOML, Markdown, JSON, YAML, and shell"
 run = [
   "cargo fmt --all",
   "taplo fmt",
@@ -49,33 +48,9 @@ run = "cargo clippy --workspace --all-targets --all-features --locked -- -D warn
 description = "Lint the macOS-gated tray code against the native aarch64-apple-darwin target; requires a macOS host with that Rust target installed. This compiles and lints the native adapter only — it assumes (cannot demonstrate from Linux) that hosted runners have no usable GUI session, so no GUI interaction or accessibility outcome is claimed."
 run = "cargo clippy --target aarch64-apple-darwin -p sls-tray -p sls-cli --all-targets --locked -- -D warnings"
 
-[tasks."ui:install"]
-description = "Install the frontend dependencies from the committed lockfile"
-run = "npm --prefix crates/sls-ui/web ci"
-
-[tasks."ui:dev"]
-description = "Serve the frontend dev server"
-run = "npm --prefix crates/sls-ui/web run dev"
-
-[tasks."ui:build"]
-description = "Build the frontend production bundle into crates/sls-ui/dist"
-run = "npm --prefix crates/sls-ui/web run build"
-
-[tasks."ui:check"]
-description = "Install, type-check, and lint the frontend"
-run = "npm --prefix crates/sls-ui/web ci && npm --prefix crates/sls-ui/web run typecheck && npm --prefix crates/sls-ui/web run lint"
-
-[tasks."test:web"]
-description = "Run frontend component tests"
-run = "npm --prefix crates/sls-ui/web run test"
-
-[tasks."ui:verify-dist"]
-description = "Verify the committed frontend dist reproduces from source"
-run = ".config/ci/verify-ui-dist.sh"
-
 [tasks."test:unit"]
 description = "Run library and binary unit tests, one nextest run per crate that has them"
-run = "umask 077; for crate in sls-server sls-cli sls-ui; do cargo nextest run -p \"$crate\" --all-features --locked --no-tests=fail --retries 0 --flaky-result fail -E 'kind(lib) | kind(bin)' || exit 1; done"
+run = "umask 077; for crate in sls-server sls-cli; do cargo nextest run -p \"$crate\" --all-features --locked --no-tests=fail --retries 0 --flaky-result fail -E 'kind(lib) | kind(bin)' || exit 1; done"
 
 [tasks."test:integration"]
 description = "Run public-interface integration tests, one nextest run per crate"
@@ -161,26 +136,6 @@ run = ".config/ci/artifacts.sh"
 [tasks."test:smoke"]
 description = "Launch the real executable through the bounded black-box readiness suite"
 run = "umask 077; cargo nextest run -p sls-cli --test smoke --profile smoke --all-features --locked --no-tests=fail --retries 0 --flaky-result fail"
-
-[tasks."ui:install-browsers"]
-description = "Install the headless Chromium used by the Playwright UI suites"
-run = "npm --prefix crates/sls-ui/web ci && if [ \"$(uname -s)\" = Darwin ]; then (cd crates/sls-ui/web && npx playwright install chromium); else (cd crates/sls-ui/web && npx playwright install --with-deps chromium); fi"
-
-[tasks."test:ui-smoke"]
-description = "Drive the served UI through the six smoke cases"
-run = [
-  "cargo build -p sls-cli",
-  "mkdir -p target/ui",
-  "SLS_BIN=\"$(pwd)/target/debug/sls\" SLS_UI_JUNIT=\"$(pwd)/target/ui/smoke-junit.xml\" sh -c 'cd crates/sls-ui/web && npx playwright test --project=ui-smoke'",
-]
-
-[tasks."test:ui-e2e"]
-description = "Drive the served UI through the remaining browser catalog cases"
-run = [
-  "cargo build -p sls-cli",
-  "mkdir -p target/ui",
-  "SLS_BIN=\"$(pwd)/target/debug/sls\" SLS_UI_JUNIT=\"$(pwd)/target/ui/e2e-junit.xml\" sh -c 'cd crates/sls-ui/web && npx playwright test --project=ui-e2e'",
-]
 
 [tasks.install]
 description = "Install the aestra and sls binaries into ~/.cargo/bin (release build)"

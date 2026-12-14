@@ -1,6 +1,6 @@
 # Server-derived scenario previews for the catalog picker
 
-Status: accepted
+Status: accepted for catalog metadata; browser presentation superseded by ADR-0007
 
 The browser's New Simulation modal listed scenarios as text-only cards, so a user could not see
 what a scenario did before launching it. We now have the server derive a **scenario preview** from

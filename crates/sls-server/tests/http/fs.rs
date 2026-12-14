@@ -24,8 +24,7 @@ impl<'a> FsQuery<'a> {
         let service_path = runtime.path().to_owned();
         let (sender, receiver) = mpsc::channel();
         let thread = std::thread::spawn(move || {
-            HttpService::new(&service_path, &sls_ui::StaticAssets, &home_path)
-                .serve(&mut Readiness::new(sender))
+            HttpService::new(&service_path, &home_path).serve(&mut Readiness::new(sender))
         });
         let server = OwnedServer::new(runtime, home, thread, receiver);
         let record = server.record()?;

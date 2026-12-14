@@ -1,12 +1,11 @@
 5G NR system-level simulator.
 
-Open the Aestra UI in the default browser.
+Control simulation Jobs through the command line.
 The legacy `sls` command remains available as a compatibility alias.
 
 Usage: aestra [OPTIONS] [COMMAND]
 
 Commands:
-  ui        Open the Aestra UI in the default browser
   server    Control the shared loopback server
   project   Manage the project store
   scenario  Inspect the scenario catalog

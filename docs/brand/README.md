@@ -10,7 +10,7 @@ browser, desktop, and release artwork rather than redrawing or recoloring the lo
 - Visual authority: [approved design book](../../.scratch/aestra-branding/design/Aestra-Design-Book-v1.pdf)
 
 The repository presentation, installed executables (`aestra` primary, `sls` compatibility alias),
-browser UI, and macOS tray artwork use the Aestra identity. Native macOS tray appearance acceptance
+and macOS tray artwork use the Aestra identity. The browser application has been removed. Native macOS tray appearance acceptance
 on a desktop Mac remains pending as recorded in
 [ticket 04](../../.scratch/aestra-branding/issues/04-apply-aestra-to-browser-and-tray.md).
 
@@ -122,21 +122,13 @@ exact dimensions—`aestra-app-icon-512.png`, `aestra-favicon-32.png`,
 `aestra-symbol-light-512.png`, and `aestra-symbol-white-512.png`—were retained byte-identical, as
 recorded per file in [manifest.json](manifest.json).
 
-To reproduce the derived exports without adding a runtime dependency, use the repository's
-already-pinned Playwright Chromium (`@playwright/test` in `crates/sls-ui/web`): for each target
-`(width, height)`, inline the SVG master into a blank page with its root `width` and `height`
-attributes replaced by the target pixel values and `margin: 0` on `<body>`, then capture a
-transparent screenshot (`omitBackground: true`) at `deviceScaleFactor: 1`. Repack the `16×16`,
-`32×32`, and `48×48` favicon PNG frames into `aestra-favicon.ico` (multi-resolution ICO).
+The derived exports were originally rendered using Playwright Chromium with transparent
+screenshots at the target pixel dimensions and device scale 1. That browser toolchain is no
+longer part of the simulator workspace. The SVG masters remain the authority for future exports.
 
 Runtime assets embedded in the application are downstream copies of these masters, never
 independent redraws:
 
-- Browser favicon and header assets in `crates/sls-ui/web/public/` are byte-for-byte copies of
-  [assets/icons/aestra-favicon.svg](assets/icons/aestra-favicon.svg),
-  [assets/icons/aestra-favicon.ico](assets/icons/aestra-favicon.ico), and
-  [assets/lockups/aestra-logo-dark.svg](assets/lockups/aestra-logo-dark.svg), embedded into the
-  executable through the committed `crates/sls-ui/dist/` bundle.
 - Native tray assets in `crates/sls-tray/assets/` are the Cell Mesh template master
   [assets/tray/aestra-tray-template.svg](assets/tray/aestra-tray-template.svg) and the 36 px / 72 px
   black-with-alpha rasters produced from it by `crates/sls-tray/assets/rasterize.py`

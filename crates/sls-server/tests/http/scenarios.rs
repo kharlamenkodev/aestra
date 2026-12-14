@@ -53,8 +53,7 @@ impl CatalogService {
         let home = tempfile::tempdir()?;
         let home_path = home.path().to_owned();
         let thread = std::thread::spawn(move || {
-            HttpService::new(&path, &sls_ui::StaticAssets, &home_path)
-                .serve(&mut Readiness::new(ready))
+            HttpService::new(&path, &home_path).serve(&mut Readiness::new(ready))
         });
         let server = OwnedServer::new(runtime, home, thread, readiness);
         let port = server.record()?.port;
@@ -587,7 +586,7 @@ fn returns_404_for_an_unknown_project() {
     let home = tempfile::tempdir().unwrap();
     let home_path = home.path().to_owned();
     let thread = std::thread::spawn(move || {
-        HttpService::new(&path, &sls_ui::StaticAssets, &home_path).serve(&mut Readiness::new(ready))
+        HttpService::new(&path, &home_path).serve(&mut Readiness::new(ready))
     });
     let server = OwnedServer::new(runtime, home, thread, readiness);
     let port = server.record().expect("read server record").port;

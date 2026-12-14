@@ -61,3 +61,35 @@ fn leaves_an_uninitialized_project_untouched_when_requesting_help() {
         "explicit help must not create project state",
     );
 }
+
+#[test]
+fn shows_help_on_bare_invocation_without_creating_state() {
+    assert_eq!(
+        Invocation::new(&[])
+            .remaining_entries()
+            .expect("observe bare invocation"),
+        0,
+        "bare invocation must show help without creating Project or runtime state",
+    );
+}
+
+#[test]
+fn displays_successful_help_without_runtime_environment() {
+    assert_eq!(
+        Invocation::new(&[])
+            .reply()
+            .expect("request default help")
+            .0,
+        Some(0),
+        "bare invocation must succeed without HOME or an existing runtime directory",
+    );
+}
+
+#[test]
+fn rejects_the_removed_browser_command() {
+    assert_eq!(
+        Invocation::new(&["ui"]).exit_code().expect("reject ui"),
+        Some(2),
+        "the removed ui command must report a usage error",
+    );
+}

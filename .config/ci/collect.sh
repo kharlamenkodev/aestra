@@ -20,20 +20,7 @@ LLVM_PROFILE_FILE_NAME=$coverage_profiles/system-level-simulator-%6m.profraw
 export LLVM_PROFILE_FILE_NAME
 printf '[coverage] Private raw counter storage: %s\n' "$coverage_profiles"
 
-# The workspace clean below removes target/ui: cargo llvm-cov clean --workspace wipes
-# non-cargo subdirectories such as target/ui (observed on the pinned tool) while
-# sparing target/nextest, so the Playwright JUnit reports written by the earlier
-# UI stages are staged outside the target directory and restored after the clean.
-ui_report_staging=$coverage_profiles/ui-reports
-if [ -d target/ui ]; then
-  mkdir -p "$ui_report_staging"
-  cp -R target/ui/. "$ui_report_staging/"
-fi
 cargo llvm-cov clean --workspace
-if [ -d "$ui_report_staging" ]; then
-  mkdir -p target/ui
-  cp -R "$ui_report_staging/." target/ui/
-fi
 if cargo llvm-cov nextest --workspace --all-features --locked --no-report --no-tests=fail --retries 0 --flaky-result fail -E 'kind(lib) | kind(bin)'; then
   coverage_status=0
 else

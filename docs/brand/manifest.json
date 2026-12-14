@@ -9,7 +9,7 @@
     "All SVGs—including every logo, lockup, wordmark, icon, social preview, and the clear-space x-unit label—use outlined paths; no installed font or external resource is required.",
     "PNG exports (except seven byte-identical valid kit exports) and the multi-resolution ICO were rendered from the approved outlined SVG masters via the repo's pinned headless Playwright Chromium, correcting blank small-size and 1x-cropped exports in the upstream zip.",
     "Full-bleed social/clearspace artwork is marked opaque; rounded app-icon/favicon containers and all lockup/symbol/wordmark/tray exports retain transparent backgrounds.",
-    "Tickets 02-04 applied the runtime derivatives: the browser favicon and header lockup in crates/sls-ui/web/public/ are byte-identical copies of the masters here, while the crate tray rasters in crates/sls-tray/assets/ are stdlib rasterize.py derivatives of aestra-tray-template.svg (distinct from the Playwright-rendered canonical tray exports below); the macOS adapter marks both tray NSImages as templates for automatic light/dark recoloring."
+    "Browser runtime derivatives have been removed with the web frontend. The retained tray assets are derivatives of the canonical template master; historical browser and native acceptance records describe the earlier build."
   ],
   "files": [
     {

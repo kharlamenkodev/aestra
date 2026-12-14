@@ -9,7 +9,6 @@ use crate::scenario::{ParsedScenarios, ScenarioCatalog, ScenarioMetadata};
 use crate::{Failure, ServiceRecord};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sls_ui::AssetSource;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -25,7 +24,6 @@ pub trait Service {
 /// A service bound to a private runtime directory.
 pub struct HttpService<'a> {
     directory: &'a Path,
-    web: &'a dyn AssetSource,
     home: &'a Path,
     evaluation: Option<Arc<dyn crate::JobEvaluation>>,
     version: &'static str,
@@ -36,40 +34,32 @@ impl<'a> HttpService<'a> {
     /// Bind runtime storage without creating it or opening sockets. `serve`
     /// parses the bundled scenario catalog once and shares the parsed set
     /// between the routing layer and the worker's numerical evaluation.
-    pub fn new(directory: &'a Path, web: &'a dyn AssetSource, home: &'a Path) -> Self {
-        Self::binding(directory, None, web, home, None, env!("CARGO_PKG_VERSION"))
+    pub fn new(directory: &'a Path, home: &'a Path) -> Self {
+        Self::binding(directory, None, home, None, env!("CARGO_PKG_VERSION"))
     }
     /// Bind an owned evaluation collaborator; it uses the same worker and public API.
     pub fn with_evaluation(
         directory: &'a Path,
         evaluation: Arc<dyn crate::JobEvaluation>,
-        web: &'a dyn AssetSource,
         home: &'a Path,
     ) -> Self {
-        Self::binding(directory, None, web, home, Some(evaluation), "")
+        Self::binding(directory, None, home, Some(evaluation), "")
     }
     /// Bind an environment-supplied port override without reading the environment;
     /// the value is consulted only when `serve` resolves the port.
-    pub fn with_port(
-        directory: &'a Path,
-        env: Option<std::ffi::OsString>,
-        web: &'a dyn AssetSource,
-        home: &'a Path,
-    ) -> Self {
-        Self::binding(directory, env, web, home, None, env!("CARGO_PKG_VERSION"))
+    pub fn with_port(directory: &'a Path, env: Option<std::ffi::OsString>, home: &'a Path) -> Self {
+        Self::binding(directory, env, home, None, env!("CARGO_PKG_VERSION"))
     }
 
     fn binding(
         directory: &'a Path,
         env: Option<std::ffi::OsString>,
-        web: &'a dyn AssetSource,
         home: &'a Path,
         evaluation: Option<Arc<dyn crate::JobEvaluation>>,
         version: &'static str,
     ) -> Self {
         Self {
             directory,
-            web,
             home,
             evaluation,
             version,
@@ -133,7 +123,6 @@ impl Service for HttpService<'_> {
         let worker = Worker::new(evaluation, Arc::clone(&schema)).launch()?;
         let context = RouteContext {
             schema: &schema,
-            web: self.web,
             home: self.home,
             scenarios: &scenarios,
         };
@@ -203,7 +192,6 @@ struct Routes<'a> {
 /// Immutable routing dependencies shared by all requests.
 struct RouteContext<'a> {
     schema: &'a ObservationSchemas,
-    web: &'a dyn AssetSource,
     home: &'a Path,
     scenarios: &'a ParsedScenarios,
 }
@@ -349,21 +337,6 @@ fn hex_digit(byte: u8) -> Option<u8> {
         b'a'..=b'f' => Some(byte - b'a' + 10),
         b'A'..=b'F' => Some(byte - b'A' + 10),
         _ => None,
-    }
-}
-
-impl Routes<'_> {
-    /// Serve the embedded entry page at the web root, or one asset by exact path.
-    fn serve_web(&self, path: &str) -> Reply {
-        let asset = if path == "/" || path.is_empty() {
-            self.context.web.entry()
-        } else {
-            match self.context.web.asset(path) {
-                Some(asset) => asset,
-                None => return Problem::new(404, "route_not_found", "Unknown asset").reply(),
-            }
-        };
-        Reply::attachment(asset.bytes.to_vec(), asset.content_type, Vec::new())
     }
 }
 
@@ -627,29 +600,17 @@ impl Routing for Routes<'_> {
                         }
                     }
                 }
-                if method == "GET" && path != "/v1" && !path.starts_with("/v1/") {
-                    return self.serve_web(path);
-                }
                 Problem::new(404, "route_not_found", "Unknown API route").reply()
             }
         }
     }
 }
 
-/// The payload carried by one reply: buffered JSON or a buffered attachment.
-enum Payload {
-    Json(Value),
-    Attachment(Attachment),
-}
+/// One buffered JSON reply to an API request.
 struct Reply {
     status: u16,
     shutdown: bool,
-    payload: Payload,
-}
-struct Attachment {
-    bytes: Vec<u8>,
-    content_type: &'static str,
-    headers: Vec<(&'static str, String)>,
+    body: Value,
 }
 
 impl Reply {
@@ -657,22 +618,7 @@ impl Reply {
         Self {
             status,
             shutdown,
-            payload: Payload::Json(body),
-        }
-    }
-    fn attachment(
-        bytes: Vec<u8>,
-        content_type: &'static str,
-        headers: Vec<(&'static str, String)>,
-    ) -> Self {
-        Self {
-            status: 200,
-            shutdown: false,
-            payload: Payload::Attachment(Attachment {
-                bytes,
-                content_type,
-                headers,
-            }),
+            body,
         }
     }
 }
@@ -735,45 +681,19 @@ trait SendReply {
     fn send(self, request: Request) -> Result<Delivery, Failure>;
 }
 
-/// One normalized response body: the payload reader, its media type, extra headers
-/// and an optional known length.
-type ResponseBody<'a> = (
-    Box<dyn std::io::Read + Send>,
-    &'a str,
-    Vec<(&'static str, String)>,
-    Option<usize>,
-);
-
 impl SendReply for Reply {
     fn send(self, request: Request) -> Result<Delivery, Failure> {
         let id = Uuid::new_v4().to_string();
-        let (reader, content_type, extra, length): ResponseBody<'_> = match self.payload {
-            Payload::Json(mut body) => {
-                let content_type = if self.status >= 400 {
-                    body["request_id"] = json!(id);
-                    "application/problem+json"
-                } else {
-                    "application/json"
-                };
-                let bytes = serde_json::to_vec(&body)?;
-                let length = bytes.len();
-                (
-                    Box::new(std::io::Cursor::new(bytes)),
-                    content_type,
-                    Vec::new(),
-                    Some(length),
-                )
-            }
-            Payload::Attachment(attachment) => {
-                let length = attachment.bytes.len();
-                (
-                    Box::new(std::io::Cursor::new(attachment.bytes)),
-                    attachment.content_type,
-                    attachment.headers,
-                    Some(length),
-                )
-            }
+        let mut body = self.body;
+        let content_type = if self.status >= 400 {
+            body["request_id"] = json!(id);
+            "application/problem+json"
+        } else {
+            "application/json"
         };
+        let bytes = serde_json::to_vec(&body)?;
+        let length = Some(bytes.len());
+        let reader = std::io::Cursor::new(bytes);
         // Buffered payloads advertise their exact Content-Length.
         let mut response = Response::new(
             tiny_http::StatusCode(self.status),
@@ -788,11 +708,6 @@ impl SendReply for Reply {
             ("Cache-Control", "no-store"),
             ("X-Request-Id", &id),
         ] {
-            response.add_header(
-                Header::from_bytes(name, value).map_err(|_| "invalid response header")?,
-            );
-        }
-        for (name, value) in extra {
             response.add_header(
                 Header::from_bytes(name, value).map_err(|_| "invalid response header")?,
             );

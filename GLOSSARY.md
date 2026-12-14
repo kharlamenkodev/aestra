@@ -1,7 +1,7 @@
 # System Level Simulator
 
 The shared vocabulary for the SLS domain: the server owns fixed scenarios and runs them, a client
-(the browser or the CLI) controls and monitors jobs, and results are CSV files on the server.
+(the CLI) controls and monitors jobs, and results are CSV files on the server.
 
 ## Language
 

@@ -1,10 +1,9 @@
 //! Command-line interface for Aestra.
 //!
-//! The default invocation opens the Aestra UI through the shared loopback service.
+//! The default invocation shows help; online commands use the shared loopback service.
 
 mod application;
 mod attach;
-mod browser;
 mod client;
 mod desktop;
 mod entry;
@@ -28,7 +27,7 @@ pub use project::{NearestProject, ProjectSelection, Resolution};
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand};
 use sls_server::PlotFormat;
 use uuid::Uuid;
 
@@ -39,7 +38,7 @@ use uuid::Uuid;
     bin_name = "aestra",
     version,
     about = "5G NR system-level simulator",
-    long_about = "5G NR system-level simulator.\n\nOpen the Aestra UI in the default browser.\nThe legacy `sls` command remains available as a compatibility alias."
+    long_about = "5G NR system-level simulator.\n\nControl simulation Jobs through the command line.\nThe legacy `sls` command remains available as a compatibility alias."
 )]
 struct Cli {
     /// Absolute project root overriding discovery from the working directory.
@@ -51,8 +50,6 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
-    /// Open the Aestra UI in the default browser.
-    Ui,
     /// Control the shared loopback server.
     Server {
         #[command(subcommand)]
@@ -188,8 +185,6 @@ enum ServerAction {
 /// Executable operation selected by validated command-line arguments.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
-    /// Open the Aestra UI in the default browser.
-    Ui,
     /// Run the service in the foreground (internal startup protocol).
     Serve,
     /// Present the expected running server boot in the macOS menu bar
@@ -308,7 +303,12 @@ where
     fn action(&self) -> Result<Action, clap::Error> {
         let cli = Cli::try_parse_from(self.arguments.clone())?;
         Ok(match cli.command {
-            None | Some(Commands::Ui) => Action::Ui,
+            None => {
+                return Err(clap::Error::raw(
+                    clap::error::ErrorKind::DisplayHelp,
+                    Cli::command().render_long_help().to_string(),
+                ));
+            }
             Some(Commands::Server {
                 action: ServerAction::Serve,
             }) => Action::Serve,
@@ -388,11 +388,14 @@ mod tests {
     use clap::error::ErrorKind;
 
     #[test]
-    fn selects_the_ui_on_default_invocation() {
+    fn displays_help_on_default_invocation() {
         assert_eq!(
-            CommandLine::new(["sls"]).action().expect("select the ui"),
-            Action::Ui,
-            "a plain invocation must select the browser surface rather than help",
+            CommandLine::new(["sls"])
+                .action()
+                .expect_err("default help is information")
+                .kind(),
+            ErrorKind::DisplayHelp,
+            "a plain invocation must show help before acquiring runtime resources",
         );
     }
 
@@ -452,11 +455,14 @@ mod tests {
         );
     }
     #[test]
-    fn maps_the_ui_subcommand_to_the_ui_action() {
+    fn rejects_the_removed_ui_subcommand() {
         assert_eq!(
-            CommandLine::new(["sls", "ui"]).action().expect("parse ui"),
-            Action::Ui,
-            "the ui subcommand must select the browser-opening action"
+            CommandLine::new(["sls", "ui"])
+                .action()
+                .expect_err("ui was removed")
+                .kind(),
+            ErrorKind::InvalidSubcommand,
+            "the removed ui command must be rejected rather than starting a service"
         );
     }
 

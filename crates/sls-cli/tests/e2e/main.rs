@@ -23,7 +23,7 @@ use stopped::StoppedService;
 mod commands;
 #[path = "../support/mod.rs"]
 mod support;
-use support::{Observation, Workflow};
+use support::Observation;
 
 use invocation::{Invocation, ProcessObservation};
 
@@ -52,15 +52,15 @@ fn identifies_the_simulator_in_explicit_help() {
 }
 
 #[test]
-fn explains_the_browser_surface() {
+fn explains_the_command_line_surface() {
     assert_eq!(
         Invocation::new(&["--help"])
             .stdout()
             .expect("read help")
             .lines()
             .nth(2),
-        Some("Open the Aestra UI in the default browser."),
-        "help must disclose the browser surface",
+        Some("Control simulation Jobs through the command line."),
+        "help must explain the command-line surface",
     );
 }
 
@@ -151,24 +151,6 @@ fn rejects_shutdown_when_the_service_record_is_stale() {
             .expect("shutdown a refused isolated listener"),
         serde_json::json!({"exit":1,"started":false}),
         "shutdown must fail without replacement startup when discovery is stale"
-    );
-}
-
-#[test]
-fn opens_the_default_browser_at_the_discovered_address() {
-    let observed = Workflow::new("browser-ui")
-        .observe()
-        .expect("open the UI in the stubbed browser");
-    let port = observed["port"].as_u64().expect("published port");
-    assert_eq!(
-        observed,
-        serde_json::json!({
-            "exit": 0,
-            "printed": format!("Aestra UI: http://localhost:{port}"),
-            "opened": format!("http://localhost:{port}"),
-            "port": port
-        }),
-        "the stub-recorded URL and the stdout line must match the discovered server.json port"
     );
 }
 

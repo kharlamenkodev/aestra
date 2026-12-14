@@ -22,8 +22,12 @@ impl<'a> Invocation<'a> {
         let project = tempfile::Builder::new()
             .prefix("sls smoke project ")
             .tempdir()?;
-        let output = Command::new(env!("CARGO_BIN_EXE_sls"))
+        let runtime = project.path().join("runtime");
+        let output = Command::new(env!("CARGO_BIN_EXE_aestra"))
             .args(self.arguments)
+            .env("SLS_RUNTIME_DIR", &runtime)
+            .env("SLS_PORT", "0")
+            .env_remove("HOME")
             .current_dir(project.path())
             .output()?;
         let entries = std::fs::read_dir(project.path())?

@@ -160,11 +160,11 @@ main() {
   if [ "$layout" = aestra ]; then
     log "installed aestra $tag to $install_dir/aestra (compatibility command: $install_dir/sls)"
     "$install_dir/aestra" --version || true
-    log "run 'aestra' (or 'sls') to open the UI; re-run this installer to update."
+    log "run 'aestra' (or 'sls') to show CLI help; re-run this installer to update."
   else
     log "installed sls $tag to $install_dir/sls (legacy release; this build does not include the aestra command)"
     "$install_dir/sls" --version || true
-    log "run 'sls' to open the UI; re-run this installer after a branded release is published to add 'aestra'."
+    log "run 'sls' to show CLI help; re-run this installer after a branded release is published to add 'aestra'."
   fi
 }
 

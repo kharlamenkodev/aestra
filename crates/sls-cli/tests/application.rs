@@ -2525,7 +2525,6 @@ impl<L: Launch + Send + Sync + 'static> ComposedServe<L> {
         let service = HttpService::with_port(
             runtime.path(),
             Some(std::ffi::OsString::from("0")),
-            &sls_ui::StaticAssets,
             runtime.path(),
         );
         let (announced, records) = mpsc::channel::<String>();

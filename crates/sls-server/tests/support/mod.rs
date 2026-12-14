@@ -69,8 +69,7 @@ impl Observation for ApiCase<'_> {
         let home_path = home.path().to_owned();
         let (sender, receiver) = mpsc::channel();
         let thread = std::thread::spawn(move || {
-            HttpService::new(&service_path, &sls_ui::StaticAssets, &home_path)
-                .serve(&mut Readiness::new(sender))
+            HttpService::new(&service_path, &home_path).serve(&mut Readiness::new(sender))
         });
         let server = OwnedServer::new(runtime, home, thread, receiver);
         let record = server.record()?;

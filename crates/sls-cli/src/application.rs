@@ -1,6 +1,5 @@
 use crate::Action;
 use crate::attach::{Attachment, Polling};
-use crate::browser::{BrowserOpening, SystemBrowser};
 use crate::client::{
     Catalog, Connect, Job, JobState, Jobs, OnlineService, Projects, RemoteCatalog, RemoteJobs,
     RemoteProjects, RemoteServer, ServerInfo,
@@ -50,7 +49,7 @@ impl From<ExitCode> for i32 {
 
 /// Executable behavior after argument parsing.
 pub trait Execution {
-    /// Run the browser surface, an explicit server lifecycle operation, a
+    /// Run an explicit server lifecycle operation, a
     /// discover-only server status report, the internal menu bar companion,
     /// an offline project
     /// initialization, a scenario catalog listing, a scenario job launch, a
@@ -103,7 +102,6 @@ impl Execution for Application {
                 let service = HttpService::with_port(
                     &self.runtime,
                     std::env::var_os("SLS_PORT"),
-                    &sls_ui::StaticAssets,
                     self.home
                         .as_deref()
                         .ok_or("HOME must be set to serve the file listing")?,
@@ -163,12 +161,6 @@ impl Execution for Application {
                 };
                 self.output.report(&text)?;
                 Ok(ExitCode::Success)
-            }
-            Action::Ui => {
-                let record = location.connect()?;
-                let url = format!("http://localhost:{}", record.port);
-                self.output.report(&format!("Aestra UI: {url}"))?;
-                SystemBrowser::new().open(&url).map(|()| ExitCode::Success)
             }
             Action::Init { project } => {
                 let selected = match project {

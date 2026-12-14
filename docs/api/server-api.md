@@ -4,7 +4,7 @@ Status: current build. The server-owned timeline scenario is the only public job
 admission: a client launches one of the four bundled scenarios by id through the
 scenario route, follows the job to a terminal state, and reads the result as the
 job-owned CSV file in the project's job store. Results are never served over
-HTTP. The browser UI and the Scenario CLI (`aestra` primary, `sls` compatibility
+HTTP. The Scenario CLI (`aestra` primary, `sls` compatibility
 alias) are both first-class clients of this HTTP API. The retired configuration
 submission (`POST /v1/projects/{project_id}/jobs`), tick upload
 (`POST /v1/projects/{project_id}/jobs/{job_id}/ticks`) and result/export routes
@@ -33,7 +33,7 @@ submission (`POST /v1/projects/{project_id}/jobs`), tick upload
 Any other `/v1/*` method/path combination — including the retired submission,
 upload, result, manifest and export shapes — returns 404 `route_not_found`;
 retired POST shapes are rejected before body parsing, content-type checks and
-record lookup. Every non-`/v1` GET is looked up in the embedded web root.
+record lookup. Non-API paths return the structured 404 route problem; no browser application is served.
 
 Projects are selected independently of server working directory. Canonical aliases share an ID;
 distinct roots have separate project-local `.sls/project.json` UUIDs. Metadata carries
@@ -41,20 +41,9 @@ distinct roots have separate project-local `.sls/project.json` UUIDs. Metadata c
 restart. Moving/copying an initialized store to a different canonical root fails with 422
 `invalid_project_root`; no migration/import policy is implied. Opening does not read/edit TOML.
 
-### Embedded web root
-
-`GET /` serves the committed Aestra UI build embedded at compile time: the app shell as
-`text/html; charset=utf-8`, each hashed build asset by exact path lookup, for example
-`/assets/index-*.js` as `application/javascript` and `/assets/index-*.css` as
-`text/css; charset=utf-8`, and the brand resources (`/aestra-logo-dark.svg` and
-`/aestra-favicon.svg` as `image/svg+xml`, `/aestra-favicon.ico` as `image/x-icon`). Every web response carries `Cache-Control: no-store` and an exact
-`Content-Length`. Any other `GET` outside `/v1` is looked up the same way; a path with no
-matching asset — which includes any `..` segment, since the lookup is exact-match — returns the
-standard 404 `route_not_found` problem. `/v1/*` routes are unaffected.
-
 ### Directory listing
 
-`GET /v1/fs?path=<absolute dir>` lists one directory so the UI can browse this
+`GET /v1/fs?path=<absolute dir>` lists one directory so API clients can browse this
 machine's folders for the project picker. The response is
 `{path, parent, entries}`: `path` is the directory's canonical absolute path,
 `parent` its canonical parent (`null` at the filesystem root), and `entries`
@@ -166,7 +155,7 @@ running jobs gain `started_at`; terminal jobs gain `finished_at`. Progress uses
 an owned atomic eight-byte sidecar during execution, avoiding rewrites of frozen
 inputs. Per-job owned OS file locks serialize start, progress, cancellation and
 terminal commit. A cancellation recorded before terminal commit wins over
-success or failure; a committed terminal outcome never changes. Client/browser
+success or failure; a committed terminal outcome never changes. Client
 disconnection never requests cancellation.
 
 Timeline evaluation checks cooperative cancellation immediately before each
@@ -351,8 +340,8 @@ authentication.
 
 ## Local discovery and process ownership
 
-`sls ui` selects the shared per-user server at `$HOME/.local/state/sls`,
-discovering or starting it automatically, and opens the browser UI.
+Online CLI commands select the shared per-user server at `$HOME/.local/state/sls`,
+discovering or starting it automatically. Bare invocation shows help without resource acquisition.
 `SLS_RUNTIME_DIR` selects an absolute alternate location for isolated sessions
 and tests. The runtime directory must be private (mode 0700); files inherit its
 protection. A symlink or a directory accessible to other users is rejected.
@@ -395,7 +384,7 @@ do not stop it. The child reports readiness over a pipe only after acquiring
 the lifetime lock, binding and publishing discovery. The parent waits at most
 five seconds, checks the published identity through HTTP and kills/reaps its
 child on startup failure. Service diagnostics are retained in `server.log`.
-Failed startup never opens a browser. A normal explicit shutdown removes
+A normal explicit shutdown removes
 discovery; after a crash the next startup validates and replaces stale
 discovery. Startup reclaims recognized files in old `projects-<UUID>` indexes
 and regular `server.pending` files in its private runtime namespace; symlink
@@ -411,7 +400,7 @@ first-party probe deadlines do not imply forced takeover of a slow service.
 
 ## Shutdown
 
-Closing a browser tab or the `sls ui` client leaves the service alive. `sls
+Closing the CLI leaves the service alive. `sls
 server shutdown` discovers an existing server without starting one, then calls
 the public shutdown route. A missing/stale service returns a nonzero failure.
 If any job is queued/running, shutdown returns 409 `server_busy` and leaves
@@ -423,17 +412,15 @@ restart.
 
 ## User surface
 
-The browser UI served at the web root and the CLI (`aestra`, with the `sls`
-alias) are co-equal frontends over the same public HTTP routes: the project
-picker (`/v1/fs`, `/v1/projects`), the scenario catalog and launch, the job list
-with progress and cancellation, and the dashboard/job inspection. On the CLI,
+The CLI (`aestra`, with the retained `sls` alias) controls the simulator over the shared
+loopback HTTP API. External clients use the same Project, Catalog, and Job routes.
 `aestra project init` initializes the local `.sls/` store offline, while
 `scenario ls`, `run`, `ps`, `inspect`, `wait`, `stop`, `server status`, and
 `server shutdown` drive the shared loopback server; `aestra plot` reads the
 job-owned CSV from the Project filesystem offline without contacting the server.
 The legacy TOML-submission `sls run`/`sls export` commands, the interactive
 monitor, and the corresponding HTTP routes are retired. External HTTP clients
-can drive the same public routes as the UI and CLI.
+can drive the same public routes as the CLI.
 
 Tests use independent private runtime/project directories, ephemeral ports,
 bounded readiness pipe/HTTP events, and owned process groups or joined server

@@ -1,11 +1,5 @@
 [workspace]
-members = [
-  "crates/sls-core",
-  "crates/sls-server",
-  "crates/sls-cli",
-  "crates/sls-tray",
-  "crates/sls-ui",
-]
+members = ["crates/sls-core", "crates/sls-server", "crates/sls-cli", "crates/sls-tray"]
 resolver = "3"
 
 [workspace.package]

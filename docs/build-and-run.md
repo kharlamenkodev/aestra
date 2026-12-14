@@ -2,8 +2,8 @@
 
 How to build the workspace and run the `aestra` executable (with the retained `sls` compatibility
 alias). The numerical engine and the loopback server are one Rust workspace; the server is started
-or discovered automatically, and both the CLI and the browser UI served at its web root are
-first-class frontends over the same shared server and Project store.
+or discovered automatically by online CLI commands over the shared Project store.
+Bare `aestra` shows help without starting resources.
 
 ## Prerequisites
 
@@ -11,9 +11,7 @@ first-class frontends over the same shared server and Project store.
 - Git and a native compiler/linker. On Debian/Ubuntu: `build-essential`.
 - Rust itself is managed by rustup; the exact toolchain is declared in `rust-toolchain.toml`.
 
-No Node.js or Python runtime is needed to build, install, or run `aestra` itself: the browser UI is
-committed as a built bundle and embedded in the binary at compile time. Node is required only for
-frontend development (`ui:*` tasks) and the Playwright browser tests. Python is used only by
+No Node.js or Python runtime is needed to build, install, or run `aestra`. Python is used only by
 offline reference/plotting scripts under `docs/science/reference/` and `docs/examples/` and is
 never part of `aestra`.
 
@@ -114,25 +112,25 @@ Both `aestra` and the legacy spelling `sls` accept the same commands; `aestra` i
 Pass `--project <path>` (accepted before or after the subcommand) to select a Project explicitly;
 otherwise the CLI discovers `.sls/` upward from the working directory.
 
-| Command                                                              | What it does                                                                       |
-| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `aestra` / `aestra ui`                                               | Start (or reuse) the shared server and open the Aestra UI in your default browser. |
-| `aestra project init`                                                | Initialize `.sls/` offline in an existing directory (reopens if present).          |
-| `aestra scenario ls [--json]`                                        | List the four bundled Scenarios from the shared server.                            |
-| `aestra run <scenario> [--detach] [--json\|--quiet]`                 | Launch a bundled Scenario as a Job; wait for completion unless `--detach`.         |
-| `aestra ps [--state <state>]`                                        | List the Project's Jobs and progress.                                              |
-| `aestra inspect <job-id> [--json]`                                   | Show one Job's lifecycle, frozen configuration, and Provenance.                    |
-| `aestra wait <job-id> [--progress]`                                  | Block until an existing Job reaches a terminal state.                              |
-| `aestra stop <job-id>`                                               | Request cooperative cancellation of a queued or running Job.                       |
-| `aestra plot <job-id> <spec.json> --format png\|svg --output <path>` | Render the Job's CSV Result offline through a Vega-Lite Plot spec.                 |
-| `aestra server status [--json]`                                      | Report whether a server is running without starting one.                           |
-| `aestra server shutdown`                                             | Stop the shared server explicitly (fails while Jobs are queued/running).           |
-| `aestra --help` / `aestra --version`                                 | Usage / version, side-effect free.                                                 |
+| Command                                                              | What it does                                                               |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `aestra`                                                             | Show CLI help without starting the server.                                 |
+| `aestra project init`                                                | Initialize `.sls/` offline in an existing directory (reopens if present).  |
+| `aestra scenario ls [--json]`                                        | List the four bundled Scenarios from the shared server.                    |
+| `aestra run <scenario> [--detach] [--json\|--quiet]`                 | Launch a bundled Scenario as a Job; wait for completion unless `--detach`. |
+| `aestra ps [--state <state>]`                                        | List the Project's Jobs and progress.                                      |
+| `aestra inspect <job-id> [--json]`                                   | Show one Job's lifecycle, frozen configuration, and Provenance.            |
+| `aestra wait <job-id> [--progress]`                                  | Block until an existing Job reaches a terminal state.                      |
+| `aestra stop <job-id>`                                               | Request cooperative cancellation of a queued or running Job.               |
+| `aestra plot <job-id> <spec.json> --format png\|svg --output <path>` | Render the Job's CSV Result offline through a Vega-Lite Plot spec.         |
+| `aestra server status [--json]`                                      | Report whether a server is running without starting one.                   |
+| `aestra server shutdown`                                             | Stop the shared server explicitly (fails while Jobs are queued/running).   |
+| `aestra --help` / `aestra --version`                                 | Usage / version, side-effect free.                                         |
 
 Attached `run` and `wait` exit 0 when the Job succeeds, 2 when it fails, and 3 when it is
 cancelled; progress is written to stderr and Job summaries/JSON to stdout. The earlier
 TOML-submission `sls run`/`sls export` commands and the interactive TUI monitor were superseded
-by server-owned Scenarios and the browser dashboard; the current `aestra run <scenario>` admits
+by server-owned Scenarios and the Scenario CLI; the current `aestra run <scenario>` admits
 only a bundled Catalog Scenario id. There are no `/result`, `/manifest`, or `/export` HTTP routes.
 
 ### Menu bar companion (macOS)
@@ -160,40 +158,6 @@ run on a real desktop Mac records one; none is invented here. Actual menu intera
 and accessibility acceptance is the manual procedure recorded in
 `.scratch/tray-icon/verification/macos-menu.md` and remains **pending**.
 
-### Aestra UI (browser)
-
-`aestra ui` (or `sls ui`) discovers or starts the shared server and opens your default browser at
-`http://localhost:8935` (it prints the address too). The same page is reachable any time the
-server is running — bookmark the address; it is stable. The server port is configurable: it reads
-the `SLS_PORT` environment variable, then `server.toml` in the runtime directory
-(`$HOME/.local/state/sls`, or `$SLS_RUNTIME_DIR`), then defaults to `8935`; `port = 0` keeps
-ephemeral binding. A port that is already taken fails startup with a readable error.
-
-The UI offers:
-
-- a project picker that browses this machine's directories (recents are remembered and
-  auto-reopened);
-- a Job list with state filters, live progress, and cancel;
-- the four bundled server-owned scenarios under **New Job**: **Move Away** (the committed
-  20 000-tick evaluation scenario), **Perpendicular Crossing** (the 30 000-tick
-  boresight-crossing template), **Two UEs** (20 000 ticks, one moving and one stationary UE,
-  40 000 independent observations) and **Throughput Falloff** (20 000 ticks, one UE moving
-  away while the downlink goodput falls from 6.1 Mbps to zero) — parameters are fixed in this
-  version;
-- a per-Job dashboard with timestamps, the frozen resolved configuration and provenance,
-  and a Copy Job ID button;
-- a Shutdown button (refused while jobs are active) and a connection banner with Retry.
-
-A succeeded run's result is the job-owned CSV file `.sls/jobs/<job-id>.csv` in the project
-directory — self-describing, one row per (tick, ue_id) observation with the ue_id identity
-column — which you read and plot offline; see
-[the first-Job example](examples/first-job/README.md) for an executed walkthrough with real
-Result plots and Provenance. Results are not served over HTTP, and the browser does not plot or
-download Result CSVs.
-
-Closing the tab never stops a running simulation; the server keeps working until
-`aestra server shutdown` or the UI's shutdown button stops it.
-
 ### Offline Result plotting
 
 `aestra plot` reads `<project>/.sls/jobs/<job-id>.csv` directly from the filesystem — it never
@@ -201,7 +165,7 @@ contacts or starts the shared server. It validates the Vega-Lite Plot spec again
 unit-bearing header (numeric measures on `x`/`y`, text dimensions for `color`/`detail` grouping and
 equality filters, plus range filters on numeric measures), then invokes the external `vl-convert`
 binary (`vl2png` or `vl2svg`).
-Ordinary simulation and the browser UI need no plotting dependency; `vl-convert` (pinned in
+Ordinary simulation needs no plotting dependency; `vl-convert` (pinned in
 `mise.toml` and installed by `mise install --locked`) is an optional tool dependency used only for
 offline plot rendering.
 
@@ -220,8 +184,7 @@ There are no per-test deadlines or stage-wide time budgets; tests run to complet
 ## Where the server lives
 
 The server listens on loopback for a single user; clients discover or start it via
-`$SLS_RUNTIME_DIR` (default `$HOME/.local/state/sls`). It also serves the Aestra UI at its web root
-(`http://localhost:<port>`), with `/v1/*` remaining the public HTTP API. Run records and results
-are stored per project under `.sls/`. Closing a browser tab or the CLI never stops the server or
-cancels submitted work — use `aestra server shutdown` (or the UI's shutdown button) for that. See
+`$SLS_RUNTIME_DIR` (default `$HOME/.local/state/sls`). The `/v1/*` routes are the public HTTP API; browser pages are not served. Run records and results
+are stored per project under `.sls/`. Closing the CLI never stops the server or
+cancels submitted work — use `aestra server shutdown` for that. See
 [server-api.md](api/server-api.md) for the HTTP API and lifecycle.

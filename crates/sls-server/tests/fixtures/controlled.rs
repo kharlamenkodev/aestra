@@ -423,7 +423,7 @@ impl ControlledBoot {
         });
         let thread = std::thread::spawn(move || {
             let home = tempfile::tempdir()?;
-            HttpService::with_evaluation(&path, evaluator, &sls_ui::StaticAssets, home.path())
+            HttpService::with_evaluation(&path, evaluator, home.path())
                 .serve(&mut Readiness::new(ready))
         });
         let lease = ServiceLease::new(runtime, thread, visits);

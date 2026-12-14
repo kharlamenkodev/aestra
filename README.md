@@ -24,8 +24,7 @@ Aestra's current version models one-gNodeB downlink experiments with antenna pat
 deterministic UMa LOS propagation, link budgets, and bounded PDSCH delivery; downlink-only
 operation is a current-version limitation rather than the project's permanent scope. The primary
 command is `aestra`, with `sls` retained as a compatibility alias over the same implementation,
-Project store, and shared server. The browser UI and macOS tray companion present the same Cell
-Mesh identity.
+Project store, and shared server. The CLI controls simulation Jobs through the shared server.
 
 **Contents:** [Install](#install) · [First Job](#first-job) · [Implemented models](#implemented-models-and-functions) ·
 [Worked example](#worked-example) · [Result workflow](#result-workflow) · [Current limitations](#current-limitations) ·
@@ -81,12 +80,12 @@ cargo install --path crates/sls-cli --locked --root "$HOME/.local"  # $HOME/.loc
 
 Both entry points run the same command implementation over the same Project store and shared
 loopback server, so existing scripts, Projects, Results, and runtime configuration continue to
-work. Node is needed only for frontend development and Playwright browser tests. The optional
+work. The optional
 `vl-convert` renderer (pinned in `mise.toml`) is used solely by the offline `aestra plot` command.
 
 ## First Job
 
-Both the **CLI** and the **browser UI** are first-class frontends over one shared loopback server
+The **CLI** controls Jobs over one shared loopback server
 (default `http://localhost:8935`, configurable via `SLS_PORT` or `server.toml`). Until a branded
 release is published, the prebuilt installer provides `sls` only, so substitute `sls` for `aestra`
 in these steps (or use the source install above). Run the CLI steps after installing, or substitute
@@ -120,14 +119,7 @@ Step 5 uses the Plot spec from a source checkout (or your own copy of the spec) 
 the optional `vl-convert` renderer (`mise install --locked`); prebuilt archives ship only the
 binaries and license notices.
 
-To use the **browser** instead, run `aestra` (or `aestra ui`, or `sls ui`): it starts or reuses the
-same server and opens the Aestra UI in your default browser. Pick the existing `~/aestra-demo`
-directory in the project picker, click **New Job**, choose one of the four bundled Scenarios — **Move Away**
-(`move-away`), **Perpendicular Crossing** (`perpendicular-crossing`), **Two UEs** (`two-ue`), or
-**Throughput Falloff** (`throughput-falloff`) — and follow live progress, the frozen resolved
-configuration, and Provenance. Work submitted in the browser appears in `aestra ps` and vice versa;
-closing the tab never stops the server or its Jobs. For full command and tray details, see
-[build and run](docs/build-and-run.md).
+Bare `aestra` displays command help without starting the server.
 
 ## Implemented models and functions
 
@@ -149,13 +141,8 @@ see [the science contracts](docs/science/) and [reference provenance](docs/scien
 ## Worked example
 
 The [first-Job example](docs/examples/first-job/README.md) records the exact commands, Job ids,
-configuration, units, and Provenance behind these captures. The screenshots below come from the
-implemented branded browser; the plot is generated offline by `aestra plot` from the completed
+configuration, units, and Provenance. The plot is generated offline from the recorded
 20 000-tick `move-away` Result (`b66c959c-2099-429b-8635-41bf73e2c8a9`).
-
-<img alt="Aestra New Job catalog with four bundled Scenarios and server-derived previews" src="docs/examples/first-job/browser-catalog.png" width="640">
-
-<img alt="Aestra Move Away dashboard showing live progress and the resolved configuration frozen at admission" src="docs/examples/first-job/browser-dashboard.png" width="640">
 
 In that run, one 4×4 geometric-steered gNodeB at `[0, 0, 25]` m serves one 1×1 UE moving from
 `[100, 0, 1.5]` m to `[200, 0, 1.5]` m at 10 m/s over 10 s (3.5 GHz, 46 dBm, 20 MHz, 290 K,
@@ -186,9 +173,9 @@ aestra plot <job-id> <spec.json> --format png|svg --output <path>
 The Plot spec is a Vega-Lite JSON document referencing Result field keys (`x`/`y` numeric measures,
 optional `color`/`detail` dimension grouping, and optional `filter`-only transforms); the CLI
 validates fields and units against the CSV header before invoking the external `vl-convert` binary.
-The numerical engine, server, and browser have no plotting dependency, and `vl-convert` (pinned via
-mise) is needed only to render plots. **Results are not served over HTTP**, and the browser UI does
-not plot or download Result CSVs.
+The numerical engine and server have no plotting dependency, and `vl-convert` (pinned via
+mise) is needed only to render plots. **Results are not served over HTTP**, and clients read
+Result CSVs from the Project filesystem.
 
 ## Current limitations
 
@@ -225,13 +212,12 @@ mise run test:smoke                     # quick real-executable readiness checks
 mise run ci                             # complete mandatory local gate (all 23 stages, incl. coverage)
 ```
 
-| Crate        | Responsibility                                                                                               |
-| ------------ | ------------------------------------------------------------------------------------------------------------ |
-| `sls-core`   | Numerical engine: antenna element/array response, orientation, UMa LOS path loss, link budget, PDSCH PHY     |
-| `sls-server` | Shared-server lifecycle, discovery, HTTP API, Project registration, job store, and embedded web root         |
-| `sls-cli`    | The `aestra` executable (with the `sls` alias): browser launch, Project/Catalog/Job commands, offline `plot` |
-| `sls-tray`   | macOS menu bar companion: read-only observation of one expected server boot and its Cell Mesh status menu    |
-| `sls-ui`     | The Aestra UI frontend (React + TypeScript), its committed build, and compile-time asset embedding           |
+| Crate        | Responsibility                                                                                            |
+| ------------ | --------------------------------------------------------------------------------------------------------- |
+| `sls-core`   | Numerical engine: antenna element/array response, orientation, UMa LOS path loss, link budget, PDSCH PHY  |
+| `sls-server` | Shared-server lifecycle, discovery, HTTP API, Project registration, job store, and HTTP API               |
+| `sls-cli`    | The `aestra` executable (with the `sls` alias): Project/Catalog/Job commands, offline `plot`              |
+| `sls-tray`   | macOS menu bar companion: read-only observation of one expected server boot and its Cell Mesh status menu |
 
 Packages are private (`publish = false`). The implemented HTTP contract is documented in
 [server-api.md](docs/api/server-api.md) and [openapi.yaml](docs/api/openapi.yaml). Visual identity,
