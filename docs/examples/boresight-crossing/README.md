@@ -34,7 +34,7 @@ against the shared server:
 
 ```sh
 aestra ui   # starts (or reuses) the shared server; `sls ui` is the same
-PORT=$(python3 -c "import json;print(json.load(open('$HOME/.local/state/sls/server.json'))['port'])")
+PORT=$(python3 -c "import json;print(json.load(open('$HOME/.local/state/aestra/server.json'))['port'])")
 PROJ=$(curl -s -X POST "http://127.0.0.1:$PORT/v1/projects" \
     -H 'Content-Type: application/json' -d '{"root":"/path/to/project"}' \
     | python3 -c "import json,sys;print(json.load(sys.stdin)['id'])")
@@ -42,10 +42,10 @@ JOB=$(curl -s -X POST "http://127.0.0.1:$PORT/v1/projects/$PROJ/scenarios/perpen
     -H 'Content-Type: application/json' -d '{}' \
     | python3 -c "import json,sys;print(json.load(sys.stdin)['id'])")
 # poll the job list until "succeeded", then plot the job-owned CSV result:
-/tmp/sls06-reference/bin/python plot.py /path/to/project/.sls/jobs/$JOB.csv   # -> snr-vs-lateral.png
+/tmp/sls06-reference/bin/python plot.py /path/to/project/.aestra/jobs/$JOB.csv   # -> snr-vs-lateral.png
 ```
 
-The result is the job-owned CSV in the project's `.sls/jobs/` store; it is never served over HTTP.
+The result is the job-owned CSV in the project's `.aestra/jobs/` store; it is never served over HTTP.
 See [../../science/reference/scenario/README.md](../../science/reference/scenario/README.md) for the full
 route and result contract.
 

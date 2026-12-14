@@ -657,7 +657,7 @@ impl CommandExercise for RunProbe<'_> {
         let project = tempfile::tempdir()?;
         let root = project.path().canonicalize()?;
         if self.store {
-            std::fs::create_dir(root.join(".sls"))?;
+            std::fs::create_dir(root.join(".aestra"))?;
         }
         let listener = Arc::new(tiny_http::Server::http("127.0.0.1:0")?);
         let port = listener.server_addr().to_ip().ok_or("TCP listener")?.port();
@@ -1059,7 +1059,7 @@ impl CommandExercise for PsProbe<'_> {
         let project = tempfile::tempdir()?;
         let root = project.path().canonicalize()?;
         if self.store {
-            std::fs::create_dir(root.join(".sls"))?;
+            std::fs::create_dir(root.join(".aestra"))?;
         }
         let listener = Arc::new(tiny_http::Server::http("127.0.0.1:0")?);
         let port = listener.server_addr().to_ip().ok_or("TCP listener")?.port();
@@ -1549,7 +1549,7 @@ impl CommandExercise for JobProbe<'_> {
         let project = tempfile::tempdir()?;
         let root = project.path().canonicalize()?;
         if self.store {
-            std::fs::create_dir(root.join(".sls"))?;
+            std::fs::create_dir(root.join(".aestra"))?;
         }
         let listener = Arc::new(tiny_http::Server::http("127.0.0.1:0")?);
         let port = listener.server_addr().to_ip().ok_or("TCP listener")?.port();
@@ -1914,7 +1914,7 @@ impl CommandExercise for WaitProbe<'_> {
         let project = tempfile::tempdir()?;
         let root = project.path().canonicalize()?;
         if self.store {
-            std::fs::create_dir(root.join(".sls"))?;
+            std::fs::create_dir(root.join(".aestra"))?;
         }
         let listener = Arc::new(tiny_http::Server::http("127.0.0.1:0")?);
         let port = listener.server_addr().to_ip().ok_or("TCP listener")?.port();
@@ -2167,7 +2167,7 @@ const PLOT_SPEC: &str = r#"{
   }
 }"#;
 
-/// An offline plot probe: a fixture project whose `.sls/` store optionally
+/// An offline plot probe: a fixture project whose `.aestra/` store optionally
 /// holds one job's Result, a bound Vega-Lite spec, and a live discovery
 /// record whose controlled listener proves the command never goes online.
 struct PlotProbe {
@@ -2192,7 +2192,7 @@ impl CommandExercise for PlotProbe {
         let project = tempfile::tempdir()?;
         let root = project.path().canonicalize()?;
         if self.store {
-            let jobs = root.join(".sls/jobs");
+            let jobs = root.join(".aestra/jobs");
             std::fs::create_dir_all(&jobs)?;
             std::fs::write(jobs.join(format!("{JOB}.csv")), PLOT_RESULT)?;
         }
@@ -2306,7 +2306,7 @@ fn refuses_a_plot_override_without_a_project_store() {
             .expect("observe the refused plot")
             .outcome,
         Outcome::Failed,
-        "a plot override without a .sls/ store must fail rather than render",
+        "a plot override without a .aestra/ store must fail rather than render",
     );
 }
 

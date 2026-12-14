@@ -80,7 +80,7 @@ impl Drop for OwnedServer {
                         && let Ok(project) = serde_json::from_slice::<serde_json::Value>(&bytes)
                         && let Some(root) = project["root"].as_str()
                     {
-                        let obstruction = std::path::Path::new(root).join(".sls/jobs");
+                        let obstruction = std::path::Path::new(root).join(".aestra/jobs");
                         if obstruction.is_file()
                             && let Err(cause) = std::fs::remove_file(&obstruction)
                         {

@@ -19,7 +19,7 @@ for inspection before launching a Job.
 _Avoid_: thumbnail, illustration, diagram.
 
 **Project**:
-A root directory marked by a `.sls/` store, owning that project's jobs and results; selected by its
+A root directory marked by a `.aestra/` store, owning that project's jobs and results; selected by its
 path.
 _Avoid_: workspace, folder.
 

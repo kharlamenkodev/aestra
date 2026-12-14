@@ -36,7 +36,7 @@ retired POST shapes are rejected before body parsing, content-type checks and
 record lookup. Non-API paths return the structured 404 route problem; no browser application is served.
 
 Projects are selected independently of server working directory. Canonical aliases share an ID;
-distinct roots have separate project-local `.sls/project.json` UUIDs. Metadata carries
+distinct roots have separate project-local `.aestra/project.json` UUIDs. Metadata carries
 `record_version: 1`, root and original creation time. Same-root identity survives client/service
 restart. Moving/copying an initialized store to a different canonical root fails with 422
 `invalid_project_root`; no migration/import policy is implied. Opening does not read/edit TOML.
@@ -235,7 +235,7 @@ UE identity, independent of node declaration order.
 
 ### The job-owned CSV result
 
-A succeeded job's result is exactly one file, `.sls/jobs/<job_id>.csv` in the
+A succeeded job's result is exactly one file, `.aestra/jobs/<job_id>.csv` in the
 opened project's store, written incrementally one row per (tick, ue_id) observation and read back by
 out-of-band consumers (including the milestone E2E and the offline plotting
 scripts). It is never served over HTTP. The file is self-describing:
@@ -264,13 +264,13 @@ incomplete table.
 
 ### Persisted run schema and recovery
 
-`.sls/jobs/<job UUID>` stores one schema-1 complete JSON record: original
+`.aestra/jobs/<job UUID>` stores one schema-1 complete JSON record: original
 job/project/submitting-boot IDs, admission sequence, lifecycle metadata, the
 complete resolved configuration and model/spec/reference provenance. A timeline
 job persists only the checked observation-count summary `{"rows": N}` as its
 result, where N is the admitted tick count times the frozen UE count, because
 its rows are appended per (tick, ue_id) observation to the job-owned
-`.sls/jobs/<job UUID>.csv` during execution; `finish` stores the summary in the
+`.aestra/jobs/<job UUID>.csv` during execution; `finish` stores the summary in the
 record and the full table lives only in the CSV. Scenario-launched records additionally carry the optional
 top-level `scenario_id` and `scenario_label` fields.
 
@@ -340,9 +340,9 @@ authentication.
 
 ## Local discovery and process ownership
 
-Online CLI commands select the shared per-user server at `$HOME/.local/state/sls`,
+Online CLI commands select the shared per-user server at `$HOME/.local/state/aestra`,
 discovering or starting it automatically. Bare invocation shows help without resource acquisition.
-`SLS_RUNTIME_DIR` selects an absolute alternate location for isolated sessions
+`AESTRA_RUNTIME_DIR` selects an absolute alternate location for isolated sessions
 and tests. The runtime directory must be private (mode 0700); files inherit its
 protection. A symlink or a directory accessible to other users is rejected.
 
@@ -354,7 +354,7 @@ PID files.
 
 `server.json` contains `api_major: 1`, a boot UUID, an optional informational
 OS PID and a nonzero port. A new listener binds `127.0.0.1:<port>`; the port
-is selected by the `SLS_PORT` environment variable, then the `server.toml`
+is selected by the `AESTRA_PORT` environment variable, then the `server.toml`
 file in the runtime directory, then the default `8935`; `port = 0` keeps
 ephemeral binding. A bind conflict fails startup with an error naming the port
 and where to change it; there is no silent fallback. The record is published by
@@ -388,7 +388,7 @@ A normal explicit shutdown removes
 discovery; after a crash the next startup validates and replaces stale
 discovery. Startup reclaims recognized files in old `projects-<UUID>` indexes
 and regular `server.pending` files in its private runtime namespace; symlink
-roots and names outside that reserved namespace are left alone. Project `.sls/`
+roots and names outside that reserved namespace are left alone. Project `.aestra/`
 stores are never recursively reclaimed.
 
 The pinned `tiny_http` 0.12.0 response implementation already treats broken
@@ -414,7 +414,7 @@ restart.
 
 The CLI (`aestra`, with the retained `sls` alias) controls the simulator over the shared
 loopback HTTP API. External clients use the same Project, Catalog, and Job routes.
-`aestra project init` initializes the local `.sls/` store offline, while
+`aestra project init` initializes the local `.aestra/` store offline, while
 `scenario ls`, `run`, `ps`, `inspect`, `wait`, `stop`, `server status`, and
 `server shutdown` drive the shared loopback server; `aestra plot` reads the
 job-owned CSV from the Project filesystem offline without contacting the server.

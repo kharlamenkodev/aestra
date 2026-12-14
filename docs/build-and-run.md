@@ -67,16 +67,16 @@ Before extracting or replacing any file, the installer checks the exact archive 
 entry, or checksum mismatch exits nonzero without modifying the prefix or reporting success. Only
 after verification does it extract into a private staging directory, check that the promised
 executables and notices are present, and install them into `~/.local/bin` (override the prefix with
-`SLS_INSTALL_DIR`). If that directory is not on `PATH`, the installer appends the export line once
+`AESTRA_INSTALL_DIR`). If that directory is not on `PATH`, the installer appends the export line once
 when the user's `.bashrc` or `.zshrc` already exists, and otherwise prints the line for the user to
 add manually. Re-running the same command updates the commands in place without relocating
-Projects, Results, or runtime configuration (`$SLS_RUNTIME_DIR`, default `~/.local/state/sls`).
+Projects, Results, or runtime configuration (`$AESTRA_RUNTIME_DIR`, default `~/.local/state/aestra`).
 
 The release workflow builds both binaries and runs `.config/ci/package-release.sh` to stage
 `aestra-<target>.tar.gz` and its per-archive `.sha256` file; the publish job then concatenates the
 per-archive files into the aggregated `sha256sums.txt`. Uploading those assets happens only when a
 tag-triggered release is published. For offline checks,
-`SLS_RELEASE_API_URL` and `SLS_RELEASE_DOWNLOAD_BASE` point the installer at a local release
+`AESTRA_RELEASE_API_URL` and `AESTRA_RELEASE_DOWNLOAD_BASE` point the installer at a local release
 fixture. Prebuilt archives are attached to each
 [release](https://github.com/kharlamenkodev/system-level-simulator/releases) when published.
 
@@ -106,26 +106,26 @@ runtime configuration.
 
 All commands share one loopback server per user, discovered or started automatically. The server
 owns the four bundled scenarios and stores each project's run records and results under that
-project's `.sls/` directory.
+project's `.aestra/` directory.
 
 Both `aestra` and the legacy spelling `sls` accept the same commands; `aestra` is shown below.
 Pass `--project <path>` (accepted before or after the subcommand) to select a Project explicitly;
-otherwise the CLI discovers `.sls/` upward from the working directory.
+otherwise the CLI discovers `.aestra/` upward from the working directory.
 
-| Command                                                              | What it does                                                               |
-| -------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `aestra`                                                             | Show CLI help without starting the server.                                 |
-| `aestra project init`                                                | Initialize `.sls/` offline in an existing directory (reopens if present).  |
-| `aestra scenario ls [--json]`                                        | List the four bundled Scenarios from the shared server.                    |
-| `aestra run <scenario> [--detach] [--json\|--quiet]`                 | Launch a bundled Scenario as a Job; wait for completion unless `--detach`. |
-| `aestra ps [--state <state>]`                                        | List the Project's Jobs and progress.                                      |
-| `aestra inspect <job-id> [--json]`                                   | Show one Job's lifecycle, frozen configuration, and Provenance.            |
-| `aestra wait <job-id> [--progress]`                                  | Block until an existing Job reaches a terminal state.                      |
-| `aestra stop <job-id>`                                               | Request cooperative cancellation of a queued or running Job.               |
-| `aestra plot <job-id> <spec.json> --format png\|svg --output <path>` | Render the Job's CSV Result offline through a Vega-Lite Plot spec.         |
-| `aestra server status [--json]`                                      | Report whether a server is running without starting one.                   |
-| `aestra server shutdown`                                             | Stop the shared server explicitly (fails while Jobs are queued/running).   |
-| `aestra --help` / `aestra --version`                                 | Usage / version, side-effect free.                                         |
+| Command                                                              | What it does                                                                 |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `aestra`                                                             | Show CLI help without starting the server.                                   |
+| `aestra project init`                                                | Initialize `.aestra/` offline in an existing directory (reopens if present). |
+| `aestra scenario ls [--json]`                                        | List the four bundled Scenarios from the shared server.                      |
+| `aestra run <scenario> [--detach] [--json\|--quiet]`                 | Launch a bundled Scenario as a Job; wait for completion unless `--detach`.   |
+| `aestra ps [--state <state>]`                                        | List the Project's Jobs and progress.                                        |
+| `aestra inspect <job-id> [--json]`                                   | Show one Job's lifecycle, frozen configuration, and Provenance.              |
+| `aestra wait <job-id> [--progress]`                                  | Block until an existing Job reaches a terminal state.                        |
+| `aestra stop <job-id>`                                               | Request cooperative cancellation of a queued or running Job.                 |
+| `aestra plot <job-id> <spec.json> --format png\|svg --output <path>` | Render the Job's CSV Result offline through a Vega-Lite Plot spec.           |
+| `aestra server status [--json]`                                      | Report whether a server is running without starting one.                     |
+| `aestra server shutdown`                                             | Stop the shared server explicitly (fails while Jobs are queued/running).     |
+| `aestra --help` / `aestra --version`                                 | Usage / version, side-effect free.                                           |
 
 Attached `run` and `wait` exit 0 when the Job succeeds, 2 when it fails, and 3 when it is
 cancelled; progress is written to stderr and Job summaries/JSON to stdout. The earlier
@@ -135,7 +135,7 @@ only a bundled Catalog Scenario id. There are no `/result`, `/manifest`, or `/ex
 
 ### Offline Result plotting
 
-`aestra plot` reads `<project>/.sls/jobs/<job-id>.csv` directly from the filesystem — it never
+`aestra plot` reads `<project>/.aestra/jobs/<job-id>.csv` directly from the filesystem — it never
 contacts or starts the shared server. It validates the Vega-Lite Plot spec against the CSV's
 unit-bearing header (numeric measures on `x`/`y`, text dimensions for `color`/`detail` grouping and
 equality filters, plus range filters on numeric measures), then invokes the external `vl-convert`
@@ -156,10 +156,17 @@ mise run test:smoke     # quick real-executable readiness checks
 There are no per-test deadlines or stage-wide time budgets; tests run to completion. See
 [development.md](development.md) for the full task list.
 
+## Breaking storage and configuration change
+
+Projects use `.aestra/` and environment overrides use `AESTRA_*`. The default runtime is
+`~/.local/state/aestra`. The previous `.sls/` store, legacy runtime directory, and `SLS_*`
+overrides are not fallback inputs. Old files remain untouched; initialization creates a new
+Aestra store rather than importing or copying historical Jobs and Results.
+
 ## Where the server lives
 
 The server listens on loopback for a single user; clients discover or start it via
-`$SLS_RUNTIME_DIR` (default `$HOME/.local/state/sls`). The `/v1/*` routes are the public HTTP API; browser pages are not served. Run records and results
-are stored per project under `.sls/`. Closing the CLI never stops the server or
+`$AESTRA_RUNTIME_DIR` (default `$HOME/.local/state/aestra`). The `/v1/*` routes are the public HTTP API; browser pages are not served. Run records and results
+are stored per project under `.aestra/`. Closing the CLI never stops the server or
 cancels submitted work — use `aestra server shutdown` for that. See
 [server-api.md](api/server-api.md) for the HTTP API and lifecycle.

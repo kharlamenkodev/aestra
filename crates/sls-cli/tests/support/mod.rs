@@ -30,7 +30,7 @@ impl Observation for Workflow<'_> {
     fn observe(&self) -> Result<serde_json::Value, Failure> {
         let mut space = tempfile::Builder::new();
         space.prefix("sls owned workflow ");
-        let directory = match std::env::var_os("SLS_TEST_RUNTIME_ROOT") {
+        let directory = match std::env::var_os("AESTRA_TEST_RUNTIME_ROOT") {
             Some(root) => space.tempdir_in(root)?,
             None => space.tempdir()?,
         };
@@ -129,8 +129,8 @@ impl<'a> Process<'a> {
         let mut command = Command::new(self.executable);
         command
             .args(self.arguments)
-            .env("SLS_RUNTIME_DIR", self.runtime)
-            .env_remove("SLS_PORT")
+            .env("AESTRA_RUNTIME_DIR", self.runtime)
+            .env_remove("AESTRA_PORT")
             .current_dir(self.project)
             .process_group(0);
         Ok(command)

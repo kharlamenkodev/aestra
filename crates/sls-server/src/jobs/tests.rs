@@ -22,7 +22,7 @@ impl StateTrial {
         Self { moment, field }
     }
     fn observation(&self) -> Result<Value, Failure> {
-        let directory = match std::env::var_os("SLS_TEST_RUNTIME_ROOT") {
+        let directory = match std::env::var_os("AESTRA_TEST_RUNTIME_ROOT") {
             Some(root) => tempfile::tempdir_in(root)?,
             None => tempfile::tempdir()?,
         };
@@ -455,7 +455,7 @@ fn rejects_a_missing_server_owned_ue_count() {
 /// One ordering store outside the job directory, so recovery's directory scan
 /// sees only job-owned artifacts.
 fn ordering_space() -> Result<tempfile::TempDir, Failure> {
-    match std::env::var_os("SLS_TEST_RUNTIME_ROOT") {
+    match std::env::var_os("AESTRA_TEST_RUNTIME_ROOT") {
         Some(root) => tempfile::tempdir_in(root).map_err(|cause| cause.into()),
         None => tempfile::tempdir().map_err(|cause| cause.into()),
     }
@@ -481,7 +481,7 @@ fn submit_isolated(
 }
 
 fn scenario_records() -> (tempfile::TempDir, crate::record_schema::ObservationSchemas) {
-    let directory = match std::env::var_os("SLS_TEST_RUNTIME_ROOT") {
+    let directory = match std::env::var_os("AESTRA_TEST_RUNTIME_ROOT") {
         Some(root) => tempfile::tempdir_in(root).expect("owned store space"),
         None => tempfile::tempdir().expect("owned store space"),
     };

@@ -151,8 +151,8 @@ impl HostLifetime for ChildHost {
 fn hosts_a_controlled_service_until_explicit_shutdown() {
     assert_eq!(
         ChildHost::new(
-            std::env::var_os("SLS_RECORD_FIXTURE_RUNTIME").map(PathBuf::from),
-            std::env::var_os("SLS_RECORD_FIXTURE_GATE").map(PathBuf::from)
+            std::env::var_os("AESTRA_RECORD_FIXTURE_RUNTIME").map(PathBuf::from),
+            std::env::var_os("AESTRA_RECORD_FIXTURE_GATE").map(PathBuf::from)
         )
         .finish()
         .expect("serve the owned fixture process or exercise its shutdown"),
@@ -178,13 +178,13 @@ impl<'a> ProcessBoot<'a> {
                 "--format",
                 "terse",
             ])
-            .env("SLS_RECORD_FIXTURE_RUNTIME", self.runtime)
-            .env_remove("SLS_PORT")
-            .env_remove("SLS_RECORD_FIXTURE_GATE")
+            .env("AESTRA_RECORD_FIXTURE_RUNTIME", self.runtime)
+            .env_remove("AESTRA_PORT")
+            .env_remove("AESTRA_RECORD_FIXTURE_GATE")
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
         if let Some(gate) = self.gate {
-            command.env("SLS_RECORD_FIXTURE_GATE", gate);
+            command.env("AESTRA_RECORD_FIXTURE_GATE", gate);
         }
         let child = command.spawn()?;
         let mut owned = OwnedBoot::new(child, None, None);
@@ -383,7 +383,7 @@ impl PersistenceObservation for InterruptedRun {
         ]
         .contains(&self.pointer)
         {
-            let job_directory = root.join(".sls/jobs");
+            let job_directory = root.join(".aestra/jobs");
             let denied = DeniedWrites::new(&job_directory).apply()?;
             let (status, _) =
                 new.client()
@@ -416,7 +416,7 @@ impl PersistenceObservation for InterruptedRun {
                 .as_u64()
                 .ok_or("total points missing")?;
             std::fs::write(
-                root.join(".sls/jobs").join(format!(
+                root.join(".aestra/jobs").join(format!(
                     "{}.progress",
                     running["id"].as_str().ok_or("running ID missing")?
                 )),
@@ -786,7 +786,7 @@ impl DamagedArchive {
             serde_json::from_str(include_str!("../fixtures/persisted-element.json"))?;
         record["project_id"] = project["id"].clone();
         let path = root
-            .join(".sls/jobs")
+            .join(".aestra/jobs")
             .join(record["id"].as_str().ok_or("fixture ID missing")?);
         std::fs::write(&path, serde_json::to_vec(&record)?)?;
         first.stop(false)?;
@@ -812,7 +812,7 @@ impl DamagedArchive {
             }
             std::fs::write(&path, serde_json::to_vec(&record)?)?;
         } else if self.pointer == "unknown_file" {
-            std::fs::write(root.join(".sls/jobs/unknown.bin"), "unrecognized record")?;
+            std::fs::write(root.join(".aestra/jobs/unknown.bin"), "unrecognized record")?;
         } else if self.pointer == "foreign" {
             record["project_id"] = json!(uuid::Uuid::new_v4());
             std::fs::write(&path, serde_json::to_vec(&record)?)?;
@@ -839,7 +839,7 @@ impl DamagedArchive {
         };
         std::fs::write(&path, original_bytes)?;
         if self.pointer == "unknown_file" {
-            std::fs::remove_file(root.join(".sls/jobs/unknown.bin"))?;
+            std::fs::remove_file(root.join(".aestra/jobs/unknown.bin"))?;
         }
         second.stop(false)?;
         Ok(problem)
@@ -940,17 +940,18 @@ impl ProjectIdentity {
                 let mut changed = original.clone();
                 changed["record_version"] = json!(99);
                 std::fs::write(
-                    root.join(".sls/project.json"),
+                    root.join(".aestra/project.json"),
                     serde_json::to_vec(&changed)?,
                 )?;
                 root.clone()
             }
             "metadata_json" => {
-                std::fs::write(root.join(".sls/project.json"), "{")?;
+                std::fs::write(root.join(".aestra/project.json"), "{")?;
                 root.clone()
             }
             "scoped_cleanup" => {
-                let retained = runtime.join("projects-9cc445d9-985f-4f66-bcbc-82211cc130c9/.sls");
+                let retained =
+                    runtime.join("projects-9cc445d9-985f-4f66-bcbc-82211cc130c9/.aestra");
                 std::fs::create_dir_all(&retained)?;
                 std::fs::write(retained.join("evidence"), "retain durable evidence")?;
                 root.clone()
@@ -963,9 +964,9 @@ impl ProjectIdentity {
                 .client()
                 .exchange("POST", "/v1/projects", Some(&json!({"root":selected})))?;
         let observed = if self.operation == "scoped_cleanup" {
-            Value::String(std::fs::read_to_string(
-                runtime.join("projects-9cc445d9-985f-4f66-bcbc-82211cc130c9/.sls/evidence"),
-            )?)
+            Value::String(std::fs::read_to_string(runtime.join(
+                "projects-9cc445d9-985f-4f66-bcbc-82211cc130c9/.aestra/evidence",
+            ))?)
         } else if ["moved", "metadata_version", "metadata_json"].contains(&self.operation) {
             json!(status)
         } else {
@@ -1237,9 +1238,9 @@ impl PersistedDistance {
         let mut record: Value =
             serde_json::from_str(include_str!("../fixtures/persisted-distance.json"))?;
         record["project_id"] = project["id"].clone();
-        std::fs::create_dir_all(root.join(".sls/jobs"))?;
+        std::fs::create_dir_all(root.join(".aestra/jobs"))?;
         let path = root
-            .join(".sls/jobs")
+            .join(".aestra/jobs")
             .join(record["id"].as_str().ok_or("fixture ID missing")?);
         std::fs::write(&path, serde_json::to_vec(&record)?)?;
         let job_path = format!(
@@ -1297,7 +1298,7 @@ impl InterruptedLegacyTimeline {
         let mut record: Value =
             serde_json::from_str(include_str!("../fixtures/persisted-timeline.json"))?;
         record["project_id"] = project["id"].clone();
-        let jobs = root.join(".sls/jobs");
+        let jobs = root.join(".aestra/jobs");
         std::fs::create_dir_all(&jobs)?;
         let id = record["id"]
             .as_str()
@@ -1392,7 +1393,7 @@ impl RetainedCsv {
             .to_owned();
         let job_path = format!("{base}/jobs/{id}");
         TerminalRead::new(&first.client(), &job_path).record()?;
-        let csv_path = root.join(".sls/jobs").join(format!("{id}.csv"));
+        let csv_path = root.join(".aestra/jobs").join(format!("{id}.csv"));
         let before = std::fs::read_to_string(&csv_path)?;
         first.stop(false)?;
         let second = ProcessBoot::new(&runtime, None).launch()?;
@@ -1493,18 +1494,18 @@ impl<'a> MissingIdentity<'a> {
         let mut record: Value = serde_json::from_slice(self.record)?;
         record["project_id"] = project["id"].clone();
         std::fs::write(
-            root.join(".sls/jobs")
+            root.join(".aestra/jobs")
                 .join(record["id"].as_str().ok_or("fixture ID missing")?),
             serde_json::to_vec(&record)?,
         )?;
         first.stop(false)?;
-        std::fs::remove_file(root.join(".sls/project.json"))?;
+        std::fs::remove_file(root.join(".aestra/project.json"))?;
         let second = ProcessBoot::new(&runtime, None).launch()?;
         let (status, _) =
             second
                 .client()
                 .exchange("POST", "/v1/projects", Some(&json!({"root":root})))?;
-        let metadata = match std::fs::read(root.join(".sls/project.json")) {
+        let metadata = match std::fs::read(root.join(".aestra/project.json")) {
             Ok(bytes) => Some(serde_json::from_slice(&bytes)?),
             Err(cause) if cause.kind() == std::io::ErrorKind::NotFound => None,
             Err(cause) => return Err(cause.into()),

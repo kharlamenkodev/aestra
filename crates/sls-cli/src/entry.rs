@@ -20,15 +20,6 @@ impl Entry {
             home,
         }
     }
-
-    /// Bind the selected action with the current process environment inputs.
-    pub fn from_environment(action: Action) -> Self {
-        Self::new(
-            action,
-            std::env::var_os("SLS_RUNTIME_DIR").map(Into::into),
-            std::env::var_os("HOME").map(Into::into),
-        )
-    }
 }
 
 impl Execution for Entry {

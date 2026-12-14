@@ -391,7 +391,7 @@ impl ControlledBoot {
         }
     }
     fn launch(&self) -> Result<ControlledServer, Failure> {
-        let runtime = if let Some(root) = std::env::var_os("SLS_TEST_RUNTIME_ROOT") {
+        let runtime = if let Some(root) = std::env::var_os("AESTRA_TEST_RUNTIME_ROOT") {
             tempfile::tempdir_in(root)?
         } else {
             tempfile::tempdir()?
@@ -492,7 +492,7 @@ impl Drop for ServiceLease {
                         && let Ok(metadata) = serde_json::from_slice::<Value>(&bytes)
                         && let Some(root) = metadata["root"].as_str()
                         && let Ok(entries) =
-                            std::fs::read_dir(std::path::Path::new(root).join(".sls/jobs"))
+                            std::fs::read_dir(std::path::Path::new(root).join(".aestra/jobs"))
                     {
                         for entry in entries.flatten() {
                             if entry.path().extension().is_some() {
@@ -621,7 +621,7 @@ impl ControlledServer {
     fn artifact_exists(&self, project: usize, job: &Value) -> Result<bool, Failure> {
         Ok(self._projects[project]
             .path()
-            .join(".sls/jobs")
+            .join(".aestra/jobs")
             .join(format!(
                 "{}.csv",
                 job["id"].as_str().ok_or("job ID missing")?

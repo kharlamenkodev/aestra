@@ -17,6 +17,7 @@ mod lifecycle;
 mod plot;
 mod scenario;
 mod stopped;
+mod storage;
 use conflict::{ConflictObservation, HeldPort};
 use stopped::StoppedService;
 #[path = "../support/commands.rs"]

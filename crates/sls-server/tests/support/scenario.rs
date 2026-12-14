@@ -128,7 +128,7 @@ impl RunningService {
 impl Drop for RunningService {
     fn drop(&mut self) {
         for root in &self.roots {
-            let jobs = root.path().join(".sls/jobs");
+            let jobs = root.path().join(".aestra/jobs");
             let Ok(entries) = std::fs::read_dir(&jobs) else {
                 continue;
             };
@@ -158,7 +158,7 @@ impl Drop for RunningService {
         let deadline = Instant::now() + Duration::from_secs(60);
         'awaiting: loop {
             for root in &self.roots {
-                let jobs = root.path().join(".sls/jobs");
+                let jobs = root.path().join(".aestra/jobs");
                 let Ok(entries) = std::fs::read_dir(&jobs) else {
                     continue;
                 };
@@ -208,7 +208,7 @@ impl OwnedProject {
             project: self.id.clone(),
             http: self.http.clone(),
             id: id.to_owned(),
-            jobs: self.root.path().join(".sls/jobs"),
+            jobs: self.root.path().join(".aestra/jobs"),
         })
     }
 

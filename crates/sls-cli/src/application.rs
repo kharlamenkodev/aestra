@@ -92,7 +92,7 @@ impl Execution for Application {
             Action::Serve => {
                 let service = HttpService::with_port(
                     &self.runtime,
-                    std::env::var_os("SLS_PORT"),
+                    std::env::var_os("AESTRA_PORT"),
                     self.home
                         .as_deref()
                         .ok_or("HOME must be set to serve the file listing")?,

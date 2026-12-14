@@ -7,12 +7,13 @@
   },
   "excludes": [
     "**/target/**",
-    "**/.sls/**",
+    "**/.aestra/**",
     "**/Cargo.lock",
     "**/mise.lock",
     "**/node_modules/**",
     "**/package-lock.json",
-    "**/.scratch/**"
+    "**/.scratch/**",
+    "**/.sls/**"
   ],
   "plugins": [
     "https://github.com/dprint/dprint-plugin-json/releases/download/0.26.0/plugin.wasm@9abcd6eb43b3d04655649090c2e7ad14948da6acfe0374cb47ccd9eb3c48903d",

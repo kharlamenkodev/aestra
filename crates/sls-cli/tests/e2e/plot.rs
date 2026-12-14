@@ -89,7 +89,7 @@ impl<'a> PlotRun<'a> {
         let project = tempfile::Builder::new()
             .prefix("sls plot project ")
             .tempdir()?;
-        let jobs = project.path().join(".sls/jobs");
+        let jobs = project.path().join(".aestra/jobs");
         std::fs::create_dir_all(&jobs)?;
         std::fs::write(jobs.join(format!("{JOB}.csv")), self.result)?;
         std::fs::write(project.path().join("plot.vl.json"), self.spec)?;

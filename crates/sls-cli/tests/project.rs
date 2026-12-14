@@ -60,7 +60,7 @@ impl SeededProject {
             project: tempfile::tempdir()?,
             runtime: tempfile::tempdir()?,
         };
-        std::fs::create_dir(project.root()?.join(".sls"))?;
+        std::fs::create_dir(project.root()?.join(".aestra"))?;
         let identity = serde_json::json!({
             "record_version": 1,
             "id": "6a1e4c07-3b95-4d2f-8a61-9c0e7d5b3f28",
@@ -68,7 +68,7 @@ impl SeededProject {
             "created_at": "2026-01-02T03:04:05Z",
         });
         std::fs::write(
-            project.root()?.join(".sls/project.json"),
+            project.root()?.join(".aestra/project.json"),
             serde_json::to_vec(&identity)?,
         )?;
         Ok(project)
@@ -95,7 +95,7 @@ impl Evidence<Vec<String>> for StoreEntries {
     fn observed(&self) -> Result<Vec<String>, Failure> {
         let project = FreshProject.compose()?;
         project.command().execute()?;
-        Entries::new(project.root()?.join(".sls")).sorted()
+        Entries::new(project.root()?.join(".aestra")).sorted()
     }
 }
 struct RuntimeFootprint;
@@ -118,8 +118,9 @@ impl Evidence<String> for PreservedIdentity {
         let project = SeededProject.compose()?;
         project.command().execute()?;
         project.command().execute()?;
-        let identity: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(project.root()?.join(".sls/project.json"))?)?;
+        let identity: serde_json::Value = serde_json::from_slice(&std::fs::read(
+            project.root()?.join(".aestra/project.json"),
+        )?)?;
         Ok(identity["id"]
             .as_str()
             .ok_or("project ID missing")?

@@ -66,7 +66,7 @@ impl<'a> ProjectInitialization<'a> {
 impl Initialize for ProjectInitialization<'_> {
     fn initialize(&self) -> Result<Initialization, Failure> {
         let canonical = ProjectDirectory::new(self.root).canonical()?;
-        let store = canonical.join(".sls");
+        let store = canonical.join(".aestra");
         std::fs::create_dir_all(&store)?;
         let path = store.join("project.json");
         let initialization = match std::fs::read(&path) {
@@ -214,7 +214,7 @@ mod tests {
         }
         fn record(&self) -> Result<Record, Failure> {
             Ok(serde_json::from_slice(&std::fs::read(
-                self.root.join(".sls/project.json"),
+                self.root.join(".aestra/project.json"),
             )?)?)
         }
     }
@@ -233,7 +233,7 @@ mod tests {
         fn compose(&self) -> Result<Store, Failure> {
             let directory = tempfile::tempdir()?;
             let root = directory.path().canonicalize()?.join("project");
-            std::fs::create_dir_all(root.join(".sls"))?;
+            std::fs::create_dir_all(root.join(".aestra"))?;
             let identity = serde_json::json!({
                 "record_version": 1,
                 "id": "0f3c9a52-7d1e-4b6a-9c8d-2e5f1a4b7c9d",
@@ -241,7 +241,7 @@ mod tests {
                 "created_at": "2026-01-02T03:04:05Z",
             });
             std::fs::write(
-                root.join(".sls/project.json"),
+                root.join(".aestra/project.json"),
                 serde_json::to_vec(&identity)?,
             )?;
             Ok(Store { directory, root })
@@ -273,7 +273,7 @@ mod tests {
     impl Evidence<Vec<String>> for StoreEntries {
         fn observed(&self) -> Result<Vec<String>, Failure> {
             let store = InitializedStore.compose()?;
-            let mut entries = std::fs::read_dir(store.root.join(".sls"))?
+            let mut entries = std::fs::read_dir(store.root.join(".aestra"))?
                 .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
                 .collect::<Result<Vec<String>, Failure>>()?;
             entries.sort();
@@ -310,7 +310,7 @@ mod tests {
             let store = SeededStore.compose()?;
             ProjectInitialization::new(&store.root).initialize()?;
             let identity: serde_json::Value =
-                serde_json::from_slice(&std::fs::read(store.root.join(".sls/project.json"))?)?;
+                serde_json::from_slice(&std::fs::read(store.root.join(".aestra/project.json"))?)?;
             Ok(identity["id"]
                 .as_str()
                 .ok_or("project ID missing")?

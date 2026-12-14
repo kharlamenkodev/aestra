@@ -132,7 +132,7 @@ impl Observation for MixedCompletion {
             "preserved_revision": during["provenance"]["model_revision"],
             "wait_exit": wait_exit,
             "terminal_state": terminal["state"],
-            "result_csv": space.project().join(format!(".sls/jobs/{job}.csv")).is_file(),
+            "result_csv": space.project().join(format!(".aestra/jobs/{job}.csv")).is_file(),
             "plot_png_signature": plotted,
             "shutdown_exit": shutdown.status.code(),
         }))

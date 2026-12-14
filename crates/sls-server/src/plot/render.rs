@@ -74,7 +74,7 @@ impl<'a> OfflinePlot<'a> {
     fn csv(&self) -> Result<PathBuf, Failure> {
         let id = Uuid::parse_str(self.job)
             .map_err(|_| format!("job id `{}` is not a valid UUID", self.job))?;
-        Ok(self.project.join(".sls/jobs").join(format!("{id}.csv")))
+        Ok(self.project.join(".aestra/jobs").join(format!("{id}.csv")))
     }
     /// The job-owned Result, read out-of-band exactly as the milestone tests do.
     fn result(&self) -> Result<CsvResult, Failure> {

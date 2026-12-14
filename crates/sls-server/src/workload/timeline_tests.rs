@@ -226,7 +226,7 @@ impl Scenario {
         scenario
     }
     fn stored(&self) -> Stored {
-        let space = match std::env::var_os("SLS_TEST_RUNTIME_ROOT") {
+        let space = match std::env::var_os("AESTRA_TEST_RUNTIME_ROOT") {
             Some(root) => tempfile::tempdir_in(root).expect("owned store space"),
             None => tempfile::tempdir().expect("owned store space"),
         };

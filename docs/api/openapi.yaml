@@ -224,7 +224,7 @@ paths:
             schema:
               $ref: "#/components/schemas/OpenProjectRequest"
       description: Canonical existing absolute root; identity is stable within a boot. 201 on first registration,
-        200 when reopening. No project configuration or .sls data is written by this build.
+        200 when reopening. No project configuration or .aestra data is written by this build.
   /v1/projects/{project_id}:
     get:
       operationId: getProject

@@ -25,8 +25,8 @@ impl<'a> Invocation<'a> {
         let runtime = project.path().join("runtime");
         let output = Command::new(env!("CARGO_BIN_EXE_aestra"))
             .args(self.arguments)
-            .env("SLS_RUNTIME_DIR", &runtime)
-            .env("SLS_PORT", "0")
+            .env("AESTRA_RUNTIME_DIR", &runtime)
+            .env("AESTRA_PORT", "0")
             .env_remove("HOME")
             .current_dir(project.path())
             .output()?;

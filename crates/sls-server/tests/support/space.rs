@@ -22,7 +22,7 @@ impl TemporaryStorage for RuntimeSpace<'_> {
         // A runtime directory must be private (0700); the default 0o777
         // inherits the umask, which on some hosts leaves group/other bits.
         builder.permissions(std::fs::Permissions::from_mode(0o700));
-        let directory = match std::env::var_os("SLS_TEST_RUNTIME_ROOT") {
+        let directory = match std::env::var_os("AESTRA_TEST_RUNTIME_ROOT") {
             Some(root) => builder.tempdir_in(root)?,
             None => builder.tempdir()?,
         };

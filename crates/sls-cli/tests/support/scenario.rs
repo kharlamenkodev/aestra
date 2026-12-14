@@ -167,7 +167,7 @@ impl<'a> EvaluationWorkflow<'a> {
     fn csv(&self, identifier: &str) -> Result<String, Failure> {
         Ok(std::fs::read_to_string(
             self.project
-                .join(".sls/jobs")
+                .join(".aestra/jobs")
                 .join(format!("{identifier}.csv")),
         )?)
     }

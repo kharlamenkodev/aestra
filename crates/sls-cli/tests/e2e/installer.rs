@@ -197,7 +197,7 @@ impl Observation for RepeatInstall {
         let paths = sandbox.paths();
         let rc = std::fs::read_to_string(paths.home.join(".bashrc"))?;
         let runtime = std::fs::read_to_string(paths.runtime.join("server.toml"))?;
-        let csv = std::fs::read_to_string(paths.project.join(".sls/jobs/existing.csv"))?;
+        let csv = std::fs::read_to_string(paths.project.join(".aestra/jobs/existing.csv"))?;
         Ok(json!({
             "exits": [first.status.code(), second.status.code()],
             "path_entries": rc.matches("export PATH=\"").count(),
@@ -347,7 +347,7 @@ impl Observation for InstalledPair {
             "same_boot": space.boot()? == boot,
             "wait_exit": wait_exit,
             "terminal_state": terminal["state"],
-            "result_csv": space.project().join(format!(".sls/jobs/{job}.csv")).is_file(),
+            "result_csv": space.project().join(format!(".aestra/jobs/{job}.csv")).is_file(),
             "shutdown_exit": stopped.status.code(),
         }))
     }

@@ -83,8 +83,8 @@ impl ConflictObservation for HeldPort<'_> {
         std::fs::write(runtime.join("server.toml"), format!("port = {port}\n"))?;
         let mut child = Command::new(env!("CARGO_BIN_EXE_sls"))
             .args(self.arguments)
-            .env("SLS_RUNTIME_DIR", &runtime)
-            .env_remove("SLS_PORT")
+            .env("AESTRA_RUNTIME_DIR", &runtime)
+            .env_remove("AESTRA_PORT")
             .current_dir(&project)
             .stdin(Stdio::null())
             .stdout(Stdio::null())

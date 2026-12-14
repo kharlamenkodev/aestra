@@ -8,8 +8,8 @@
 # Usage (one-liner):
 #   curl -fsSL https://raw.githubusercontent.com/kharlamenkodev/system-level-simulator/main/install.sh | sh
 #
-# Honors SLS_INSTALL_DIR to override the install prefix (default: ~/.local/bin).
-# SLS_RELEASE_API_URL and SLS_RELEASE_DOWNLOAD_BASE override the release
+# Honors AESTRA_INSTALL_DIR to override the install prefix (default: ~/.local/bin).
+# AESTRA_RELEASE_API_URL and AESTRA_RELEASE_DOWNLOAD_BASE override the release
 # metadata and download endpoints (used by offline local release tests).
 # Install and update are the same command: re-running it replaces the commands
 # without touching Projects, Results, or runtime configuration.
@@ -17,9 +17,9 @@
 set -eu
 
 repo='kharlamenkodev/system-level-simulator'
-install_dir=${SLS_INSTALL_DIR:-"$HOME/.local/bin"}
-release_api=${SLS_RELEASE_API_URL:-"https://api.github.com/repos/$repo/releases/latest"}
-download_base=${SLS_RELEASE_DOWNLOAD_BASE:-"https://github.com/$repo/releases/download"}
+install_dir=${AESTRA_INSTALL_DIR:-"$HOME/.local/bin"}
+release_api=${AESTRA_RELEASE_API_URL:-"https://api.github.com/repos/$repo/releases/latest"}
+download_base=${AESTRA_RELEASE_DOWNLOAD_BASE:-"https://github.com/$repo/releases/download"}
 
 log() {
   printf '%s\n' "$*"

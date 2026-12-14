@@ -19,13 +19,13 @@ if [ "$(uname -s)" = Linux ] && [ -d /dev/shm ] &&
   pipeline_temp_parent=/dev/shm
 fi
 pipeline_temp_parent=$(CDPATH='' cd -- "$pipeline_temp_parent" && pwd)
-SLS_TEST_RUNTIME_ROOT=$(mktemp -d "$pipeline_temp_parent/sls-ci-runtimes.XXXXXXXX")
-export SLS_TEST_RUNTIME_ROOT
-trap 'rm -rf -- "$SLS_TEST_RUNTIME_ROOT"' EXIT
+AESTRA_TEST_RUNTIME_ROOT=$(mktemp -d "$pipeline_temp_parent/sls-ci-runtimes.XXXXXXXX")
+export AESTRA_TEST_RUNTIME_ROOT
+trap 'rm -rf -- "$AESTRA_TEST_RUNTIME_ROOT"' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-printf '[local-ci] Private HTTP runtime storage: %s\n' "$SLS_TEST_RUNTIME_ROOT"
+printf '[local-ci] Private HTTP runtime storage: %s\n' "$AESTRA_TEST_RUNTIME_ROOT"
 
 mkdir -p target/ci
 printf 'stage\tstatus\tduration_seconds\n' >target/ci/stages.tsv

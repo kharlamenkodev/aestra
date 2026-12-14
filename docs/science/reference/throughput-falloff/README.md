@@ -63,10 +63,10 @@ project directory, then plot the completed job's CSV (the same ownership the E2E
 fixture uses):
 
 ```sh
-export SLS_RUNTIME_DIR=/tmp/sls-falloff-runtime
+export AESTRA_RUNTIME_DIR=/tmp/sls-falloff-runtime
 mkdir -p /tmp/sls-falloff-runtime /tmp/sls-falloff-project
 aestra ui   # starts (or reuses) the shared server and opens the browser; `sls ui` is the same
-PORT=$(python3 -c "import json;print(json.load(open('$SLS_RUNTIME_DIR/server.json'))['port'])")
+PORT=$(python3 -c "import json;print(json.load(open('$AESTRA_RUNTIME_DIR/server.json'))['port'])")
 
 PROJ=$(curl -s -X POST "http://127.0.0.1:$PORT/v1/projects" \
     -H 'Content-Type: application/json' -d '{"root":"/tmp/sls-falloff-project"}' \
@@ -76,14 +76,14 @@ curl -s -X POST "http://127.0.0.1:$PORT/v1/projects/$PROJ/scenarios/throughput-f
     -H 'Content-Type: application/json' -d '{}'
 ```
 
-The completed job publishes `.sls/jobs/<job_id>.csv`: 20 000 rows, one per tick,
+The completed job publishes `.aestra/jobs/<job_id>.csv`: 20 000 rows, one per tick,
 with the `phy_goodput_bits` and `propagation_horizontal_distance_m` columns.
 Plot it offline (not part of `aestra` or the CI runtime):
 
 ```sh
 uv venv --python 3.11 /tmp/sls-falloff-plot
 uv pip install --python /tmp/sls-falloff-plot/bin/python matplotlib
-/tmp/sls-falloff-plot/bin/python docs/science/reference/throughput-falloff/plot.py /tmp/sls-falloff-project/.sls/jobs/$JOB.csv
+/tmp/sls-falloff-plot/bin/python docs/science/reference/throughput-falloff/plot.py /tmp/sls-falloff-project/.aestra/jobs/$JOB.csv
 ```
 
 writes `goodput-vs-distance.png` beside this script (delivered bitrate on the

@@ -69,10 +69,10 @@ by catalog id through the scenario route; the server owns the TOML and the
 client never submits a configuration:
 
 ```sh
-export SLS_RUNTIME_DIR=/tmp/sls-two-ue-runtime
+export AESTRA_RUNTIME_DIR=/tmp/sls-two-ue-runtime
 mkdir -p /tmp/sls-two-ue-runtime /tmp/sls-two-ue-project
 aestra ui   # starts (or reuses) the shared server and opens the browser; `sls ui` is the same
-PORT=$(python3 -c "import json;print(json.load(open('$SLS_RUNTIME_DIR/server.json'))['port'])")
+PORT=$(python3 -c "import json;print(json.load(open('$AESTRA_RUNTIME_DIR/server.json'))['port'])")
 
 PROJ=$(curl -s -X POST "http://127.0.0.1:$PORT/v1/projects" \
     -H 'Content-Type: application/json' -d '{"root":"/tmp/sls-two-ue-project"}' \
@@ -82,6 +82,6 @@ curl -s -X POST "http://127.0.0.1:$PORT/v1/projects/$PROJ/scenarios/two-ue/jobs"
     -H 'Content-Type: application/json' -d '{}'
 ```
 
-The completed job publishes `.sls/jobs/<job_id>.csv` with the `ue_id` identity
+The completed job publishes `.aestra/jobs/<job_id>.csv` with the `ue_id` identity
 column: 40 000 rows, one per `(tick, ue_id)` in tick-major, lexicographic-UE
 order.

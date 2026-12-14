@@ -364,8 +364,11 @@ impl InstallerSandbox for InstallSandbox {
         }
         std::fs::write(self.home.join(".bashrc"), "# existing user configuration\n")?;
         std::fs::write(self.runtime.join("server.toml"), "port = 0\n")?;
-        std::fs::create_dir_all(self.project.join(".sls/jobs"))?;
-        std::fs::write(self.project.join(".sls/jobs/existing.csv"), "tick,ue_id\n")?;
+        std::fs::create_dir_all(self.project.join(".aestra/jobs"))?;
+        std::fs::write(
+            self.project.join(".aestra/jobs/existing.csv"),
+            "tick,ue_id\n",
+        )?;
         self.seed_command("sls", "old-sls")
     }
 
@@ -382,11 +385,11 @@ impl InstallerSandbox for InstallSandbox {
             .canonicalize()?;
         let mut child = Command::new("sh")
             .arg(script)
-            .env("SLS_INSTALL_DIR", &self.prefix)
+            .env("AESTRA_INSTALL_DIR", &self.prefix)
             .env("HOME", &self.home)
             .env("SHELL", "/bin/bash")
-            .env("SLS_RELEASE_API_URL", &release.api_url)
-            .env("SLS_RELEASE_DOWNLOAD_BASE", &release.download_base)
+            .env("AESTRA_RELEASE_API_URL", &release.api_url)
+            .env("AESTRA_RELEASE_DOWNLOAD_BASE", &release.download_base)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;

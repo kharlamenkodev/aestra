@@ -177,7 +177,7 @@ impl<'a> LocalService<'a> {
             .open(self.directory.join("server.log"))?;
         let mut child = Command::new(self.executable)
             .args(["server", "serve"])
-            .env("SLS_RUNTIME_DIR", self.directory)
+            .env("AESTRA_RUNTIME_DIR", self.directory)
             .process_group(0)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -395,8 +395,8 @@ impl RuntimeLocation for UserRuntime {
             None => self
                 .home
                 .as_ref()
-                .ok_or("HOME or SLS_RUNTIME_DIR must be set")?
-                .join(".local/state/sls"),
+                .ok_or("HOME or AESTRA_RUNTIME_DIR must be set")?
+                .join(".local/state/aestra"),
         };
         if !path.is_absolute() {
             return Err("runtime directory must be absolute".into());
@@ -600,7 +600,7 @@ mod tests {
             UserRuntime::new(None, Some(PathBuf::from("/home/example")))
                 .directory()
                 .expect("select home location"),
-            PathBuf::from("/home/example/.local/state/sls"),
+            PathBuf::from("/home/example/.local/state/aestra"),
             "normal clients must share a per-user location outside projects"
         );
     }

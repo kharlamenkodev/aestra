@@ -58,7 +58,7 @@ impl ProjectStore for Projects<'_> {
                 return Ok((200, project, None));
             }
         }
-        let store = canonical.join(".sls");
+        let store = canonical.join(".aestra");
         std::fs::create_dir_all(&store)?;
         let lease = std::fs::OpenOptions::new()
             .create(true)
@@ -103,7 +103,7 @@ impl ProjectStore for Projects<'_> {
         use crate::jobs::{ActiveJobs, JobActivity};
         for project in self.registrations()? {
             let root = project["root"].as_str().ok_or("project root missing")?;
-            if ActiveJobs::new(&Path::new(root).join(".sls/jobs")).busy()? {
+            if ActiveJobs::new(&Path::new(root).join(".aestra/jobs")).busy()? {
                 return Ok(true);
             }
         }

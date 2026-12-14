@@ -80,7 +80,7 @@ impl Service for HttpService<'_> {
         let socket =
             std::net::TcpListener::bind(("127.0.0.1", port)).map_err(|error| -> Failure {
                 format!(
-                    "cannot bind 127.0.0.1:{port}: {error}; change the port in {} or SLS_PORT",
+                    "cannot bind 127.0.0.1:{port}: {error}; change the port in {} or AESTRA_PORT",
                     self.directory.join("server.toml").display()
                 )
                 .into()
@@ -512,7 +512,7 @@ impl Routing for Routes<'_> {
                         )
                         .reply();
                     };
-                    let directory = Path::new(root).join(".sls/jobs");
+                    let directory = Path::new(root).join(".aestra/jobs");
                     if scenario_launch {
                         if body != Some(json!({})) {
                             return Problem::new(400, "invalid_action", "Expected an empty object")

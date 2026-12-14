@@ -23,12 +23,12 @@ impl Resolution for NearestProject<'_> {
     fn root(&self) -> Result<PathBuf, Failure> {
         let mut current = Some(self.start.canonicalize()?);
         while let Some(directory) = current {
-            if directory.join(".sls").is_dir() {
+            if directory.join(".aestra").is_dir() {
                 return Ok(directory);
             }
             current = directory.parent().map(Path::to_path_buf);
         }
-        Err("not a system level simulator project (or any parent directory): .sls/".into())
+        Err("not an Aestra project (or any parent directory): .aestra/".into())
     }
 }
 
@@ -50,9 +50,9 @@ impl Resolution for ProjectSelection<'_> {
         match self.root {
             Some(root) => {
                 let root = ProjectDirectory::new(root).canonical()?;
-                if !root.join(".sls").is_dir() {
+                if !root.join(".aestra").is_dir() {
                     return Err(
-                        "the selected project has no .sls/ store; run `aestra project init` first"
+                        "the selected project has no .aestra/ store; run `aestra project init` first"
                             .into(),
                     );
                 }
@@ -89,7 +89,7 @@ mod tests {
             let root = directory.path().canonicalize()?.join("project");
             let start = root.join("a/b");
             std::fs::create_dir_all(&start)?;
-            std::fs::create_dir(root.join(".sls"))?;
+            std::fs::create_dir(root.join(".aestra"))?;
             Ok(Tree { directory, start })
         }
     }
@@ -123,7 +123,7 @@ mod tests {
         fn observed(&self) -> Result<PathBuf, Failure> {
             let tree = MarkedTree.compose()?;
             let inner = tree.start.parent().ok_or("nested start directory")?;
-            std::fs::create_dir(inner.join(".sls"))?;
+            std::fs::create_dir(inner.join(".aestra"))?;
             Ok(NearestProject::new(&tree.start)
                 .root()?
                 .strip_prefix(tree.base()?)?
@@ -144,7 +144,7 @@ mod tests {
         fn observed(&self) -> Result<PathBuf, Failure> {
             let tree = MarkedTree.compose()?;
             let other = tree.base()?.join("other");
-            std::fs::create_dir_all(other.join(".sls"))?;
+            std::fs::create_dir_all(other.join(".aestra"))?;
             Ok(ProjectSelection::new(Some(&other), &tree.start)
                 .root()?
                 .strip_prefix(tree.base()?)?
@@ -171,12 +171,47 @@ mod tests {
         }
     }
 
+    struct MarkerHierarchy<'a> {
+        current: &'a str,
+        retired: &'a str,
+    }
+    impl<'a> MarkerHierarchy<'a> {
+        fn new(current: &'a str, retired: &'a str) -> Self {
+            Self { current, retired }
+        }
+    }
+    impl Evidence<PathBuf> for MarkerHierarchy<'_> {
+        fn observed(&self) -> Result<PathBuf, Failure> {
+            let directory = tempfile::tempdir()?;
+            let base = directory.path().canonicalize()?;
+            let project = base.join("aestra-study");
+            let nested = project.join("trial-folder");
+            std::fs::create_dir_all(project.join(self.current))?;
+            std::fs::create_dir_all(nested.join(self.retired))?;
+            Ok(NearestProject::new(&nested)
+                .root()?
+                .strip_prefix(&base)?
+                .to_path_buf())
+        }
+    }
+
+    #[test]
+    fn ignores_a_retired_marker_when_discovering_the_nearest_project() {
+        assert_eq!(
+            MarkerHierarchy::new(".aestra", ".sls")
+                .observed()
+                .expect("discover within an owned hierarchy"),
+            PathBuf::from("aestra-study"),
+            "a nearer retired marker must not hide the owning Aestra Project",
+        );
+    }
+
     #[test]
     fn discovers_the_project_above_a_nested_directory() {
         assert_eq!(
             NestedDiscovery.observed().expect("walk up"),
             PathBuf::from("project"),
-            "discovery must find the .sls/ store of an ancestor directory"
+            "discovery must find the .aestra/ store of an ancestor directory"
         );
     }
     #[test]
@@ -184,14 +219,14 @@ mod tests {
         assert_eq!(
             NearestStore.observed().expect("walk up"),
             PathBuf::from("project/a"),
-            "discovery must stop at the closest .sls/ store"
+            "discovery must stop at the closest .aestra/ store"
         );
     }
     #[test]
     fn explains_the_missing_project_in_a_bare_directory() {
         assert_eq!(
             BareRefusal.observed().expect("walk up"),
-            "not a system level simulator project (or any parent directory): .sls/",
+            "not an Aestra project (or any parent directory): .aestra/",
             "a bare directory must fail with the contracted git-style message"
         );
     }
@@ -209,7 +244,7 @@ mod tests {
             BareOverrideRefusal
                 .observed()
                 .expect("resolve the override"),
-            "the selected project has no .sls/ store; run `aestra project init` first",
+            "the selected project has no .aestra/ store; run `aestra project init` first",
             "an uninitialized override must fail rather than become a silent project"
         );
     }

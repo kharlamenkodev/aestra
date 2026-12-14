@@ -44,11 +44,11 @@ curl -fsSL https://raw.githubusercontent.com/kharlamenkodev/system-level-simulat
 
 The installer downloads the release metadata and archive, verifies the archive against
 `sha256sums.txt` before extracting or replacing any file, then installs mode-`0755` commands and
-`THIRD_PARTY_LICENSES.md` into `~/.local/bin` (override with `SLS_INSTALL_DIR`). If that directory is
+`THIRD_PARTY_LICENSES.md` into `~/.local/bin` (override with `AESTRA_INSTALL_DIR`). If that directory is
 not on `PATH`, it appends the export line once when your `.bashrc` or `.zshrc` already exists and
 otherwise prints the line for you to add manually. Re-running the same command updates the binaries
-in place without moving Projects, Results, or runtime configuration (`$SLS_RUNTIME_DIR`, default
-`~/.local/state/sls`).
+in place without moving Projects, Results, or runtime configuration (`$AESTRA_RUNTIME_DIR`, default
+`~/.local/state/aestra`).
 
 - **Branded archives (`aestra-<target>.tar.gz`, prepared):** the packaging and installer support
   are implemented, but no branded prebuilt release has been published yet. When published, each
@@ -78,21 +78,22 @@ cargo install --path crates/sls-cli --locked                        # ~/.cargo/b
 cargo install --path crates/sls-cli --locked --root "$HOME/.local"  # $HOME/.local/bin/aestra and sls
 ```
 
-Both entry points run the same command implementation over the same Project store and shared
-loopback server, so existing scripts, Projects, Results, and runtime configuration continue to
-work. The optional
+Both entry points run the same command implementation over Aestra-only storage and the shared
+loopback server. Project discovery requires `.aestra/`; environment overrides use `AESTRA_*`,
+and the default runtime is `~/.local/state/aestra`. Legacy stores, runtime directories, and
+`SLS_*` overrides are ignored. No migration, copying, or deletion of old user data is performed. The optional
 `vl-convert` renderer (pinned in `mise.toml`) is used solely by the offline `aestra plot` command.
 
 ## First Job
 
 The **CLI** controls Jobs over one shared loopback server
-(default `http://localhost:8935`, configurable via `SLS_PORT` or `server.toml`). Until a branded
+(default `http://localhost:8935`, configurable via `AESTRA_PORT` or `server.toml`). Until a branded
 release is published, the prebuilt installer provides `sls` only, so substitute `sls` for `aestra`
 in these steps (or use the source install above). Run the CLI steps after installing, or substitute
 `mise exec -- cargo run -p sls-cli -- <args>` from a checkout:
 
 ```sh
-# 1. Create the directory (project init requires an existing directory), then initialize .sls/
+# 1. Create the directory (project init requires an existing directory), then initialize .aestra/
 mkdir -p ~/aestra-demo
 aestra project init --project ~/aestra-demo
 
@@ -107,7 +108,7 @@ aestra ps --project ~/aestra-demo
 aestra inspect <job-id> --project ~/aestra-demo
 
 # 5. Locate the self-describing CSV Result and render a static plot offline
-ls ~/aestra-demo/.sls/jobs/<job-id>.csv
+ls ~/aestra-demo/.aestra/jobs/<job-id>.csv
 aestra plot <job-id> docs/examples/first-job/snr-vs-distance.vl.json \
   --project ~/aestra-demo --format png --output snr-vs-distance.png
 
@@ -159,7 +160,7 @@ blocks to zero across the MCS 28 BLER transition band (1.644–1.835 km).
 
 ## Result workflow
 
-A succeeded Job publishes one job-owned, self-describing CSV at `<project>/.sls/jobs/<job-id>.csv`:
+A succeeded Job publishes one job-owned, self-describing CSV at `<project>/.aestra/jobs/<job-id>.csv`:
 two `# provenance:` / `# configuration:` JSON header lines followed by a unit-bearing RFC 4180
 header (`snr_db [dB]`, `propagation_horizontal_distance_m [m]`, …) and one row per `(tick, ue_id)`.
 Failed or cancelled Jobs publish no Result.

@@ -6,6 +6,7 @@ include = ["**/*.toml"]
 exclude = [
   "target/**",
   "mise.lock",
+  ".aestra/**",
   ".sls/**",
   "docs/examples/boresight-crossing/boresight-crossing.toml",
   "docs/science/reference/throughput-falloff/evaluation.toml",

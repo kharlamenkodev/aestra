@@ -44,7 +44,7 @@ impl EvaluationCase {
             json!({"kind":"antenna.element.evaluate","schema_version":1,"model":{"id":"3gpp-element"},"direction":{"zenith_deg":90,"azimuth_deg":0}})
         };
         let job = json!({"id":"9c384ad3-17f8-42a3-ab88-31c15d9249c2","configuration":configuration,"provenance":{"engine_version":env!("CARGO_PKG_VERSION")}});
-        let directory = std::env::var_os("SLS_TEST_RUNTIME_ROOT")
+        let directory = std::env::var_os("AESTRA_TEST_RUNTIME_ROOT")
             .map_or_else(tempfile::tempdir, tempfile::tempdir_in)
             .expect("owned evaluation space");
         match NumericalEvaluation::bundled(self.version)
@@ -109,7 +109,7 @@ fn timeline_job() -> Value {
 }
 
 fn owned_space() -> tempfile::TempDir {
-    match std::env::var_os("SLS_TEST_RUNTIME_ROOT") {
+    match std::env::var_os("AESTRA_TEST_RUNTIME_ROOT") {
         Some(root) => tempfile::tempdir_in(root).expect("owned evaluation space"),
         None => tempfile::tempdir().expect("owned evaluation space"),
     }

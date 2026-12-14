@@ -223,8 +223,8 @@ impl Observation for ApiCase<'_> {
             project["id"].as_str().ok_or("project id missing")?
         );
         if self.scenario == "scenario-storage" {
-            std::fs::remove_dir(root.join(".sls/jobs"))?;
-            std::fs::write(root.join(".sls/jobs"), "blocks job storage")?;
+            std::fs::remove_dir(root.join(".aestra/jobs"))?;
+            std::fs::write(root.join(".aestra/jobs"), "blocks job storage")?;
             let (launch_status, launch_problem) = client.exchange(
                 "POST",
                 &format!("{path}/scenarios/move-away/jobs"),
@@ -238,7 +238,7 @@ impl Observation for ApiCase<'_> {
             ]));
         }
         if self.scenario == "scenario-pending" {
-            let jobs = root.join(".sls/jobs");
+            let jobs = root.join(".aestra/jobs");
             std::fs::create_dir_all(&jobs)?;
             std::fs::write(
                 jobs.join("a9466f94-2bab-472f-baba-324e13fb5822.pending"),

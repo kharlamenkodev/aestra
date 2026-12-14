@@ -37,9 +37,9 @@ impl<'a> PortPolicy<'a> {
 impl PortResolution for PortPolicy<'_> {
     fn port(&self) -> Result<u16, Failure> {
         if let Some(value) = self.env {
-            let text = value.to_str().ok_or("SLS_PORT must be valid UTF-8")?;
+            let text = value.to_str().ok_or("AESTRA_PORT must be valid UTF-8")?;
             return text.parse::<u16>().map_err(|_| {
-                format!("SLS_PORT must be an integer in 0..65536, got {text:?}").into()
+                format!("AESTRA_PORT must be an integer in 0..65536, got {text:?}").into()
             });
         }
         match std::fs::read_to_string(self.file) {
@@ -116,7 +116,7 @@ mod tests {
         let resolved = ConfiguredRuntime::new(None).resolve(Some(OsStr::new("abc")));
         assert!(
             resolved.is_err(),
-            "a non-numeric SLS_PORT value must fail resolution, got: {resolved:?}"
+            "a non-numeric AESTRA_PORT value must fail resolution, got: {resolved:?}"
         );
     }
 

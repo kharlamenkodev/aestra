@@ -24,7 +24,7 @@ impl<'a> LocalPipeline<'a> {
         let executable = directory.path().join("mise");
         std::fs::write(
             &executable,
-            "#!/bin/sh\nset -eu\nprintf '%s\\n' \"$2\" >> \"$SLS_TEST_TRACE\"\nif [ \"${SLS_TEST_FAIL_STAGE+x}\" = x ] && [ \"$2\" = \"$SLS_TEST_FAIL_STAGE\" ]; then exit 23; fi\n",
+            "#!/bin/sh\nset -eu\nprintf '%s\\n' \"$2\" >> \"$AESTRA_TEST_TRACE\"\nif [ \"${AESTRA_TEST_FAIL_STAGE+x}\" = x ] && [ \"$2\" = \"$AESTRA_TEST_FAIL_STAGE\" ]; then exit 23; fi\n",
         )?;
         std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755))?;
         let trace = directory.path().join("stages.txt");
@@ -39,10 +39,10 @@ impl<'a> LocalPipeline<'a> {
             .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.config/ci/pipeline.sh"))
             .current_dir(directory.path())
             .env("PATH", path)
-            .env("SLS_TEST_TRACE", &trace)
-            .env_remove("SLS_TEST_FAIL_STAGE");
+            .env("AESTRA_TEST_TRACE", &trace)
+            .env_remove("AESTRA_TEST_FAIL_STAGE");
         if let Some(stage) = self.failure {
-            process.env("SLS_TEST_FAIL_STAGE", stage);
+            process.env("AESTRA_TEST_FAIL_STAGE", stage);
         }
         let output = process.output()?;
         let stages = std::fs::read_to_string(trace)?

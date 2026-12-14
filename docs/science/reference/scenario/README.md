@@ -67,10 +67,10 @@ by catalog id through the scenario route; the server owns the TOML and the
 client never submits a configuration:
 
 ```sh
-export SLS_RUNTIME_DIR=/tmp/sls17-runtime
+export AESTRA_RUNTIME_DIR=/tmp/sls17-runtime
 mkdir -p /tmp/sls17-runtime /tmp/sls17-project
 aestra ui   # starts (or reuses) the shared server and opens the browser; `sls ui` is the same
-PORT=$(python3 -c "import json;print(json.load(open('$SLS_RUNTIME_DIR/server.json'))['port'])")
+PORT=$(python3 -c "import json;print(json.load(open('$AESTRA_RUNTIME_DIR/server.json'))['port'])")
 
 # Open the isolated project (the UI picker does the same interactively).
 PROJ=$(curl -s -X POST "http://127.0.0.1:$PORT/v1/projects" \
@@ -88,7 +88,7 @@ curl -s "http://127.0.0.1:$PORT/v1/projects/$PROJ/jobs" | grep -o '"state":"succ
 
 # The result is the job-owned CSV in the project's job store; it is never
 # served over HTTP.
-ls /tmp/sls17-project/.sls/jobs/$JOB.csv
+ls /tmp/sls17-project/.aestra/jobs/$JOB.csv
 ```
 
 The CSV is self-describing: two `# key: <json>` metadata lines (provenance and
@@ -107,7 +107,7 @@ The plotting step is offline and not part of `aestra` or the CI runtime:
 ```sh
 uv venv --python 3.11 /tmp/sls17-plot
 uv pip install --python /tmp/sls17-plot/bin/python matplotlib
-/tmp/sls17-plot/bin/python docs/science/reference/scenario/plot.py /tmp/sls17-project/.sls/jobs/$JOB.csv
+/tmp/sls17-plot/bin/python docs/science/reference/scenario/plot.py /tmp/sls17-project/.aestra/jobs/$JOB.csv
 ```
 
 writes `snr-vs-distance.png` beside this script (SNR on the y-axis against

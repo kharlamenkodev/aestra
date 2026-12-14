@@ -1,5 +1,5 @@
 /target/
-.sls/
+.aestra/
 mise.local.toml
 mise.local.lock
 .env
@@ -13,3 +13,6 @@ mise.local.lock
 
 # Offline reference generators create Python bytecode caches when run manually.
 __pycache__/
+
+# Preserved legacy Project data must stay out of version control.
+.sls/
