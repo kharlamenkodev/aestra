@@ -212,12 +212,11 @@ mise run test:smoke                     # quick real-executable readiness checks
 mise run ci                             # complete mandatory local gate (all 23 stages, incl. coverage)
 ```
 
-| Crate        | Responsibility                                                                                            |
-| ------------ | --------------------------------------------------------------------------------------------------------- |
-| `sls-core`   | Numerical engine: antenna element/array response, orientation, UMa LOS path loss, link budget, PDSCH PHY  |
-| `sls-server` | Shared-server lifecycle, discovery, HTTP API, Project registration, job store, and HTTP API               |
-| `sls-cli`    | The `aestra` executable (with the `sls` alias): Project/Catalog/Job commands, offline `plot`              |
-| `sls-tray`   | macOS menu bar companion: read-only observation of one expected server boot and its Cell Mesh status menu |
+| Crate        | Responsibility                                                                                           |
+| ------------ | -------------------------------------------------------------------------------------------------------- |
+| `sls-core`   | Numerical engine: antenna element/array response, orientation, UMa LOS path loss, link budget, PDSCH PHY |
+| `sls-server` | Shared-server lifecycle, discovery, HTTP API, Project registration, job store, and HTTP API              |
+| `sls-cli`    | The `aestra` executable (with the `sls` alias): Project/Catalog/Job commands, offline `plot`             |
 
 Packages are private (`publish = false`). The implemented HTTP contract is documented in
 [server-api.md](docs/api/server-api.md) and [openapi.yaml](docs/api/openapi.yaml). Visual identity,

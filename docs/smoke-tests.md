@@ -77,14 +77,4 @@ The current suite checks a Cargo-built development executable. When installable/
 exist, add a smoke invocation against the actual packaged artifact; development-binary success alone
 must not be presented as release-package verification. Deployment is not implemented by this suite.
 
-For the macOS menu bar companion, the installed-artifact check lives in the e2e tray suite, not in
-smoke: `serves_the_verified_boot_from_the_installed_build` and
-`stops_the_installed_servers_boot_cleanly` exercise a copied build artifact outside the checkout on
-every host, while the native appearance cases
-(`loads_the_tray_from_an_installed_executable_outside_the_checkout`,
-`hands_the_tray_lease_to_a_replacement_server`) run only in a genuinely eligible macOS desktop
-session and report a skip otherwise. The actual menu interaction and accessibility acceptance on an
-installed copy is a manual procedure recorded in `.scratch/tray-icon/verification/macos-menu.md`,
-currently **pending**; no hosted runner claim substitutes for it.
-
 The smoke suite also verifies bare help without Project/runtime writes and rejects the removed `ui` command.

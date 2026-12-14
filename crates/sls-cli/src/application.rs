@@ -4,20 +4,16 @@ use crate::client::{
     Catalog, Connect, Job, JobState, Jobs, OnlineService, Projects, RemoteCatalog, RemoteJobs,
     RemoteProjects, RemoteServer, ServerInfo,
 };
-use crate::desktop::Desktop;
 use crate::output::{Render, Report, Silent, Table};
 use crate::project::{ProjectSelection, Resolution};
 use serde_json::Value;
 use sls_server::{
     Directory, Discovery, Exchange, Failure, HttpClient, HttpService, Initialization, Initialize,
     LocalService, OfflinePlot, Plot, ProjectDirectory, ProjectInitialization, Registration,
-    ServiceLocation,
+    Service, ServiceLocation,
 };
 use std::path::PathBuf;
 use std::time::Duration;
-
-#[cfg(target_os = "macos")]
-use sls_tray::Run;
 
 /// The pause between job status polls while a command is attached.
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
@@ -49,10 +45,8 @@ impl From<ExitCode> for i32 {
 
 /// Executable behavior after argument parsing.
 pub trait Execution {
-    /// Run an explicit server lifecycle operation, a
-    /// discover-only server status report, the internal menu bar companion,
-    /// an offline project
-    /// initialization, a scenario catalog listing, a scenario job launch, a
+    /// Run an explicit server lifecycle operation, a discover-only server status
+    /// report, an offline project initialization, a scenario catalog listing, a job launch, a
     /// project job listing, a single-job inspection, a job cancellation, a
     /// wait on an existing job, or an offline plot, reporting the process
     /// outcome on success.
@@ -67,12 +61,11 @@ pub struct Application {
     executable: PathBuf,
     output: Box<dyn Report>,
     diagnostics: Box<dyn Report>,
-    desktop: Box<dyn Desktop>,
 }
 
 impl Application {
     /// Bind parsed arguments, selected paths, the output boundaries, and the
-    /// desktop attachment without starting resources.
+    /// service dependencies without starting resources.
     pub fn new(
         action: Action,
         runtime: PathBuf,
@@ -80,7 +73,6 @@ impl Application {
         executable: PathBuf,
         output: Box<dyn Report>,
         diagnostics: Box<dyn Report>,
-        desktop: Box<dyn Desktop>,
     ) -> Self {
         Self {
             action,
@@ -89,7 +81,6 @@ impl Application {
             executable,
             output,
             diagnostics,
-            desktop,
         }
     }
 }
@@ -106,22 +97,9 @@ impl Execution for Application {
                         .as_deref()
                         .ok_or("HOME must be set to serve the file listing")?,
                 );
-                self.desktop
-                    .serve(&service, &mut std::io::stdout())
+                service
+                    .serve(&mut std::io::stdout())
                     .map(|()| ExitCode::Success)
-            }
-            Action::Tray { server } => {
-                #[cfg(target_os = "macos")]
-                {
-                    sls_tray::Companion::new(self.runtime.clone(), *server)
-                        .run()
-                        .map(|()| ExitCode::Success)
-                }
-                #[cfg(not(target_os = "macos"))]
-                {
-                    let _ = server;
-                    Err("the tray companion runs only on macOS".into())
-                }
             }
             Action::Shutdown => {
                 let record = location.current()?;

@@ -14,9 +14,8 @@ _Avoid_: preset, template.
 The server's fixed set of scenarios, exposed by id.
 
 **Scenario preview**:
-The animated, server-derived plan view of a scenario's geometry — a fixed gNodeB and the
-per-tick UE positions, downsampled to a bounded frame set — shown above a scenario card so a user
-can grasp what the scenario does before launching it.
+A bounded view of a Scenario's planned geometry and UE motion, published with its Catalog entry
+for inspection before launching a Job.
 _Avoid_: thumbnail, illustration, diagram.
 
 **Project**:

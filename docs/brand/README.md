@@ -9,10 +9,9 @@ browser, desktop, and release artwork rather than redrawing or recoloring the lo
 - Prepared GitHub description and topics: [github-metadata.md](github-metadata.md)
 - Visual authority: [approved design book](../../.scratch/aestra-branding/design/Aestra-Design-Book-v1.pdf)
 
-The repository presentation, installed executables (`aestra` primary, `sls` compatibility alias),
-and macOS tray artwork use the Aestra identity. The browser application has been removed. Native macOS tray appearance acceptance
-on a desktop Mac remains pending as recorded in
-[ticket 04](../../.scratch/aestra-branding/issues/04-apply-aestra-to-browser-and-tray.md).
+The repository presentation and installed executables use the Aestra identity. Browser and
+tray artwork remain in this canonical collection as historical exports and reusable brand masters;
+the simulator no longer ships graphical components or requires native appearance acceptance.
 
 ## Variant selection
 
@@ -126,18 +125,9 @@ The derived exports were originally rendered using Playwright Chromium with tran
 screenshots at the target pixel dimensions and device scale 1. That browser toolchain is no
 longer part of the simulator workspace. The SVG masters remain the authority for future exports.
 
-Runtime assets embedded in the application are downstream copies of these masters, never
-independent redraws:
+The CLI-only executable embeds no browser or tray artwork. Preserve these brand masters for
+repository presentation and future exports.
 
-- Native tray assets in `crates/sls-tray/assets/` are the Cell Mesh template master
-  [assets/tray/aestra-tray-template.svg](assets/tray/aestra-tray-template.svg) and the 36 px / 72 px
-  black-with-alpha rasters produced from it by `crates/sls-tray/assets/rasterize.py`
-  (`python3 -B crates/sls-tray/assets/rasterize.py`). Those crate rasters are stdlib-supersampled
-  derivatives of the same SVG master, not byte-identical copies of the Playwright-rendered canonical
-  exports in [assets/tray/](assets/tray/) tracked in [manifest.json](manifest.json); both share the
-  exact master geometry. The superseded C3 pinwheel artwork and constants have been removed.
-- Installed executables must embed their copies of these assets so they run outside a source
-  checkout, with no lookup of fonts, logos, or icons in the repository or a home directory.
 - Keep the social preview at `1280×640` px; regenerate it only from
   [assets/social/aestra-github-social.svg](assets/social/aestra-github-social.svg).
 

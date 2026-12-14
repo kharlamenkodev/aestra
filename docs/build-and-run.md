@@ -133,31 +133,6 @@ TOML-submission `sls run`/`sls export` commands and the interactive TUI monitor 
 by server-owned Scenarios and the Scenario CLI; the current `aestra run <scenario>` admits
 only a bundled Catalog Scenario id. There are no `/result`, `/manifest`, or `/export` HTTP routes.
 
-### Menu bar companion (macOS)
-
-On macOS, starting the shared server in a graphical desktop session also shows the Aestra Cell Mesh
-icon in the menu bar automatically — no separate command to run. Clicking it opens a compact menu
-with the Cell Mesh symbol, the `Aestra server` title, a green `Running` indicator once the server is
-verified ready, and the running server's version. Several clients share one server and one icon; the
-icon disappears when the server stops. The companion is optional: if it cannot start, the server
-keeps working and the cause is logged.
-
-The companion is embedded in each installed executable (`aestra` and `sls`): the Cell Mesh menu bar
-template and menu symbol are embedded in the binary at compile time (`include_bytes!`), and the companion is
-launched from the running executable's own path. An installed copy (`mise run install`, or `cargo install --path
-crates/sls-cli --locked`) therefore shows the menu from any working directory, with no
-checkout-relative resources, asset directory, or home-cache lookup. Stopping and quickly restarting
-the server hands the single companion lease to the replacement boot — you never get two icons or a
-stale boot's menu.
-
-Headless sessions (SSH without a window server, CI runners, Linux) start and use the server exactly
-as before; no desktop UI is initialized there. The native code is written and checked against the
-macOS SDK (CI compiles and lints it for `aarch64-apple-darwin`). No minimum supported macOS
-version is established yet — that baseline stays **provisional** until the manual native acceptance
-run on a real desktop Mac records one; none is invented here. Actual menu interaction, appearance,
-and accessibility acceptance is the manual procedure recorded in
-`.scratch/tray-icon/verification/macos-menu.md` and remains **pending**.
-
 ### Offline Result plotting
 
 `aestra plot` reads `<project>/.sls/jobs/<job-id>.csv` directly from the filesystem — it never

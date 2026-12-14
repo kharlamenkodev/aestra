@@ -1,14 +1,10 @@
 //! Command execution contracts against a controlled real HTTP service.
 use serde_json::{Value, json};
-use sls_cli::{
-    Application, CommandLine, Companion, Desktop, Eligibility, Execution, Headless, Invocation,
-    Launch, Report,
-};
-use sls_server::{Exchange, Failure, HttpClient, HttpService, ServiceRecord};
+use sls_cli::{Application, CommandLine, Execution, Invocation, Report};
+use sls_server::{Failure, ServiceRecord};
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, mpsc};
-use std::time::Duration;
+use std::sync::Arc;
 
 trait Observation {
     fn outcome(&self) -> Result<Outcome, Failure>;
@@ -58,7 +54,6 @@ impl Observation for RejectedShutdown {
             Box::new(CapturedOutput::new(std::fs::File::create(
                 runtime.path().join("command-errors.txt"),
             )?)),
-            Box::new(Headless),
         )
         .execute();
         server.finish()?;
@@ -76,53 +71,6 @@ fn reports_shutdown_rejections() {
             .expect("observe rejected shutdown"),
         Outcome::Failed,
         "shutdown must retain the server's failure rather than printing success"
-    );
-}
-
-/// The internal tray entry point on a target without a native menu: it must
-/// reject clearly without touching the network or starting anything.
-#[cfg(not(target_os = "macos"))]
-struct UnsupportedCompanion;
-
-#[cfg(not(target_os = "macos"))]
-impl Observation for UnsupportedCompanion {
-    fn outcome(&self) -> Result<Outcome, Failure> {
-        let runtime = tempfile::tempdir()?;
-        let action = CommandLine::new(vec![
-            "sls",
-            "server",
-            "tray",
-            "1ad42c72-5b5e-4f4c-9c3d-2f0a1b2c3d4e",
-        ])
-        .action()?;
-        Ok(Application::new(
-            action,
-            runtime.path().to_owned(),
-            Some(runtime.path().to_owned()),
-            PathBuf::from("unused"),
-            Box::new(CapturedOutput::new(std::fs::File::create(
-                runtime.path().join("command-output.txt"),
-            )?)),
-            Box::new(CapturedOutput::new(std::fs::File::create(
-                runtime.path().join("command-errors.txt"),
-            )?)),
-            Box::new(Headless),
-        )
-        .execute()
-        .map(|code| Outcome::Exit(i32::from(code)))
-        .unwrap_or(Outcome::Failed))
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-#[test]
-fn rejects_the_tray_companion_on_unsupported_targets() {
-    assert_eq!(
-        UnsupportedCompanion
-            .outcome()
-            .expect("observe the unsupported companion"),
-        Outcome::Failed,
-        "the internal tray entry must reject unsupported targets without starting anything"
     );
 }
 
@@ -220,7 +168,6 @@ impl CommandExercise for CatalogProbe<'_> {
         let status = self.status;
         let thread = std::thread::spawn(move || -> Result<(), Failure> {
             for request in serving.incoming_requests() {
-                use std::io::Write;
                 writeln!(log, "{} {}", request.method(), request.url())?;
                 let (code, reply) = if request.url() == "/v1/health" {
                     (200, json!({"status":"ready","server_id":id}))
@@ -245,7 +192,6 @@ impl CommandExercise for CatalogProbe<'_> {
             PathBuf::from("unused"),
             Box::new(CapturedOutput::new(std::fs::File::create(&output)?)),
             Box::new(CapturedOutput::new(std::fs::File::create(&errors)?)),
-            Box::new(Headless),
         )
         .execute()
         .map(|code| Outcome::Exit(i32::from(code)))
@@ -278,7 +224,6 @@ impl CapturedOutput {
 
 impl Report for CapturedOutput {
     fn report(&self, text: &str) -> Result<(), Failure> {
-        use std::io::Write;
         let mut stream = &self.file;
         writeln!(stream, "{text}")?;
         Ok(())
@@ -465,7 +410,6 @@ impl CommandExercise for StatusProbe<'_> {
         let status = self.status;
         let thread = std::thread::spawn(move || -> Result<(), Failure> {
             for request in serving.incoming_requests() {
-                use std::io::Write;
                 writeln!(log, "{} {}", request.method(), request.url())?;
                 let (code, reply) = if request.url() == "/v1/health" {
                     (200, json!({"status":"ready","server_id":health_id}))
@@ -490,7 +434,6 @@ impl CommandExercise for StatusProbe<'_> {
             PathBuf::from("unused"),
             Box::new(CapturedOutput::new(std::fs::File::create(&output)?)),
             Box::new(CapturedOutput::new(std::fs::File::create(&errors)?)),
-            Box::new(Headless),
         )
         .execute()
         .map(|code| Outcome::Exit(i32::from(code)))
@@ -741,7 +684,6 @@ impl CommandExercise for RunProbe<'_> {
         let thread = std::thread::spawn(move || -> Result<(), Failure> {
             let mut next = 0;
             for request in serving.incoming_requests() {
-                use std::io::Write;
                 writeln!(log, "{} {}", request.method(), request.url())?;
                 let (code, reply) = if request.url() == "/v1/health" {
                     (200, json!({"status":"ready","server_id":id}))
@@ -786,7 +728,6 @@ impl CommandExercise for RunProbe<'_> {
             PathBuf::from("unused"),
             Box::new(CapturedOutput::new(std::fs::File::create(&output)?)),
             Box::new(CapturedOutput::new(std::fs::File::create(&errors)?)),
-            Box::new(Headless),
         )
         .execute()
         .map(|code| Outcome::Exit(i32::from(code)))
@@ -1144,7 +1085,6 @@ impl CommandExercise for PsProbe<'_> {
         let status = self.status;
         let thread = std::thread::spawn(move || -> Result<(), Failure> {
             for request in serving.incoming_requests() {
-                use std::io::Write;
                 writeln!(log, "{} {}", request.method(), request.url())?;
                 let (code, reply) = if request.url() == "/v1/health" {
                     (200, json!({"status":"ready","server_id":id}))
@@ -1187,7 +1127,6 @@ impl CommandExercise for PsProbe<'_> {
             PathBuf::from("unused"),
             Box::new(CapturedOutput::new(std::fs::File::create(&output)?)),
             Box::new(CapturedOutput::new(std::fs::File::create(&errors)?)),
-            Box::new(Headless),
         )
         .execute()
         .map(|code| Outcome::Exit(i32::from(code)))
@@ -1640,7 +1579,6 @@ impl CommandExercise for JobProbe<'_> {
         let serving = listener.clone();
         let thread = std::thread::spawn(move || -> Result<(), Failure> {
             for request in serving.incoming_requests() {
-                use std::io::Write;
                 writeln!(log, "{} {}", request.method(), request.url())?;
                 let (code, reply) = if request.url() == "/v1/health" {
                     (200, json!({"status":"ready","server_id":id}))
@@ -1683,7 +1621,6 @@ impl CommandExercise for JobProbe<'_> {
             PathBuf::from("unused"),
             Box::new(CapturedOutput::new(std::fs::File::create(&output)?)),
             Box::new(CapturedOutput::new(std::fs::File::create(&errors)?)),
-            Box::new(Headless),
         )
         .execute()
         .map(|code| Outcome::Exit(i32::from(code)))
@@ -2003,7 +1940,6 @@ impl CommandExercise for WaitProbe<'_> {
         let thread = std::thread::spawn(move || -> Result<(), Failure> {
             let mut next = 0;
             for request in serving.incoming_requests() {
-                use std::io::Write;
                 writeln!(log, "{} {}", request.method(), request.url())?;
                 let (code, reply) = if request.url() == "/v1/health" {
                     (200, json!({"status":"ready","server_id":id}))
@@ -2048,7 +1984,6 @@ impl CommandExercise for WaitProbe<'_> {
             PathBuf::from("unused"),
             Box::new(CapturedOutput::new(std::fs::File::create(&output)?)),
             Box::new(CapturedOutput::new(std::fs::File::create(&errors)?)),
-            Box::new(Headless),
         )
         .execute()
         .map(|code| Outcome::Exit(i32::from(code)))
@@ -2280,7 +2215,6 @@ impl CommandExercise for PlotProbe {
         let serving = listener.clone();
         let thread = std::thread::spawn(move || -> Result<(), Failure> {
             for request in serving.incoming_requests() {
-                use std::io::Write;
                 writeln!(log, "{} {}", request.method(), request.url())?;
                 request.respond(
                     tiny_http::Response::from_string(serde_json::to_string(
@@ -2322,7 +2256,6 @@ impl CommandExercise for PlotProbe {
             PathBuf::from("unused"),
             Box::new(CapturedOutput::new(std::fs::File::create(&output)?)),
             Box::new(CapturedOutput::new(std::fs::File::create(&errors)?)),
-            Box::new(Headless),
         )
         .execute()
         .map(|code| Outcome::Exit(i32::from(code)))
@@ -2410,247 +2343,4 @@ impl Drop for OwnedHttp {
             let _ = thread.join();
         }
     }
-}
-
-/// The bound on waiting for a fixture event in the desktop launch exercises.
-const EVENT: Duration = Duration::from_secs(30);
-
-trait LaunchExercise {
-    type Witness;
-    fn observed(&self) -> Result<Self::Witness, Failure>;
-}
-
-/// An eligible desktop session fixture for the launch composition.
-struct EligibleSession;
-
-impl Eligibility for EligibleSession {
-    fn eligible(&self) -> Result<bool, Failure> {
-        Ok(true)
-    }
-}
-
-/// The served readiness sink: every flushed chunk reaches the test.
-struct AnnouncedWriter {
-    buffer: Vec<u8>,
-    sender: mpsc::Sender<String>,
-}
-
-impl AnnouncedWriter {
-    fn new(sender: mpsc::Sender<String>) -> Self {
-        Self {
-            buffer: Vec::new(),
-            sender,
-        }
-    }
-}
-
-impl Write for AnnouncedWriter {
-    fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
-        self.buffer.extend_from_slice(buffer);
-        Ok(buffer.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        if !self.buffer.is_empty() {
-            let chunk = String::from_utf8_lossy(&self.buffer).into_owned();
-            self.buffer.clear();
-            // A closed receiver means the test already read its record.
-            let _ = self.sender.send(chunk);
-        }
-        Ok(())
-    }
-}
-
-/// A desktop launcher reporting its start, then holding desktop
-/// initialization on a fixture-owned event until the test releases it.
-struct GatedLaunch {
-    started: mpsc::Sender<()>,
-    gate: Mutex<mpsc::Receiver<()>>,
-}
-
-impl Launch for GatedLaunch {
-    fn launched(&self, _announcement: &str) -> Result<(), Failure> {
-        let _ = self.started.send(());
-        self.gate
-            .lock()
-            .map_err(|_| "launch gate poisoned")?
-            .recv_timeout(EVENT)
-            .map_err(|_| "the desktop launch gate was never released")?;
-        Ok(())
-    }
-}
-
-/// A desktop launcher that always fails after reporting the failure moment.
-struct FailingLaunch {
-    failed: mpsc::Sender<()>,
-}
-
-impl Launch for FailingLaunch {
-    fn launched(&self, _announcement: &str) -> Result<(), Failure> {
-        let _ = self.failed.send(());
-        Err("companion launch denied by the fixture".into())
-    }
-}
-
-/// What one composed serve observed: the observer's value and the desktop
-/// diagnostics captured during the run.
-struct ComposedRun<T> {
-    observed: T,
-    diagnostics: String,
-}
-
-/// One real served boot composed with a fixture desktop attachment; the
-/// observer runs against the live boot between readiness and the public
-/// shutdown, and the serve loop's own result must stay successful.
-struct ComposedServe<L> {
-    launch: L,
-}
-
-impl<L: Launch + Send + Sync + 'static> ComposedServe<L> {
-    fn new(launch: L) -> Self {
-        Self { launch }
-    }
-
-    fn observed<T: Send>(
-        self,
-        observe: impl FnOnce(&ServiceRecord) -> Result<T, Failure> + Send,
-    ) -> Result<ComposedRun<T>, Failure> {
-        let runtime = tempfile::tempdir()?;
-        let diagnostics = runtime.path().join("desktop-diagnostics.txt");
-        let desktop = Companion::new(
-            EligibleSession,
-            self.launch,
-            Box::new(CapturedOutput::new(std::fs::File::create(&diagnostics)?)),
-        );
-        let service = HttpService::with_port(
-            runtime.path(),
-            Some(std::ffi::OsString::from("0")),
-            runtime.path(),
-        );
-        let (announced, records) = mpsc::channel::<String>();
-        std::thread::scope(|scope| -> Result<ComposedRun<T>, Failure> {
-            let observer = scope.spawn(move || -> Result<T, Failure> {
-                let record: ServiceRecord = serde_json::from_str(&records.recv_timeout(EVENT)?)?;
-                let observed = observe(&record);
-                // Shut the server down even when the observation failed, so a
-                // regression fails this test instead of hanging the serve
-                // loop without its shutdown request.
-                let shutdown = HttpClient::new(record.port).exchange(
-                    "POST",
-                    "/v1/server/shutdown",
-                    Some(&json!({})),
-                );
-                let observed = observed?;
-                let (status, _) = shutdown?;
-                if status != 202 {
-                    return Err(format!("shutdown returned HTTP {status}").into());
-                }
-                Ok(observed)
-            });
-            let served = desktop.serve(&service, &mut AnnouncedWriter::new(announced));
-            let observed = observer.join().map_err(|_| "observer thread panicked")??;
-            served?;
-            Ok(ComposedRun {
-                observed,
-                diagnostics: std::fs::read_to_string(&diagnostics)?,
-            })
-        })
-    }
-}
-
-/// A composed serve whose desktop launcher blocks on a fixture-owned event
-/// while the real service must already answer health.
-struct GatedDesktopLaunch;
-
-/// Releases the gated desktop launch when the observation ends, however it
-/// ends, so a failed observation can never strand the launch worker and
-/// hang the serve loop on the worker join.
-struct ReleaseOnDrop(mpsc::Sender<()>);
-
-impl Drop for ReleaseOnDrop {
-    fn drop(&mut self) {
-        let _ = self.0.send(());
-    }
-}
-
-impl LaunchExercise for GatedDesktopLaunch {
-    type Witness = u16;
-    fn observed(&self) -> Result<u16, Failure> {
-        let (started, starting) = mpsc::channel::<()>();
-        let (release, gate) = mpsc::channel::<()>();
-        ComposedServe::new(GatedLaunch {
-            started,
-            gate: Mutex::new(gate),
-        })
-        .observed(move |record| {
-            starting.recv_timeout(EVENT)?;
-            let _release = ReleaseOnDrop(release.clone());
-            let (health, _) = HttpClient::new(record.port).exchange("GET", "/v1/health", None)?;
-            Ok(health)
-        })
-        .map(|run| run.observed)
-    }
-}
-
-/// What a failed desktop launch left behind: the still-served health status
-/// and the captured diagnostics.
-struct FailedLaunch {
-    health: u16,
-    diagnostics: String,
-}
-
-/// A composed serve whose desktop launcher fails after readiness.
-struct FailingDesktopLaunch;
-
-impl LaunchExercise for FailingDesktopLaunch {
-    type Witness = FailedLaunch;
-    fn observed(&self) -> Result<FailedLaunch, Failure> {
-        let (failed, failures) = mpsc::channel::<()>();
-        ComposedServe::new(FailingLaunch { failed })
-            .observed(move |record| {
-                failures.recv_timeout(EVENT)?;
-                let (health, _) =
-                    HttpClient::new(record.port).exchange("GET", "/v1/health", None)?;
-                Ok(health)
-            })
-            .map(|run| FailedLaunch {
-                health: run.observed,
-                diagnostics: run.diagnostics,
-            })
-    }
-}
-
-#[test]
-fn announces_server_readiness_before_desktop_initialization_finishes() {
-    assert_eq!(
-        GatedDesktopLaunch
-            .observed()
-            .expect("observe readiness during a blocked desktop launch"),
-        200,
-        "the real service must answer health while desktop initialization is still blocked",
-    );
-}
-
-#[test]
-fn keeps_the_server_available_when_desktop_launch_fails() {
-    assert_eq!(
-        FailingDesktopLaunch
-            .observed()
-            .expect("observe a failed desktop launch")
-            .health,
-        200,
-        "the server must stay reachable after the desktop launch failure",
-    );
-}
-
-#[test]
-fn keeps_a_diagnostic_when_desktop_launch_fails() {
-    assert!(
-        !FailingDesktopLaunch
-            .observed()
-            .expect("observe a failed desktop launch")
-            .diagnostics
-            .is_empty(),
-        "a failed optional desktop launch must retain an observable diagnostic",
-    );
 }

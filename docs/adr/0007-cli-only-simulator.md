@@ -10,4 +10,4 @@ online commands still discover or start the shared service on demand.
 This supersedes ADR-0006's co-equal browser surface. Server-owned Scenarios, Project/Job
 semantics, filesystem Results, offline plotting, and the numerical engine remain independent
 of presentation. Catalog preview metadata stays available through the HTTP API; removing its
-browser consumer does not remove that public contract. Tray removal is delivered separately.
+browser consumer does not remove that public contract. The macOS tray and its native dependencies are also removed; no desktop session is required.

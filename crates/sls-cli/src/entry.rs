@@ -1,20 +1,6 @@
-use crate::{Action, Application, Desktop, Execution, ExitCode, StandardError, StandardOutput};
+use crate::{Action, Application, Execution, ExitCode, StandardError, StandardOutput};
 use sls_server::{Failure, RuntimeLocation, UserRuntime};
-use std::path::{Path, PathBuf};
-
-#[cfg(target_os = "macos")]
-fn desktop(runtime: &Path, executable: &Path) -> Box<dyn Desktop> {
-    Box::new(crate::Companion::new(
-        crate::MacosSession,
-        crate::CompanionLaunch::new(runtime.to_owned(), executable.to_owned()),
-        Box::new(StandardError::new(std::io::stderr())),
-    ))
-}
-
-#[cfg(not(target_os = "macos"))]
-fn desktop(_runtime: &Path, _executable: &Path) -> Box<dyn Desktop> {
-    Box::new(crate::Headless)
-}
+use std::path::PathBuf;
 
 /// One executable launch bound to its parsed action and environment inputs,
 /// shared by the primary `aestra` binary and its compatibility `sls` spelling.
@@ -52,12 +38,11 @@ impl Execution for Entry {
         let executable = std::env::current_exe()?;
         Application::new(
             self.action.clone(),
-            runtime.clone(),
+            runtime,
             self.home.clone(),
-            executable.clone(),
+            executable,
             Box::new(StandardOutput::new(std::io::stdout())),
             Box::new(StandardError::new(std::io::stderr())),
-            desktop(&runtime, &executable),
         )
         .execute()
     }

@@ -5,11 +5,9 @@
 mod application;
 mod attach;
 mod client;
-mod desktop;
 mod entry;
 mod output;
 mod project;
-mod readiness;
 
 pub use application::{Application, Execution, ExitCode};
 pub use attach::{Attachment, Polling};
@@ -17,9 +15,6 @@ pub use client::{
     Catalog, Connect, Job, JobState, Jobs, OnlineService, Projects, RemoteCatalog, RemoteJobs,
     RemoteProjects, RemoteServer, Scenario, ServerInfo,
 };
-#[cfg(target_os = "macos")]
-pub use desktop::MacosSession;
-pub use desktop::{Companion, CompanionLaunch, Desktop, Eligibility, Headless, Launch};
 pub use entry::Entry;
 pub use output::{Render, Report, StandardError, StandardOutput, Table};
 pub use project::{NearestProject, ProjectSelection, Resolution};
@@ -29,7 +24,6 @@ use std::path::PathBuf;
 
 use clap::{CommandFactory, Parser, Subcommand};
 use sls_server::PlotFormat;
-use uuid::Uuid;
 
 /// Command-line transport record.
 #[derive(Debug, Parser)]
@@ -175,11 +169,6 @@ enum ServerAction {
     Shutdown,
     #[command(hide = true)]
     Serve,
-    #[command(hide = true)]
-    Tray {
-        /// Expected boot identity of the already-running server.
-        server: Uuid,
-    },
 }
 
 /// Executable operation selected by validated command-line arguments.
@@ -187,12 +176,6 @@ enum ServerAction {
 pub enum Action {
     /// Run the service in the foreground (internal startup protocol).
     Serve,
-    /// Present the expected running server boot in the macOS menu bar
-    /// (internal companion protocol).
-    Tray {
-        /// Expected boot identity of the already-running server.
-        server: Uuid,
-    },
     /// Shut down an existing service without starting one.
     Shutdown,
     /// Report whether a service is running, discovering only and never
@@ -312,9 +295,6 @@ where
             Some(Commands::Server {
                 action: ServerAction::Serve,
             }) => Action::Serve,
-            Some(Commands::Server {
-                action: ServerAction::Tray { server },
-            }) => Action::Tray { server },
             Some(Commands::Server {
                 action: ServerAction::Shutdown,
             }) => Action::Shutdown,
@@ -478,57 +458,14 @@ mod tests {
     }
 
     #[test]
-    fn selects_the_hidden_tray_companion() {
+    fn rejects_the_removed_tray_command() {
         assert_eq!(
-            CommandLine::new([
-                "sls",
-                "server",
-                "tray",
-                "1ad42c72-5b5e-4f4c-9c3d-2f0a1b2c3d4e",
-            ])
-            .action()
-            .expect("parse the tray companion entry"),
-            Action::Tray {
-                server: uuid::Uuid::parse_str("1ad42c72-5b5e-4f4c-9c3d-2f0a1b2c3d4e")
-                    .expect("parse the expected boot identity"),
-            },
-            "the companion protocol must bind the expected server boot identity"
-        );
-    }
-
-    #[test]
-    fn rejects_a_tray_companion_without_a_server_identity() {
-        assert_eq!(
-            CommandLine::new(["sls", "server", "tray"])
+            CommandLine::new(["aestra", "server", "tray"])
                 .action()
-                .expect_err("reject a tray companion without a boot identity")
+                .expect_err("tray was removed")
                 .kind(),
-            ErrorKind::MissingRequiredArgument,
-            "the companion must require the expected server boot identity"
-        );
-    }
-
-    #[test]
-    fn rejects_a_malformed_tray_server_identity() {
-        assert_eq!(
-            CommandLine::new(["sls", "server", "tray", "not-a-boot-uuid"])
-                .action()
-                .expect_err("reject a malformed boot identity")
-                .kind(),
-            ErrorKind::ValueValidation,
-            "the expected boot identity must be a typed UUID"
-        );
-    }
-
-    #[test]
-    fn keeps_the_tray_companion_out_of_the_public_server_help() {
-        assert!(
-            !CommandLine::new(["sls", "server", "--help"])
-                .action()
-                .expect_err("help stops parsing")
-                .to_string()
-                .contains("tray"),
-            "the internal companion protocol must stay out of the public help"
+            ErrorKind::InvalidSubcommand,
+            "the removed companion command must be rejected before starting a service",
         );
     }
 

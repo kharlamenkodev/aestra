@@ -26,13 +26,9 @@ path = "tests/smoke/main.rs"
 [dependencies]
 clap.workspace = true
 sls-server = { path = "../sls-server", version = "0.1.0" }
-sls-tray = { path = "../sls-tray", version = "0.1.0" }
 serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
-
-[target.'cfg(target_os = "macos")'.dependencies]
-objc2-core-graphics = { version = "0.3", features = ["CGSession"] }
 
 [dev-dependencies]
 tempfile.workspace = true
