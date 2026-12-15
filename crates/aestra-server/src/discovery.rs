@@ -10,6 +10,12 @@ use std::sync::mpsc;
 use std::time::Duration;
 use uuid::Uuid;
 
+/// Bound on a single server-startup readiness wait. The child parses the
+/// bundled scenario catalog (which materializes every tick frame) before it
+/// publishes readiness, so a cold or contended host can legitimately exceed a
+/// few seconds. Thirty seconds matches the process fixtures' readiness bound.
+const STARTUP_READINESS_BUDGET: Duration = Duration::from_secs(30);
+
 /// Serialization boundary for one boot's loopback registration.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -191,7 +197,7 @@ impl<'a> LocalService<'a> {
             let _ = sender.send(result);
         });
         let result = (|| {
-            let line = receiver.recv_timeout(Duration::from_secs(5))??;
+            let line = receiver.recv_timeout(STARTUP_READINESS_BUDGET)??;
             // A child that has already exited must never be reported ready,
             // regardless of what its stdout pipe delivered.
             if let Some(status) = child.try_wait()? {
@@ -253,7 +259,7 @@ impl ServiceLocation for LocalService<'_> {
             let result = lock.lock().map(|()| lock);
             let _ = sender.send(result);
         });
-        let _lease = receiver.recv_timeout(Duration::from_secs(5))??;
+        let _lease = receiver.recv_timeout(STARTUP_READINESS_BUDGET)??;
         match Discovery::new(&self.directory.join("server.json")).live_record()? {
             Some(record) => Ok(record),
             None => self.start(),

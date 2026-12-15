@@ -65,11 +65,11 @@ impl SlowResponder {
 }
 
 #[test]
-fn raw_response_survives_a_response_past_the_interactive_bound() {
+fn raw_response_survives_a_slow_response() {
     assert_eq!(
         SlowResponder::new(Duration::from_secs(2)).observation(),
         (200, b"ok".to_vec()),
-        "a slow raw response must complete within the extended bound"
+        "a slow raw response must complete within the thirty-second budget"
     );
 }
 

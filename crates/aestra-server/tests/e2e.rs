@@ -1,4 +1,4 @@
-//! Deep discovery checks against controlled raw HTTP peers, including the existing one-second budget.
+//! Deep discovery checks against controlled raw HTTP peers, including the thirty-second budget.
 use aestra_server::{
     Discovery, Failure, LocalService, Registration, ServiceLocation, ServiceRecord,
 };
@@ -62,7 +62,9 @@ impl Observation for ProbeCase<'_> {
                     }
                 }
                 if response == "timeout" {
-                    let _ = receiver.recv_timeout(Duration::from_secs(30));
+                    // Hold the connection past the thirty-second probe budget so
+                    // the probe observes a timeout rather than a premature reset.
+                    let _ = receiver.recv_timeout(Duration::from_secs(60));
                 } else if response == "protocol" {
                     stream.write_all(b"invalid HTTP\r\n\r\n")?;
                 } else {

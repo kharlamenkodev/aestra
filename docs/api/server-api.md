@@ -346,7 +346,7 @@ and tests. The runtime directory must be private (mode 0700); files inherit its
 protection. A symlink or a directory accessible to other users is rejected.
 
 `startup.lock` serializes discover-or-start operations; acquisition is bounded
-to five seconds. `service.lock` is held by the service for its entire lifetime
+to thirty seconds. `service.lock` is held by the service for its entire lifetime
 and prevents a stale/unresponsive registration from creating a competing
 server. Locks are OS file locks, automatically released on process exit, not
 PID files.
@@ -358,8 +358,8 @@ file in the runtime directory, then the default `8935`; `port = 0` keeps
 ephemeral binding. A bind conflict fails startup with an error naming the port
 and where to change it; there is no silent fallback. The record is published by
 atomic rename. Before reusing a record clients check `/v1/health` for both
-readiness and the recorded boot identity. HTTP client calls are bounded to one
-second, ignore proxy environment settings, and do not follow redirects. The
+readiness and the recorded boot identity. HTTP client calls are bounded to
+thirty seconds, ignore proxy environment settings, and do not follow redirects. The
 classification is:
 
 | Observation                                                                      | Discover-or-start behavior                                           |
@@ -371,7 +371,7 @@ classification is:
 | Malformed/incompatible record, record I/O error, HTTP protocol/JSON/schema error | Fail with the preserved cause; do not replace or overwrite discovery |
 | Probe timeout, reset/other transport error, non-200 health, non-ready state      | Fail; do not infer staleness or attempt replacement                  |
 
-A one-second deadline is an uncertain/unresponsive probe, not proof that a
+A thirty-second deadline is an uncertain/unresponsive probe, not proof that a
 service is absent. The lifetime lock independently prevents competing services
 even after a refused/mismatched record. Damaged discovery requires explicit
 operator repair; clients never silently destroy its evidence. Shutdown uses
@@ -381,7 +381,7 @@ a server.
 The child runs in a separate process group so terminal interrupts to the client
 do not stop it. The child reports readiness over a pipe only after acquiring
 the lifetime lock, binding and publishing discovery. The parent waits at most
-five seconds, checks the published identity through HTTP and kills/reaps its
+thirty seconds, checks the published identity through HTTP and kills/reaps its
 child on startup failure. Service diagnostics are retained in `server.log`.
 A normal explicit shutdown removes
 discovery; after a crash the next startup validates and replaces stale
@@ -398,8 +398,9 @@ Request-body reads remain serial and do not have a server-side deadline;
 first-party probe deadlines do not imply forced takeover of a slow service.
 
 Full Job reads (`GET /v1/projects/{project_id}/jobs/{job_id}`) may validate an entire completed
-CSV Result. The first-party CLI uses the existing bounded data-read transport for these requests
-(30 seconds), while interactive/discovery probes retain their one-second deadline. No server-side
+CSV Result. The first-party CLI uses the bounded data-read transport for these requests, and every
+route shares a thirty-second deadline because the loopback server is single-threaded and can be
+briefly busy. No server-side
 latency guarantee or scientific validation is removed by this distinction.
 
 ## Shutdown

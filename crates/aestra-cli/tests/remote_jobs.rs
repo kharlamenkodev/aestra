@@ -56,6 +56,6 @@ fn reads_a_full_job_when_validation_exceeds_the_probe_deadline() {
         .state()
         .expect("read the delayed full Job record"),
         JobState::Succeeded,
-        "full Job reads must use the existing data-read budget rather than the interactive probe deadline",
+        "full Job reads must use the byte-exact data-read transport rather than the parsed exchange",
     );
 }

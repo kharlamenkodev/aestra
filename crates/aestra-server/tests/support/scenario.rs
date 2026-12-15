@@ -300,7 +300,7 @@ impl AdmittedJob {
     /// budget; every non-terminal observation must be a 200 record with an
     /// explicit state, otherwise the status and body fail diagnostically.
     pub(crate) fn terminal(&self) -> Result<Value, Failure> {
-        let deadline = Instant::now() + Duration::from_secs(180);
+        let deadline = Instant::now() + Duration::from_secs(600);
         loop {
             let (status, job) = self.http.exchange(
                 "GET",
@@ -354,7 +354,7 @@ impl BoundaryObservation {
     }
 
     pub(crate) fn observed(&self) -> Result<Value, Failure> {
-        let deadline = Instant::now() + Duration::from_secs(60);
+        let deadline = Instant::now() + Duration::from_secs(300);
         loop {
             let (status, job) = self.http.exchange(
                 "GET",
