@@ -36,6 +36,43 @@ impl RunValidity for RunRecord<'_> {
         StoredRun::new(self.bytes, &schema, None).validated()
     }
 }
+
+trait ScientificIdentity {
+    fn identity(&self) -> Result<Value, Failure>;
+}
+
+/// Scientific metadata for compatibility checks, with historical engine identities preserved
+/// in the stored record rather than compared to the current executable's version.
+struct ScientificProvenance<'a> {
+    value: &'a Value,
+}
+
+impl<'a> ScientificProvenance<'a> {
+    fn new(value: &'a Value) -> Self {
+        Self { value }
+    }
+}
+
+impl ScientificIdentity for ScientificProvenance<'_> {
+    fn identity(&self) -> Result<Value, Failure> {
+        let mut identity = self.value.clone();
+        let object = identity
+            .as_object_mut()
+            .ok_or("invalid persisted provenance")?;
+        if object
+            .remove("engine_version")
+            .as_ref()
+            .is_none_or(|value| value.as_str().is_none_or(str::is_empty))
+        {
+            return Err("invalid or incompatible persisted scientific provenance".into());
+        }
+        if let Some(antenna) = object.get_mut("antenna") {
+            *antenna = ScientificProvenance::new(antenna).identity()?;
+        }
+        Ok(identity)
+    }
+}
+
 pub(crate) struct StoredRun<'a> {
     bytes: &'a [u8],
     schema: &'a ObservationSchemas,
@@ -127,21 +164,9 @@ impl StoredRun<'_> {
                 return Err("persisted ue_count differs from the node roster".into());
             }
         }
-        let mut expected = workload.provenance()?;
-        expected
-            .as_object_mut()
-            .ok_or("invalid provenance contract")?
-            .remove("engine_version");
-        let mut provenance = record.provenance.clone();
-        let engine = provenance
-            .as_object_mut()
-            .ok_or("invalid persisted provenance")?
-            .remove("engine_version");
-        if engine
-            .as_ref()
-            .is_none_or(|value| value.as_str().is_none_or(str::is_empty))
-            || provenance != expected
-        {
+        let expected = ScientificProvenance::new(&workload.provenance()?).identity()?;
+        let provenance = ScientificProvenance::new(&record.provenance).identity()?;
+        if provenance != expected {
             return Err("invalid or incompatible persisted scientific provenance".into());
         }
         let total = if timeline {

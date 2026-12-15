@@ -31,6 +31,36 @@ impl Rejection for DamagedRecord<'_> {
         }
     }
 }
+
+struct EditedRecord<'a> {
+    bytes: &'a [u8],
+    pointer: &'a str,
+    replacement: Value,
+}
+
+impl<'a> EditedRecord<'a> {
+    fn new(bytes: &'a [u8], pointer: &'a str, replacement: Value) -> Self {
+        Self {
+            bytes,
+            pointer,
+            replacement,
+        }
+    }
+}
+
+trait RecordObservation {
+    fn record(&self) -> Result<Value, Failure>;
+}
+
+impl RecordObservation for EditedRecord<'_> {
+    fn record(&self) -> Result<Value, Failure> {
+        let mut record: Value = serde_json::from_slice(self.bytes)?;
+        *record
+            .pointer_mut(self.pointer)
+            .ok_or("record edit path missing")? = self.replacement.clone();
+        Ok(RunRecord::new(&serde_json::to_vec(&record)?).validated()?)
+    }
+}
 #[test]
 fn accepts_an_independent_complete_historical_result_without_recomputing_it() {
     assert_eq!(
@@ -39,6 +69,100 @@ fn accepts_an_independent_complete_historical_result_without_recomputing_it() {
             .expect("validate schema-1 independent record")["provenance"]["engine_version"],
         json!("0.0.1"),
         "historical engine identity must survive without current defaults or evaluation"
+    );
+}
+
+#[test]
+fn accepts_a_historical_timeline_without_replacing_its_antenna_engine_version() {
+    assert_eq!(
+        RunRecord::new(include_bytes!("fixtures/persisted-timeline.json"))
+            .validated()
+            .expect("validate the historical timeline")["provenance"]["antenna"]["engine_version"],
+        json!("0.1.0"),
+        "historical antenna provenance must survive a release version change unchanged",
+    );
+}
+
+#[test]
+fn retains_an_older_nested_antenna_engine_version() {
+    assert_eq!(
+        EditedRecord::new(
+            include_bytes!("fixtures/persisted-timeline.json"),
+            "/provenance/antenna/engine_version",
+            json!("0.0.7"),
+        )
+        .record()
+        .expect("validate older antenna metadata")["provenance"]["antenna"]["engine_version"],
+        json!("0.0.7"),
+        "nested historical engine metadata must be preserved independently of the current version",
+    );
+}
+
+#[test]
+fn rejects_an_empty_nested_antenna_engine_version() {
+    assert_eq!(
+        EditedRecord::new(
+            include_bytes!("fixtures/persisted-timeline.json"),
+            "/provenance/antenna/engine_version",
+            json!(""),
+        )
+        .record()
+        .expect_err("reject empty antenna engine metadata")
+        .source()
+        .map(ToString::to_string),
+        Some("invalid or incompatible persisted scientific provenance".to_owned()),
+        "an engine version must remain a nonempty string even in historical provenance",
+    );
+}
+
+#[test]
+fn rejects_a_null_nested_antenna_engine_version() {
+    assert_eq!(
+        EditedRecord::new(
+            include_bytes!("fixtures/persisted-timeline.json"),
+            "/provenance/antenna/engine_version",
+            Value::Null,
+        )
+        .record()
+        .expect_err("reject null antenna engine metadata")
+        .source()
+        .map(ToString::to_string),
+        Some("invalid or incompatible persisted scientific provenance".to_owned()),
+        "historical compatibility must not accept a missing antenna engine identity",
+    );
+}
+
+#[test]
+fn rejects_a_different_nested_antenna_model_revision() {
+    assert_eq!(
+        EditedRecord::new(
+            include_bytes!("fixtures/persisted-timeline.json"),
+            "/provenance/antenna/model_revision",
+            json!("unsupported-array-revision"),
+        )
+        .record()
+        .expect_err("reject an incompatible antenna model")
+        .source()
+        .map(ToString::to_string),
+        Some("invalid or incompatible persisted scientific provenance".to_owned()),
+        "ignoring historical engine versions must preserve nested scientific revision checks",
+    );
+}
+
+#[test]
+fn rejects_a_different_nested_antenna_reference_version() {
+    assert_eq!(
+        EditedRecord::new(
+            include_bytes!("fixtures/persisted-timeline.json"),
+            "/provenance/antenna/references/0/version",
+            json!("unsupported-reference-version"),
+        )
+        .record()
+        .expect_err("reject an incompatible antenna reference")
+        .source()
+        .map(ToString::to_string),
+        Some("invalid or incompatible persisted scientific provenance".to_owned()),
+        "historical engine compatibility must not ignore scientific reference versions",
     );
 }
 #[test]
