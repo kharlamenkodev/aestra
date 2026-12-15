@@ -257,7 +257,7 @@ fn completes_and_plots_an_installed_aestra_job_on_one_server() {
             "same_boot": true,
             "healthy_boot": true,
             "inspected_scenario": "move-away",
-            "preserved_revision": "uma-los-timeline-v3",
+            "preserved_revision": "uma-los-timeline-v4",
             "wait_exit": 0,
             "terminal_state": "succeeded",
             "result_csv": true,
@@ -278,7 +278,7 @@ fn cancels_an_installed_aestra_job_on_one_server() {
         .expect("cancel through the installed Aestra executable"),
         json!({
             "observed_job": true,
-            "preserved_revision": "uma-los-timeline-v3",
+            "preserved_revision": "uma-los-timeline-v4",
             "stop_exit": 0,
             "cancel_exit": 3,
             "terminal_state": "cancelled",

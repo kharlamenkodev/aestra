@@ -1,15 +1,16 @@
-//! Server-side PHY integration for the timeline workload.
+//! Server-side PHY integration for the bidirectional timeline workload.
 //!
-//! This module owns the three server concerns of the PDSCH PHY milestone:
+//! This module owns the three server concerns of the full-duplex PHY seam:
 //! the bundled versioned BLER curve document (parsed on demand from the
 //! committed offline Sionna artifact, never from Python at runtime), the
-//! admitted per-job PHY and traffic configuration (`channel`, `mcs`,
-//! `tbs_bits`, `seed`, `bitrate_bps`), and the per-tick drive of the gNodeB
-//! and UE nodes through their core tick-simulation contract. The seeded draw
-//! is deterministic given the recorded seed: every node owns its own PRNG
-//! stream derived from the job seed and the node identity, so verdicts are
-//! independent across UEs while a re-run reproduces the identical verdicts
-//! from the single recorded seed.
+//! admitted per-direction PHY and traffic configuration (downlink PDSCH and
+//! uplink PUSCH, each with its own `mcs`, `tbs_bits`, `seed`, `bitrate_bps`),
+//! and the per-tick drive of the full-duplex gNodeB and UE nodes through
+//! their core tick-simulation contract. The seeded draw is deterministic given
+//! the recorded seeds: the UE's PDSCH receive half draws from its per-node
+//! stream derived from the downlink seed and node identity, and the gNodeB's
+//! PUSCH receive half draws from the gNB stream derived from the uplink seed,
+//! so a re-run reproduces the identical verdicts from the recorded seeds.
 //!
 //! A BLER lookup outside the generated curve grid is a rejected lookup, never
 //! a fabricated verdict: the core `PhyError` propagates and fails the job, so
@@ -19,8 +20,9 @@ use super::NonfiniteValue;
 use crate::Failure;
 use crate::jobs::AdmissionError;
 use aestra_core::{
-    BlerCurve, BlerCurveRepository, CbrTrafficSource, CurveFamilies, DataPhy, LinkBudget, Node,
-    PhyChannel, PhyLayer, PhyMessage, Prng, Stack, TickEvaluation, TrafficLoad, Verdict,
+    BlerCurve, BlerCurveRepository, CbrTrafficSource, CurveFamilies, DataPhy, LinkBudget,
+    LinkDirection, Node, PhyChannel, PhyLayer, PhyMessage, Prng, Stack, TickEvaluation,
+    TrafficLoad, Verdict,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -157,25 +159,43 @@ impl PdschCurves {
     }
 }
 
-/// The admitted, validated PHY and traffic configuration of one job: every
-/// value checked against the generated curve family at admission, immutable
-/// afterwards.
+/// The authored per-direction PHY scopes of schema v3: the gNodeB-to-UE
+/// downlink load (PDSCH) and the UE-to-gNodeB uplink load (PUSCH).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::workload) struct DirectionalPhyInput {
+    downlink: PhyInput,
+    uplink: PhyInput,
+}
+
+/// The admitted, validated PHY and traffic configuration of one direction:
+/// every value checked against the generated curve family at admission,
+/// immutable afterwards.
 pub(in crate::workload) struct ResolvedPhy {
+    direction: LinkDirection,
     mcs: u8,
     tbs: u64,
     seed: u64,
     bitrate_bps: f64,
 }
 impl ResolvedPhy {
-    /// Validate the authored PHY scope against the generated curve family:
-    /// only the PDSCH channel, a generated MCS index, a generated
-    /// transport-block size and a finite positive bitrate are admitted.
+    /// Validate one authored PHY scope against the generated curve family:
+    /// only the direction's shared data channel, a generated MCS index, a
+    /// generated transport-block size and a finite positive bitrate are admitted.
     pub(in crate::workload) fn admitted(
+        direction: LinkDirection,
         input: &PhyInput,
         curves: &PdschCurves,
     ) -> Result<Self, AdmissionError> {
-        if input.channel != "pdsch" {
-            return Err(AdmissionError::Unsupported("supported phy channel: pdsch"));
+        let expected_channel = match direction {
+            LinkDirection::Downlink => "pdsch",
+            LinkDirection::Uplink => "pusch",
+        };
+        if input.channel != expected_channel {
+            return Err(AdmissionError::Unsupported(match direction {
+                LinkDirection::Downlink => "supported phy channel: pdsch",
+                LinkDirection::Uplink => "supported phy channel: pusch",
+            }));
         }
         if !curves.supports_mcs(input.mcs) {
             return Err(AdmissionError::Unsupported(
@@ -188,9 +208,13 @@ impl ResolvedPhy {
             ));
         }
         if !input.bitrate_bps.is_finite() {
+            let field = match direction {
+                LinkDirection::Downlink => "phy.downlink.bitrate_bps",
+                LinkDirection::Uplink => "phy.uplink.bitrate_bps",
+            };
             return Err(AdmissionError::Nonfinite(NonfiniteValue::new(
                 None,
-                "bitrate_bps",
+                field,
                 input.bitrate_bps,
             )));
         }
@@ -200,29 +224,60 @@ impl ResolvedPhy {
             ));
         }
         Ok(Self {
+            direction,
             mcs: input.mcs,
             tbs: input.tbs_bits,
             seed: input.seed,
             bitrate_bps: input.bitrate_bps,
         })
     }
-    /// The resolved `phy` section of the admitted configuration, exactly as
-    /// it round-trips through the persisted record.
+    /// The resolved direction's `phy` section, exactly as it round-trips
+    /// through the persisted record.
     pub(in crate::workload) fn resolved(&self) -> Value {
+        let channel = match self.direction {
+            LinkDirection::Downlink => "pdsch",
+            LinkDirection::Uplink => "pusch",
+        };
         json!({
-            "channel": "pdsch",
+            "channel": channel,
             "mcs": self.mcs,
             "tbs_bits": self.tbs,
             "seed": self.seed,
             "bitrate_bps": self.bitrate_bps,
         })
     }
-    /// Construct the job's node ensemble: the gNodeB node with its
-    /// constant-bitrate source above the transmit PHY, and one receiving
-    /// node per UE, all sharing one immutable curve repository. Every node's
-    /// stream is derived from the job seed and its own node identity, so one
-    /// UE's draws can never consume another UE's stream; the transmit half
-    /// never draws, so its stream stays untouched.
+}
+
+/// The admitted per-direction PHY configurations of one bidirectional job.
+pub(in crate::workload) struct DirectionalResolvedPhy {
+    downlink: ResolvedPhy,
+    uplink: ResolvedPhy,
+}
+impl DirectionalResolvedPhy {
+    /// Validate both directions against the committed curve family.
+    pub(in crate::workload) fn admitted(
+        input: &DirectionalPhyInput,
+        curves: &PdschCurves,
+    ) -> Result<Self, AdmissionError> {
+        Ok(Self {
+            downlink: ResolvedPhy::admitted(LinkDirection::Downlink, &input.downlink, curves)?,
+            uplink: ResolvedPhy::admitted(LinkDirection::Uplink, &input.uplink, curves)?,
+        })
+    }
+    /// The resolved `phy` section of the admitted configuration, with both
+    /// per-direction objects preserved.
+    pub(in crate::workload) fn resolved(&self) -> Value {
+        json!({
+            "downlink": self.downlink.resolved(),
+            "uplink": self.uplink.resolved(),
+        })
+    }
+    /// Construct the job's full-duplex node ensemble: the gNodeB node emits
+    /// PDSCH from its downlink load and receives PUSCH on the gNodeB draw
+    /// stream derived from the uplink seed; each UE node emits PUSCH from its
+    /// own uplink load and receives PDSCH on its per-node stream derived from
+    /// the downlink seed. Transmit halves never draw, so each node's single
+    /// receive stream stays untouched by the opposite direction.
     pub(in crate::workload) fn drive(
         &self,
         curves: &PdschCurves,
@@ -236,10 +291,22 @@ impl ResolvedPhy {
                 (*ue_id).to_owned(),
                 Node::new(
                     ue_id,
-                    Stack::new(Box::new(DataPhy::new(
-                        repository.clone(),
-                        Box::new(Prng::for_node(self.seed, ue_id)),
-                    ))),
+                    Stack::transmitting(
+                        Box::new(DataPhy::new(
+                            repository.clone(),
+                            Box::new(Prng::for_node(self.downlink.seed, ue_id)),
+                        )),
+                        TrafficLoad::new(
+                            LinkDirection::Uplink,
+                            Box::new(CbrTrafficSource::new(
+                                self.uplink.bitrate_bps,
+                                self.uplink.mcs,
+                                PhyChannel::Pusch,
+                            )),
+                            slot_s,
+                            self.uplink.tbs,
+                        ),
+                    ),
                 ),
             );
         }
@@ -249,38 +316,42 @@ impl ResolvedPhy {
                 Stack::transmitting(
                     Box::new(DataPhy::new(
                         repository,
-                        Box::new(Prng::for_node(self.seed, "gnb")),
+                        Box::new(Prng::for_node(self.uplink.seed, "gnb")),
                     )),
                     TrafficLoad::new(
+                        LinkDirection::Downlink,
                         Box::new(CbrTrafficSource::new(
-                            self.bitrate_bps,
-                            self.mcs,
+                            self.downlink.bitrate_bps,
+                            self.downlink.mcs,
                             PhyChannel::Pdsch,
                         )),
                         slot_s,
-                        self.tbs,
+                        self.downlink.tbs,
                     ),
                 ),
             ),
             ue_nodes,
-            tbs: self.tbs,
+            downlink_tbs: self.downlink.tbs,
+            uplink_tbs: self.uplink.tbs,
         })
     }
 }
 
-/// The job-owned node ensemble of one timeline evaluation: the gNodeB node
-/// (traffic source plus transmit PHY) and one receiving node per UE. The
-/// timeline drives it through explicit mutable calls at the tick loop; it
-/// never reaches into the stacks' layers.
+/// The job-owned full-duplex node ensemble of one timeline evaluation: the
+/// gNodeB (downlink load plus PUSCH receive half) and one full-duplex node
+/// per UE (uplink load plus PDSCH receive half). The timeline drives it
+/// through explicit mutable calls at the tick loop; it never reaches into
+/// the stacks' layers.
 pub(in crate::workload) struct PhyDrive {
     gnb: Node,
     ue_nodes: BTreeMap<String, Node>,
-    tbs: u64,
+    downlink_tbs: u64,
+    uplink_tbs: u64,
 }
 impl PhyDrive {
-    /// Run the gNodeB tick once: the traffic source above the transmit PHY
-    /// offers this tick's constant-bitrate load as PDSCH messages.
-    pub(in crate::workload) fn tick<F>(
+    /// Run the gNodeB tick once: the downlink load above the transmit half
+    /// offers this tick's constant-bitrate PDSCH messages.
+    pub(in crate::workload) fn dl_tick<F>(
         &mut self,
         frame: &F,
         link: &LinkBudget,
@@ -289,9 +360,21 @@ impl PhyDrive {
             .simulate_tick(frame, link)
             .map_err(|cause| -> Failure { Box::new(cause) })
     }
-    /// Run one UE node's receive half for one link observation: every block
-    /// the gNodeB tick emitted is decided against this link's budget SNR by
-    /// that UE's own node, drawing from its own per-node stream. A rejected
+    /// Run one UE node's uplink tick once: the UE's own constant-bitrate
+    /// source offers this tick's PUSCH messages.
+    pub(in crate::workload) fn ul_tick<F>(
+        &mut self,
+        ue_id: &str,
+        frame: &F,
+        link: &LinkBudget,
+    ) -> Result<Vec<PhyMessage>, Failure> {
+        self.ue(ue_id)?
+            .simulate_tick(frame, link)
+            .map_err(|cause| -> Failure { Box::new(cause) })
+    }
+    /// Run one UE node's receive half on the downlink observation: every PDSCH
+    /// block the gNodeB tick emitted is decided against this link's budget SNR
+    /// by that UE's own node, drawing from its own per-node stream. A rejected
     /// lookup — including an SNR outside the generated grid — propagates and
     /// fails the evaluation; no verdict is fabricated.
     pub(in crate::workload) fn receive(
@@ -300,16 +383,52 @@ impl PhyDrive {
         blocks: &[PhyMessage],
         snr_db: f64,
     ) -> Result<PhyObservation, Failure> {
-        let ue = self.ue_nodes.get_mut(ue_id).ok_or_else(|| -> Failure {
+        self.receive_on(ue_id, LinkDirection::Downlink, blocks, snr_db)
+    }
+    /// Run the gNodeB node's receive half on the uplink observation: every
+    /// PUSCH block this UE emitted is decided against the uplink budget SNR
+    /// on the gNodeB's own draw stream.
+    pub(in crate::workload) fn receive_ul(
+        &mut self,
+        ue_id: &str,
+        blocks: &[PhyMessage],
+        snr_db: f64,
+    ) -> Result<PhyObservation, Failure> {
+        self.receive_on(ue_id, LinkDirection::Uplink, blocks, snr_db)
+    }
+    /// Borrow the mutable UE node for the bound identity, or report the
+    /// missing ensemble entry as an operational failure.
+    fn ue(&mut self, ue_id: &str) -> Result<&mut Node, Failure> {
+        self.ue_nodes.get_mut(ue_id).ok_or_else(|| -> Failure {
             format!("the PHY node ensemble has no node for UE {ue_id}").into()
-        })?;
-        let mut observation = PhyObservation::offered(
-            u64::try_from(blocks.len())?
-                .checked_mul(self.tbs)
-                .ok_or("offered PHY bits overflow")?,
-        );
+        })
+    }
+    /// Decide every received block on the receiving node's own draw stream,
+    /// summing the direction's offered bits, delivered/errored counts and goodput.
+    fn receive_on(
+        &mut self,
+        ue_id: &str,
+        direction: LinkDirection,
+        blocks: &[PhyMessage],
+        snr_db: f64,
+    ) -> Result<PhyObservation, Failure> {
+        let tbs = match direction {
+            LinkDirection::Downlink => self.downlink_tbs,
+            LinkDirection::Uplink => self.uplink_tbs,
+        };
+        let offered = u64::try_from(blocks.len())?
+            .checked_mul(tbs)
+            .ok_or("offered PHY bits overflow")?;
+        let receiver = match direction {
+            LinkDirection::Downlink => self.ue(ue_id)?,
+            LinkDirection::Uplink => {
+                self.ue(ue_id)?;
+                &mut self.gnb
+            }
+        };
+        let mut observation = PhyObservation::offered(offered);
         for block in blocks {
-            let verdict = ue
+            let verdict = receiver
                 .receive(block, snr_db)
                 .map_err(|cause| -> Failure { Box::new(cause) })?;
             observation.absorb(&verdict);
@@ -318,37 +437,44 @@ impl PhyDrive {
     }
 }
 
-/// A PHY drive failure located at its scenario, tick and link, retaining the
-/// original typed cause.
+/// A PHY drive failure located at its scenario, tick and directed link,
+/// retaining the original typed cause.
 #[derive(Debug)]
 pub(in crate::workload) struct PhyTickFailure {
     scenario_id: String,
     tick: u64,
     ue_id: String,
+    direction: LinkDirection,
     cause: Failure,
 }
 impl PhyTickFailure {
-    /// Bind the failure context and its original cause.
+    /// Bind the failure context, link direction and its original cause.
     pub(in crate::workload) fn new(
         scenario_id: &str,
         tick: u64,
         ue_id: &str,
+        direction: LinkDirection,
         cause: Failure,
     ) -> Self {
         Self {
             scenario_id: scenario_id.to_owned(),
             tick,
             ue_id: ue_id.to_owned(),
+            direction,
             cause,
         }
     }
 }
 impl std::fmt::Display for PhyTickFailure {
     fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let link = match self.direction {
+            LinkDirection::Downlink => format!("gnb -> {}", self.ue_id),
+            LinkDirection::Uplink => format!("{} -> gnb", self.ue_id),
+        };
         write!(
             output,
-            "scenario {}, tick {}, link gnb -> {}: {}",
-            self.scenario_id, self.tick, self.ue_id, self.cause
+            "scenario {}, tick {}, link {link}: {}",
+            self.scenario_id, self.tick, self.cause
         )
     }
 }

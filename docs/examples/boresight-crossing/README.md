@@ -8,7 +8,7 @@ symmetric about the crossing. The result is a **parabola**: SNR peaks at the clo
 
 - Kind: `link.uma-los.timeline`; carrier 3.5 GHz; 15 kHz SCS (1 ms slots).
 - gNodeB `[0, 0, 25]` (4×4 panel, geometric steering); UE 1×1 panel, identity orientation.
-- Radio: 46 dBm / 20 MHz / 290 K / 7 dB NF.
+- Radio (schema 3): shared 20 MHz / 290 K; downlink 46 dBm / 7 dB NF (PDSCH) and uplink 23 dBm / 5 dB NF (PUSCH).
 - Trajectory: `y = -150 → +150 m` at fixed `x = 100 m` (10 m/s) — 30 s total, **30 000 ticks**.
   Closest approach is `y = 0` (100 m from the gNodeB).
 - Every tick frame carries the complete pose of both nodes: the stationary

@@ -65,51 +65,178 @@ pub(in crate::workload) struct ResolvedRadio {
     pub(in crate::workload) source_temperature_k: f64,
     pub(in crate::workload) ue_noise_figure_db: f64,
 }
-/// The JSON-boundary finiteness of one resolved shared radio: every resolved
-/// value must be representable in the persisted configuration. The accepted
-/// numeric envelope itself remains the core `aestra_core::Radio` validity
-/// contract checked by the worker preflight and evaluation.
-pub(in crate::workload) struct RadioFiniteness<'a> {
-    radio: &'a ResolvedRadio,
+/// The authored timeline radio of schema v3: the shared passband, subcarrier
+/// spacing and source temperature stay top-level while transmit power and
+/// receive noise figure are scoped per direction.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::workload) struct TimelineRadioInput {
+    channel_bandwidth_hz: Option<f64>,
+    subcarrier_spacing_hz: Option<f64>,
+    source_temperature_k: Option<f64>,
+    downlink: Option<DirectionRadioInput>,
+    uplink: Option<DirectionRadioInput>,
 }
-impl<'a> RadioFiniteness<'a> {
-    /// Bind the resolved radio without checking it.
-    pub(in crate::workload) fn new(radio: &'a ResolvedRadio) -> Self {
+/// One direction's authored transmit power and receive noise figure.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::workload) struct DirectionRadioInput {
+    tx_power_dbm: Option<f64>,
+    rx_noise_figure_db: Option<f64>,
+}
+/// The boundary resolver filling schema-v3 radio defaults without evaluating.
+pub(in crate::workload) struct TimelineRadio<'a> {
+    input: Option<&'a TimelineRadioInput>,
+}
+impl<'a> TimelineRadio<'a> {
+    /// Bind the optional authored radio section without resolving it.
+    pub(in crate::workload) fn new(input: Option<&'a TimelineRadioInput>) -> Self {
+        Self { input }
+    }
+    /// The fully defaulted, serializable timeline radio snapshot.
+    pub(in crate::workload) fn resolved(&self) -> ResolvedTimelineRadio {
+        let direction =
+            |scope: Option<&'a DirectionRadioInput>, power: f64, nf: f64| ResolvedDirectionRadio {
+                tx_power_dbm: scope.and_then(|d| d.tx_power_dbm).unwrap_or(power),
+                rx_noise_figure_db: scope.and_then(|d| d.rx_noise_figure_db).unwrap_or(nf),
+            };
+        ResolvedTimelineRadio {
+            channel_bandwidth_hz: self
+                .input
+                .and_then(|r| r.channel_bandwidth_hz)
+                .unwrap_or(20e6),
+            subcarrier_spacing_hz: self
+                .input
+                .and_then(|r| r.subcarrier_spacing_hz)
+                .unwrap_or(30e3),
+            source_temperature_k: self
+                .input
+                .and_then(|r| r.source_temperature_k)
+                .unwrap_or(290.0),
+            downlink: direction(self.input.and_then(|r| r.downlink.as_ref()), 46.0, 7.0),
+            uplink: direction(self.input.and_then(|r| r.uplink.as_ref()), 23.0, 5.0),
+        }
+    }
+}
+/// The resolved schema-v3 timeline radio: shared physics plus the gNodeB
+/// downlink (46 dBm / 7 dB) and UE uplink (23 dBm / 5 dB) direction scopes.
+#[derive(Serialize)]
+pub(in crate::workload) struct ResolvedTimelineRadio {
+    pub(in crate::workload) channel_bandwidth_hz: f64,
+    pub(in crate::workload) subcarrier_spacing_hz: f64,
+    pub(in crate::workload) source_temperature_k: f64,
+    pub(in crate::workload) downlink: ResolvedDirectionRadio,
+    pub(in crate::workload) uplink: ResolvedDirectionRadio,
+}
+/// One resolved direction's transmit power and receive noise figure.
+#[derive(Serialize)]
+pub(in crate::workload) struct ResolvedDirectionRadio {
+    pub(in crate::workload) tx_power_dbm: f64,
+    pub(in crate::workload) rx_noise_figure_db: f64,
+}
+impl ResolvedTimelineRadio {
+    /// The core link-budget radio of one direction, combining the shared
+    /// physics with that direction's transmit power and receive noise figure.
+    pub(in crate::workload) fn core(
+        &self,
+        direction: aestra_core::LinkDirection,
+    ) -> aestra_core::Radio {
+        let scope = match direction {
+            aestra_core::LinkDirection::Downlink => &self.downlink,
+            aestra_core::LinkDirection::Uplink => &self.uplink,
+        };
+        aestra_core::Radio::new(
+            scope.tx_power_dbm,
+            self.channel_bandwidth_hz,
+            self.subcarrier_spacing_hz,
+            self.source_temperature_k,
+            scope.rx_noise_figure_db,
+        )
+    }
+    /// Both directions' core radio envelopes checked through the one core
+    /// validity contract before any row is written, attributing power/NF
+    /// violations to their direction and shared-physics violations to the
+    /// shared radio.
+    pub(in crate::workload) fn validity(&self) -> Result<(), TimelineRadioError> {
+        for direction in [
+            aestra_core::LinkDirection::Downlink,
+            aestra_core::LinkDirection::Uplink,
+        ] {
+            if let Err(cause) = self.core(direction).validity() {
+                let scoped = matches!(
+                    &cause,
+                    aestra_core::BudgetError::Radio(invalid)
+                        if aestra_core::InvalidInputReporting::report(invalid, &DirectionalField)
+                );
+                return Err(TimelineRadioError {
+                    direction: scoped.then_some(direction),
+                    cause,
+                });
+            }
+        }
+        Ok(())
+    }
+}
+/// One resolved timeline-radio validity failure with its direction scope when
+/// the offending parameter belongs to one direction rather than shared physics.
+pub(in crate::workload) struct TimelineRadioError {
+    pub(in crate::workload) direction: Option<aestra_core::LinkDirection>,
+    pub(in crate::workload) cause: aestra_core::BudgetError,
+}
+/// Identifies whether a rejected core radio field is direction-scoped.
+struct DirectionalField;
+impl aestra_core::InvalidInputReport for DirectionalField {
+    type Observation = bool;
+    fn observation(&self, field: &str, _: f64, _: f64, _: f64) -> bool {
+        matches!(field, "tx_power_dbm" | "rx_noise_figure_db")
+    }
+}
+/// The JSON-boundary finiteness of the resolved timeline radio's seven
+/// physical parameters; the numeric envelope stays in core `Radio::validity`.
+pub(in crate::workload) struct TimelineRadioFiniteness<'a> {
+    radio: &'a ResolvedTimelineRadio,
+}
+impl<'a> TimelineRadioFiniteness<'a> {
+    /// Bind the resolved timeline radio without checking it.
+    pub(in crate::workload) fn new(radio: &'a ResolvedTimelineRadio) -> Self {
         Self { radio }
     }
 }
-impl InputValidity for RadioFiniteness<'_> {
+impl InputValidity for TimelineRadioFiniteness<'_> {
     type Error = NonfiniteValue;
     fn validity(&self) -> Result<(), Self::Error> {
         for (field, value) in [
             (
-                "total_conducted_power_dbm",
-                self.radio.total_conducted_power_dbm,
+                "radio.channel_bandwidth_hz",
+                self.radio.channel_bandwidth_hz,
             ),
-            ("channel_bandwidth_hz", self.radio.channel_bandwidth_hz),
-            ("subcarrier_spacing_hz", self.radio.subcarrier_spacing_hz),
-            ("source_temperature_k", self.radio.source_temperature_k),
-            ("ue_noise_figure_db", self.radio.ue_noise_figure_db),
+            (
+                "radio.subcarrier_spacing_hz",
+                self.radio.subcarrier_spacing_hz,
+            ),
+            (
+                "radio.source_temperature_k",
+                self.radio.source_temperature_k,
+            ),
+            (
+                "radio.downlink.tx_power_dbm",
+                self.radio.downlink.tx_power_dbm,
+            ),
+            (
+                "radio.downlink.rx_noise_figure_db",
+                self.radio.downlink.rx_noise_figure_db,
+            ),
+            ("radio.uplink.tx_power_dbm", self.radio.uplink.tx_power_dbm),
+            (
+                "radio.uplink.rx_noise_figure_db",
+                self.radio.uplink.rx_noise_figure_db,
+            ),
         ] {
             if !value.is_finite() {
                 return Err(NonfiniteValue::new(None, field, value));
             }
         }
         Ok(())
-    }
-}
-
-impl ResolvedRadio {
-    /// The shared-radio configuration validity of the resolved values.
-    pub(in crate::workload) fn validity(&self) -> Result<(), aestra_core::BudgetError> {
-        aestra_core::Radio::new(
-            self.total_conducted_power_dbm,
-            self.channel_bandwidth_hz,
-            self.subcarrier_spacing_hz,
-            self.source_temperature_k,
-            self.ue_noise_figure_db,
-        )
-        .validity()
     }
 }
 
@@ -171,15 +298,33 @@ impl BudgetReference {
                 "3GPP TS 38.211 V19.3.0 4.2/4.4.4.1 (SCS metadata; no allocation)"]})
     }
 }
-pub(in crate::workload) struct JsonBudget<'a> {
-    radio: &'a ResolvedRadio,
+pub(in crate::workload) struct JsonBudget {
+    channel_bandwidth_hz: f64,
+    direction: aestra_core::LinkDirection,
 }
-impl<'a> JsonBudget<'a> {
-    pub(in crate::workload) fn new(radio: &'a ResolvedRadio) -> Self {
-        Self { radio }
+impl JsonBudget {
+    pub(in crate::workload) fn new(radio: &ResolvedRadio) -> Self {
+        Self::with_bandwidth(radio.channel_bandwidth_hz)
+    }
+    /// Bind only the common passband when the direction-scoped radio already
+    /// validated its own envelope; endpoints default to downlink order.
+    pub(in crate::workload) fn with_bandwidth(channel_bandwidth_hz: f64) -> Self {
+        Self {
+            channel_bandwidth_hz,
+            direction: aestra_core::LinkDirection::Downlink,
+        }
+    }
+    /// Bind the link direction so positional tx/rx gains map back to the
+    /// physical `gnb` and `ue` node identities.
+    pub(in crate::workload) fn in_direction(
+        mut self,
+        direction: aestra_core::LinkDirection,
+    ) -> Self {
+        self.direction = direction;
+        self
     }
 }
-impl BudgetReport for JsonBudget<'_> {
+impl BudgetReport for JsonBudget {
     type Observation = Value;
     fn observation(
         &self,
@@ -188,14 +333,22 @@ impl BudgetReport for JsonBudget<'_> {
         [[signal_w, signal_dbm], [noise_w, noise_dbm]]: [[f64; 2]; 2],
         snr_db: f64,
     ) -> Value {
-        json!({"gnb":EndpointBudget::new(tx).json(),"ue":EndpointBudget::new(rx).json(),
+        let [first, second] = [
+            EndpointBudget::new(tx).json(),
+            EndpointBudget::new(rx).json(),
+        ];
+        let [gnb, ue] = match self.direction {
+            aestra_core::LinkDirection::Downlink => [first, second],
+            aestra_core::LinkDirection::Uplink => [second, first],
+        };
+        json!({"gnb":gnb,"ue":ue,
             "propagation":{"path_loss_db":loss,"horizontal_distance_m":horizontal,
                 "spatial_distance_m":spatial,"breakpoint_m":breakpoint,
                 "branch":match branch { LosBranch::BeforeOrAtBreakpoint=>"pl1",LosBranch::AfterBreakpoint=>"pl2" }},
             "received_signal_w":signal_w,"received_signal_dbm":signal_dbm,
             "noise_w":noise_w,"noise_dbm":noise_dbm,"snr_db":snr_db,
-            "signal_integration_bandwidth_hz":self.radio.channel_bandwidth_hz,
-            "noise_equivalent_bandwidth_hz":self.radio.channel_bandwidth_hz,
+            "signal_integration_bandwidth_hz":self.channel_bandwidth_hz,
+            "noise_equivalent_bandwidth_hz":self.channel_bandwidth_hz,
             "bandwidth_convention":"matched-rectangular-channel-v1",
             "noise_convention":"source-plus-fixed-receiver-temperature-v1"})
     }

@@ -1,17 +1,17 @@
 use super::array::{
-    ArrayPattern, BudgetReference, JsonBudget, PanelInput, Radio, RadioFiniteness, RadioInput,
-    ResolvedRadio, SteeringInput,
+    ArrayPattern, BudgetReference, JsonBudget, PanelInput, ResolvedTimelineRadio, SteeringInput,
+    TimelineRadio, TimelineRadioFiniteness, TimelineRadioInput,
 };
-use super::phy::{PdschCurves, PhyInput, PhyTickFailure, ResolvedPhy};
+use super::phy::{DirectionalPhyInput, DirectionalResolvedPhy, PdschCurves, PhyTickFailure};
 use super::{
     AdmissionError, ElementParameters, Evaluation, EvaluationFailure, Model, NonfiniteValue,
     Orientation, Pattern, PatternResponse,
 };
 use crate::Failure;
 
-use crate::result_writer::{Column, Reading, ResultWriter};
+use crate::result_writer::{Column, Reading, ResultSession, ResultWriter};
 use aestra_core::{
-    ArrayLink, BudgetEvaluation, BudgetReport, InputValidity, LinkBudget, LosBranch,
+    ArrayLink, BudgetEvaluation, BudgetReport, InputValidity, LinkBudget, LinkDirection, LosBranch,
     PositionedArray,
 };
 use serde::Deserialize;
@@ -107,8 +107,8 @@ pub(crate) struct TimelineInput {
     pub(in crate::workload) model: Model,
     carrier_hz: f64,
     polarization: Option<String>,
-    radio: Option<RadioInput>,
-    phy: PhyInput,
+    radio: Option<TimelineRadioInput>,
+    phy: DirectionalPhyInput,
     nodes: BTreeMap<String, NodeConfig>,
     #[serde(default)]
     ticks: Option<Vec<BTreeMap<String, TickState>>>,
@@ -210,15 +210,15 @@ impl NodeLimits {
 impl Evaluation for TimelineWorkload<'_> {
     fn resolved(&self) -> Result<Value, AdmissionError> {
         let input = self.input;
-        if input.schema_version != 2 {
-            return Err(AdmissionError::Unsupported("supported schema_version: 2"));
+        if input.schema_version != 3 {
+            return Err(AdmissionError::Unsupported("supported schema_version: 3"));
         }
         if input.model.id != "uma-los-link-budget"
             || input
                 .model
                 .revision
                 .as_deref()
-                .is_some_and(|revision| revision != "uma-los-timeline-v3")
+                .is_some_and(|revision| revision != "uma-los-timeline-v4")
         {
             return Err(AdmissionError::Unsupported(
                 "unsupported model/revision for the timeline workload",
@@ -241,12 +241,12 @@ impl Evaluation for TimelineWorkload<'_> {
                 "supported polarization: matched-single",
             ));
         }
-        let radio = Radio::new(input.radio.as_ref()).resolved();
-        RadioFiniteness::new(&radio)
+        let radio = TimelineRadio::new(input.radio.as_ref()).resolved();
+        TimelineRadioFiniteness::new(&radio)
             .validity()
             .map_err(AdmissionError::Nonfinite)?;
         let curves = PdschCurves::load().map_err(AdmissionError::Curves)?;
-        let phy = ResolvedPhy::admitted(&input.phy, &curves)?;
+        let phy = DirectionalResolvedPhy::admitted(&input.phy, &curves)?;
         if !SUBCARRIER_SPACING_HZ.contains(&radio.subcarrier_spacing_hz) {
             return Err(AdmissionError::Unsupported(
                 "supported subcarrier_spacing_hz: 15000, 30000, 60000, 120000, 240000",
@@ -276,8 +276,8 @@ impl Evaluation for TimelineWorkload<'_> {
                 "ue_count is recorded by the server at scenario admission",
             ));
         }
-        Ok(json!({"schema_version":2,"kind":"link.uma-los.timeline",
-            "model":{"id":"uma-los-link-budget","revision":"uma-los-timeline-v3"},
+        Ok(json!({"schema_version":3,"kind":"link.uma-los.timeline",
+            "model":{"id":"uma-los-link-budget","revision":"uma-los-timeline-v4"},
             "carrier_hz":input.carrier_hz,"polarization":"matched-single",
             "radio":serde_json::to_value(&radio).map_err(AdmissionError::Configuration)?,
             "phy":phy.resolved(),
@@ -285,24 +285,40 @@ impl Evaluation for TimelineWorkload<'_> {
     }
 
     fn provenance(&self) -> Result<Value, Failure> {
-        let mut provenance = BudgetReference::new("uma-los-timeline-v3").provenance();
+        let radio = TimelineRadio::new(self.input.radio.as_ref()).resolved();
+        let mut provenance = BudgetReference::new("uma-los-timeline-v4").provenance();
         provenance["time_convention"] = json!("slot-aligned-ticks-v1");
         provenance["link_interpretation"] = json!("independent-full-power-links-v1");
+        provenance["uplink_radio"] = json!({
+            "convention":"open-loop-full-power-uplink-v1",
+            "ue_conducted_power_dbm":radio.uplink.tx_power_dbm,
+            "gnb_noise_figure_db":radio.uplink.rx_noise_figure_db,
+            "reference":"3GPP TS 38.101-1 UE power class 3 (23 dBm default); open-loop gNodeB NF (5 dB default)",
+        });
         provenance["bler_curves"] = PdschCurves::load()?.provenance()?;
         Ok(provenance)
     }
 }
 impl TimelineWorkload<'_> {
-    /// The immutable configuration preflight of one admitted scenario:
-    /// shared radio, gNB antenna, then each UE antenna in lexicographic
-    /// order; panel then element parameters for each antenna. No pose,
-    /// tick or link is invented: only the configured values are checked.
-    fn preflight(&self, scenario_id: &str, radio: &ResolvedRadio) -> Result<(), EvaluationFailure> {
-        radio.validity().map_err(|cause| {
+    /// The immutable configuration preflight of one admitted scenario: both
+    /// direction radios (reporting a direction-scoped power/NF failure at its
+    /// own scope), gNB antenna, then each UE antenna in lexicographic order;
+    /// panel then element parameters for each antenna. No pose, tick or link
+    /// is invented: only the configured values are checked.
+    fn preflight(
+        &self,
+        scenario_id: &str,
+        radio: &ResolvedTimelineRadio,
+    ) -> Result<(), EvaluationFailure> {
+        radio.validity().map_err(|failure| {
+            let scope = match failure.direction {
+                Some(direction) => ConfigurationScope::DirectionRadio { direction },
+                None => ConfigurationScope::SharedRadio,
+            };
             EvaluationFailure::Scenario(ScenarioEvaluationError::configuration(
                 scenario_id,
-                ConfigurationScope::SharedRadio,
-                ScenarioCause::Budget(cause),
+                scope,
+                ScenarioCause::Budget(failure.cause),
             ))
         })?;
         self.node_validity(scenario_id, "gnb", 4)?;
@@ -391,7 +407,7 @@ impl TimelineWorkload<'_> {
         ticks: &dyn TickFrames,
         progress: &dyn crate::EvaluationProgress,
     ) -> Result<Option<Value>, EvaluationFailure> {
-        let radio = Radio::new(self.input.radio.as_ref()).resolved();
+        let radio = TimelineRadio::new(self.input.radio.as_ref()).resolved();
         let slot_s = 15.0 / radio.subcarrier_spacing_hz;
         let layout = TimelineLayout::new();
         let expected = ExpectedObservations::admitted(execution.configuration);
@@ -399,8 +415,8 @@ impl TimelineWorkload<'_> {
         // forged or overflowing admitted count fails before any row is written.
         expected.budget()?;
         // Every immutable configuration is checked before the result session
-        // opens: shared radio first, then the gNB antenna, then each UE
-        // antenna in lexicographic order, panel before element parameters.
+        // opens: both direction radios first, then the gNB antenna, then each
+        // UE antenna in lexicographic order, panel before element parameters.
         self.preflight(execution.scenario_id, &radio)?;
         let mut session = execution
             .writer
@@ -412,14 +428,12 @@ impl TimelineWorkload<'_> {
             )
             .map_err(EvaluationFailure::ResultStore)?;
         let ue_ids = self.ue_ids();
-        // The PHY node ensemble is built once per job: one immutable curve
-        // repository shared by every node, the gNodeB node with its traffic
-        // source, and one receiving node per UE, each drawing from its own
-        // stream derived from the resolved job seed and its node identity.
-        // The admitted configuration was validated at admission; a direct
-        // evaluation re-validates it here before any row is written.
+        // The full-duplex PHY ensemble is built once per job: one immutable
+        // curve repository shared by every node, the gNodeB with its downlink
+        // PDSCH load and uplink receive stream, and one full-duplex node per
+        // UE with its uplink PUSCH load and downlink receive stream.
         let curves = PdschCurves::load().map_err(EvaluationFailure::Runtime)?;
-        let phy = ResolvedPhy::admitted(&self.input.phy, &curves)
+        let phy = DirectionalResolvedPhy::admitted(&self.input.phy, &curves)
             .map_err(|cause| EvaluationFailure::Runtime(cause.to_string().into()))?;
         let mut drive = phy
             .drive(&curves, slot_s, &ue_ids)
@@ -432,9 +446,23 @@ impl TimelineWorkload<'_> {
                     .map_err(|cause| ticks.frame_failure(cause.into()))?;
             let gnb = self.state("gnb", &frame)?;
             let time = SlotTime::new(completed_ticks, slot_s).seconds()?;
-            // The gNodeB ticks once per tick, no matter how many UE links
-            // receive its emission; the blocks stay owned by the tick loop.
-            let mut emitted: Option<Vec<aestra_core::PhyMessage>> = None;
+            // The gNodeB ticks its downlink load once per tick before any UE
+            // evaluation: the transmit half only binds the link and never
+            // evaluates geometry, so its tick clock advances once per tick.
+            let first_ue = *ue_ids.first().ok_or_else(|| -> EvaluationFailure {
+                EvaluationFailure::Runtime("timeline roster has no UE".into())
+            })?;
+            let first_ue_state = self.state(first_ue, &frame)?;
+            let downlink_blocks = DirectionalPair {
+                carrier_hz: self.input.carrier_hz,
+                radio: &radio,
+                tick: completed_ticks,
+                time,
+                ue_id: first_ue,
+                endpoints: [&gnb, &first_ue_state],
+                frame: &frame,
+            }
+            .emit_downlink(&mut drive, execution.scenario_id)?;
             for ue_id in &ue_ids {
                 // Cancellation is cooperative between UE evaluations: the
                 // checkpoint runs immediately before each UE evaluation with
@@ -448,84 +476,24 @@ impl TimelineWorkload<'_> {
                     return Ok(None);
                 }
                 let ue = self.state(ue_id, &frame)?;
-                // Every UE gets a freshly positioned and steered link: the gNB
-                // tracks this UE geometrically and no steering state is shared.
-                let link = ArrayLink::new(
-                    self.input.carrier_hz,
-                    gnb.positioned(4, &SteeringInput::Geometric {}),
-                    ue.positioned(1, &SteeringInput::LocalBoresight {}),
-                );
-                let budget = LinkBudget::new(
-                    link,
-                    aestra_core::Radio::new(
-                        radio.total_conducted_power_dbm,
-                        radio.channel_bandwidth_hz,
-                        radio.subcarrier_spacing_hz,
-                        radio.source_temperature_k,
-                        radio.ue_noise_figure_db,
-                    ),
-                );
-                if emitted.is_none() {
-                    // The transmit half consumes no per-link state, so the
-                    // first evaluated link's budget is the caller's per-tick
-                    // input to the gNodeB tick.
-                    emitted = Some(drive.tick(&frame, &budget).map_err(|cause| {
-                        EvaluationFailure::Runtime(
-                            PhyTickFailure::new(
-                                execution.scenario_id,
-                                completed_ticks,
-                                ue_id,
-                                cause,
-                            )
-                            .into(),
-                        )
-                    })?);
-                }
-                let Some(blocks) = &emitted else {
-                    return Err(EvaluationFailure::Runtime(
-                        "the gNodeB tick left no emission for the first UE link".into(),
-                    ));
+                let pair = DirectionalPair {
+                    carrier_hz: self.input.carrier_hz,
+                    radio: &radio,
+                    tick: completed_ticks,
+                    time,
+                    ue_id,
+                    endpoints: [&gnb, &ue],
+                    frame: &frame,
                 };
-                let observation = budget
-                    .budget(&TimelineReport::new(
-                        &radio,
-                        completed_ticks,
-                        time,
-                        ue_id,
-                        [&gnb, &ue],
-                    ))
-                    .map_err(|cause| {
-                        EvaluationFailure::Scenario(ScenarioEvaluationError::link(
-                            execution.scenario_id,
-                            completed_ticks,
-                            time,
-                            ue_id,
-                            ScenarioCause::Budget(cause),
-                        ))
-                    })?;
-                let mut row = observation.row;
-                let phy_observation =
-                    drive
-                        .receive(ue_id, blocks, observation.snr_db)
-                        .map_err(|cause| {
-                            EvaluationFailure::Runtime(
-                                PhyTickFailure::new(
-                                    execution.scenario_id,
-                                    completed_ticks,
-                                    ue_id,
-                                    cause,
-                                )
-                                .into(),
-                            )
-                        })?;
-                phy_observation.decorate(&mut row);
-                let values = layout
-                    .values(&row)
-                    .map_err(EvaluationFailure::ResultStore)?;
-                session
-                    .row(&values)
-                    .map_err(EvaluationFailure::ResultStore)?;
-                written_rows = written_rows.checked_add(1).ok_or_else(|| {
+                pair.write_downlink(
+                    &downlink_blocks,
+                    &layout,
+                    &mut drive,
+                    session.as_mut(),
+                    execution.scenario_id,
+                )?;
+                pair.write_uplink(&layout, &mut drive, session.as_mut(), execution.scenario_id)?;
+                written_rows = written_rows.checked_add(2).ok_or_else(|| {
                     EvaluationFailure::Runtime("timeline row count overflow".into())
                 })?;
             }
@@ -656,7 +624,8 @@ struct LinkObservation {
 }
 
 struct TimelineReport<'a> {
-    radio: &'a ResolvedRadio,
+    radio: &'a ResolvedTimelineRadio,
+    direction: LinkDirection,
     tick: u64,
     t_s: f64,
     ue_id: &'a str,
@@ -664,7 +633,8 @@ struct TimelineReport<'a> {
 }
 impl<'a> TimelineReport<'a> {
     fn new(
-        radio: &'a ResolvedRadio,
+        radio: &'a ResolvedTimelineRadio,
+        direction: LinkDirection,
         tick: u64,
         t_s: f64,
         ue_id: &'a str,
@@ -672,6 +642,7 @@ impl<'a> TimelineReport<'a> {
     ) -> Self {
         Self {
             radio,
+            direction,
             tick,
             t_s,
             ue_id,
@@ -688,11 +659,13 @@ impl BudgetReport for TimelineReport<'_> {
         powers: [[f64; 2]; 2],
         snr_db: f64,
     ) -> Self::Observation {
-        let mut row =
-            JsonBudget::new(self.radio).observation(endpoint_gains, propagation, powers, snr_db);
+        let mut row = JsonBudget::with_bandwidth(self.radio.channel_bandwidth_hz)
+            .in_direction(self.direction)
+            .observation(endpoint_gains, propagation, powers, snr_db);
         row["tick"] = json!(self.tick);
         row["t_s"] = json!(self.t_s);
         row["ue_id"] = json!(self.ue_id);
+        row["direction"] = json!(self.direction.to_string());
         for (name, endpoint) in ["gnb", "ue"].into_iter().zip(self.endpoints) {
             let geometry = endpoint.resolved();
             let position = format!("{name}_position_m");
@@ -701,6 +674,140 @@ impl BudgetReport for TimelineReport<'_> {
             row[orientation.as_str()] = geometry["orientation"].clone();
         }
         LinkObservation { row, snr_db }
+    }
+}
+
+/// One (tick, UE) geometry bound for its two full-duplex exchanges: the
+/// downlink transmits gNodeB-to-UE while the uplink transmits UE-to-gNodeB,
+/// with the gNodeB geometrically steering its panel toward this UE in both
+/// directions and the direction-scoped radio supplying power and noise figure.
+struct DirectionalPair<'a> {
+    carrier_hz: f64,
+    radio: &'a ResolvedTimelineRadio,
+    tick: u64,
+    time: f64,
+    ue_id: &'a str,
+    endpoints: [&'a EndpointState<'a>; 2],
+    frame: &'a BTreeMap<String, TickState>,
+}
+impl DirectionalPair<'_> {
+    /// Run the gNodeB tick once for this tick's downlink emission.
+    fn emit_downlink(
+        &self,
+        drive: &mut super::phy::PhyDrive,
+        scenario_id: &str,
+    ) -> Result<Vec<aestra_core::PhyMessage>, EvaluationFailure> {
+        drive
+            .dl_tick(self.frame, &self.budget(LinkDirection::Downlink))
+            .map_err(|cause| self.phy_failure(LinkDirection::Downlink, scenario_id, cause))
+    }
+    /// Evaluate the downlink budget and UE receive half on the tick's already
+    /// emitted blocks, then append the downlink row.
+    fn write_downlink(
+        &self,
+        blocks: &[aestra_core::PhyMessage],
+        layout: &TimelineLayout,
+        drive: &mut super::phy::PhyDrive,
+        session: &mut dyn ResultSession,
+        scenario_id: &str,
+    ) -> Result<(), EvaluationFailure> {
+        let budget = self.budget(LinkDirection::Downlink);
+        let observation = budget
+            .budget(&self.report(LinkDirection::Downlink))
+            .map_err(|cause| self.budget_failure(LinkDirection::Downlink, scenario_id, cause))?;
+        let phy = drive
+            .receive(self.ue_id, blocks, observation.snr_db)
+            .map_err(|cause| self.phy_failure(LinkDirection::Downlink, scenario_id, cause))?;
+        self.append(layout, session, observation, phy)
+    }
+    /// Evaluate the uplink link budget and the UE's PUSCH emission and the
+    /// gNodeB receive half, then append the uplink row.
+    fn write_uplink(
+        &self,
+        layout: &TimelineLayout,
+        drive: &mut super::phy::PhyDrive,
+        session: &mut dyn ResultSession,
+        scenario_id: &str,
+    ) -> Result<(), EvaluationFailure> {
+        let budget = self.budget(LinkDirection::Uplink);
+        let blocks = drive
+            .ul_tick(self.ue_id, self.frame, &budget)
+            .map_err(|cause| self.phy_failure(LinkDirection::Uplink, scenario_id, cause))?;
+        let observation = budget
+            .budget(&self.report(LinkDirection::Uplink))
+            .map_err(|cause| self.budget_failure(LinkDirection::Uplink, scenario_id, cause))?;
+        let phy = drive
+            .receive_ul(self.ue_id, &blocks, observation.snr_db)
+            .map_err(|cause| self.phy_failure(LinkDirection::Uplink, scenario_id, cause))?;
+        self.append(layout, session, observation, phy)
+    }
+    /// Build the direction's per-tick `ArrayLink` + `LinkBudget`.
+    fn budget(&self, direction: LinkDirection) -> LinkBudget {
+        let [gnb, ue] = self.endpoints;
+        let link = match direction {
+            LinkDirection::Downlink => ArrayLink::new(
+                self.carrier_hz,
+                gnb.positioned(4, &SteeringInput::Geometric {}),
+                ue.positioned(1, &SteeringInput::LocalBoresight {}),
+            ),
+            LinkDirection::Uplink => ArrayLink::uplink(
+                self.carrier_hz,
+                ue.positioned(1, &SteeringInput::LocalBoresight {}),
+                gnb.positioned(4, &SteeringInput::Geometric {}),
+            ),
+        };
+        LinkBudget::new(link, self.radio.core(direction))
+    }
+    fn phy_failure(
+        &self,
+        direction: LinkDirection,
+        scenario_id: &str,
+        cause: crate::Failure,
+    ) -> EvaluationFailure {
+        EvaluationFailure::Runtime(
+            PhyTickFailure::new(scenario_id, self.tick, self.ue_id, direction, cause).into(),
+        )
+    }
+    fn budget_failure(
+        &self,
+        direction: LinkDirection,
+        scenario_id: &str,
+        cause: aestra_core::BudgetError,
+    ) -> EvaluationFailure {
+        EvaluationFailure::Scenario(ScenarioEvaluationError::link(
+            scenario_id,
+            self.tick,
+            self.time,
+            self.ue_id,
+            direction,
+            ScenarioCause::Budget(cause),
+        ))
+    }
+    /// Decorate one evaluated observation with its PHY verdicts and append it.
+    fn append(
+        &self,
+        layout: &TimelineLayout,
+        session: &mut dyn ResultSession,
+        observation: LinkObservation,
+        phy: super::phy::PhyObservation,
+    ) -> Result<(), EvaluationFailure> {
+        let mut row = observation.row;
+        phy.decorate(&mut row);
+        let values = layout
+            .values(&row)
+            .map_err(EvaluationFailure::ResultStore)?;
+        session.row(&values).map_err(EvaluationFailure::ResultStore)
+    }
+    /// The budget report bound to one direction of this (tick, UE) pair.
+    fn report(&self, direction: LinkDirection) -> TimelineReport<'_> {
+        TimelineReport::new(
+            self.radio,
+            direction,
+            self.tick,
+            self.time,
+            self.ue_id,
+            self.endpoints,
+        )
     }
 }
 
@@ -1017,7 +1124,8 @@ impl TimelineField {
 }
 
 /// The canonical flattened observation layout of the timeline CSV: tick,
-/// time, the UE identity, both endpoint poses and the complete link budget,
+/// time, the UE identity, the `direction` dimension, both endpoint poses, the
+/// complete directional link budget and the per-direction PHY columns,
 /// decorating the shared budget-column description.
 pub(crate) struct TimelineLayout {
     budget: BudgetColumns,
@@ -1046,6 +1154,10 @@ impl TimelineLayout {
             TimelineField::text(
                 "ue_id",
                 Box::new(|row| Reading::new(&row["ue_id"], "ue_id").string()),
+            ),
+            TimelineField::text(
+                "direction",
+                Box::new(|row| Reading::new(&row["direction"], "direction").string()),
             ),
         ];
         for position in ["gnb_position_m", "ue_position_m"] {
@@ -1084,8 +1196,8 @@ impl TimelineLayout {
         fields
     }
     /// The ordered flattened PHY and traffic fields appended after the
-    /// budget columns: the per-tick verdict sums and the offered and
-    /// delivered bits of the constant-bitrate downlink load.
+    /// budget columns: the per-direction verdict sums and the offered and
+    /// delivered bits of that direction's constant-bitrate load.
     fn phy_fields(&self) -> Vec<TimelineField> {
         vec![
             TimelineField::number(
@@ -1155,8 +1267,8 @@ impl<'a> ExpectedObservations<'a> {
 }
 /// The observation-budget arithmetic and reconciliation of one admitted job.
 trait ObservationBudget {
-    /// The tick-times-UE observation count of the admitted configuration,
-    /// rejecting overflow instead of silently wrapping.
+    /// The tick-times-UE-times-direction observation count of the admitted
+    /// configuration, rejecting overflow instead of silently wrapping.
     fn budget(&self) -> Result<u64, EvaluationFailure>;
     /// Verify a written row count against the admitted observation budget.
     fn reconcile(&self, written_rows: u64) -> Result<(), EvaluationFailure>;
@@ -1169,9 +1281,14 @@ impl ObservationBudget for ExpectedObservations<'_> {
         let ue_count = self.configuration["ue_count"].as_u64().ok_or_else(|| {
             EvaluationFailure::Runtime("admitted configuration has no ue_count".into())
         })?;
-        ticks.checked_mul(ue_count).ok_or_else(|| {
-            EvaluationFailure::Runtime("admitted tick_count times ue_count overflows u64".into())
-        })
+        ticks
+            .checked_mul(ue_count)
+            .and_then(|pairs| pairs.checked_mul(2))
+            .ok_or_else(|| {
+                EvaluationFailure::Runtime(
+                    "admitted tick_count times ue_count overflows u64".into(),
+                )
+            })
     }
     fn reconcile(&self, written_rows: u64) -> Result<(), EvaluationFailure> {
         let expected = self.budget()?;

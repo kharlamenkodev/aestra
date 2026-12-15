@@ -125,11 +125,14 @@ impl Scenario {
     fn valid() -> Self {
         Self {
             configuration: json!({
-                "schema_version":2,
+                "schema_version":3,
                 "carrier_hz":3.5e9,
                 "model":{"id":"uma-los-link-budget"},
-                "phy":{"channel":"pdsch","mcs":3,"tbs_bits":1024,"seed":42,
-                    "bitrate_bps":1000.0},
+                "phy":{
+                    "downlink":{"channel":"pdsch","mcs":3,"tbs_bits":1024,"seed":42,
+                        "bitrate_bps":1000.0},
+                    "uplink":{"channel":"pusch","mcs":3,"tbs_bits":1024,"seed":42,
+                        "bitrate_bps":1000.0}},
                 "nodes":{
                     "gnb":{"panel":{"rows":4,"columns":4,"horizontal_spacing_wavelengths":0.5,
                             "vertical_spacing_wavelengths":0.5}},
@@ -192,11 +195,14 @@ impl Scenario {
         }
         Self {
             configuration: json!({
-                "schema_version":2,
+                "schema_version":3,
                 "carrier_hz":3.5e9,
                 "model":{"id":"uma-los-link-budget"},
-                "phy":{"channel":"pdsch","mcs":3,"tbs_bits":1024,"seed":42,
-                    "bitrate_bps":1000.0},
+                "phy":{
+                    "downlink":{"channel":"pdsch","mcs":3,"tbs_bits":1024,"seed":42,
+                        "bitrate_bps":1000.0},
+                    "uplink":{"channel":"pusch","mcs":3,"tbs_bits":1024,"seed":42,
+                        "bitrate_bps":1000.0}},
                 "nodes": Value::Object(nodes)}),
             ticks: json!(ticks),
         }
@@ -429,12 +435,16 @@ impl Scenario {
                 "orientation":{"bearing_deg":180.0,"downtilt_deg":0.0,"slant_deg":0.0}}}])
     }
     fn frozen_snapshot() -> Value {
-        json!({"schema_version":2,"kind":"link.uma-los.timeline",
-            "model":{"id":"uma-los-link-budget","revision":"uma-los-timeline-v3"},
+        json!({"schema_version":3,"kind":"link.uma-los.timeline",
+            "model":{"id":"uma-los-link-budget","revision":"uma-los-timeline-v4"},
             "carrier_hz":3.5e9,"polarization":"matched-single",
-            "radio":{"total_conducted_power_dbm":46.0,"channel_bandwidth_hz":20000000.0,
-                "subcarrier_spacing_hz":30000.0,"source_temperature_k":290.0,"ue_noise_figure_db":7.0},
-            "phy":{"channel":"pdsch","mcs":3,"tbs_bits":1024,"seed":42,"bitrate_bps":1000.0},
+            "radio":{"channel_bandwidth_hz":20000000.0,
+                "subcarrier_spacing_hz":30000.0,"source_temperature_k":290.0,
+                "downlink":{"tx_power_dbm":46.0,"rx_noise_figure_db":7.0},
+                "uplink":{"tx_power_dbm":23.0,"rx_noise_figure_db":5.0}},
+            "phy":{
+                "downlink":{"channel":"pdsch","mcs":3,"tbs_bits":1024,"seed":42,"bitrate_bps":1000.0},
+                "uplink":{"channel":"pusch","mcs":3,"tbs_bits":1024,"seed":42,"bitrate_bps":1000.0}},
             "nodes":{
                 "gnb":{"element_parameters":{"horizontal_3db_beamwidth_deg":65.0,"vertical_3db_beamwidth_deg":65.0,
                         "peak_gain_dbi":8.0,"maximum_attenuation_db":30.0,"vertical_sidelobe_attenuation_db":30.0},
@@ -606,16 +616,23 @@ impl ParseTrial {
 }
 
 const ONE_TICK_TOML: &str = r#"
-schema_version = 2
+schema_version = 3
 kind = "link.uma-los.timeline"
 carrier_hz = 3500000000
 
 [model]
 id = "uma-los-link-budget"
-revision = "uma-los-timeline-v3"
+revision = "uma-los-timeline-v4"
 
-[phy]
+[phy.downlink]
 channel = "pdsch"
+mcs = 3
+tbs_bits = 1024
+seed = 42
+bitrate_bps = 1000
+
+[phy.uplink]
+channel = "pusch"
 mcs = 3
 tbs_bits = 1024
 seed = 42
@@ -849,15 +866,22 @@ fn rejects_an_empty_node_id() {
 }
 
 const THREE_UE_TOML: &str = r#"
-schema_version = 2
+schema_version = 3
 kind = "link.uma-los.timeline"
 carrier_hz = 3500000000
 
 [model]
 id = "uma-los-link-budget"
 
-[phy]
+[phy.downlink]
 channel = "pdsch"
+mcs = 3
+tbs_bits = 1024
+seed = 42
+bitrate_bps = 1000
+
+[phy.uplink]
+channel = "pusch"
 mcs = 3
 tbs_bits = 1024
 seed = 42
@@ -935,7 +959,238 @@ fn rejects_an_unsupported_schema_version() {
             .resolved()
             .map_err(|message| message.contains("schema_version")),
         Err(true),
-        "a schema_version other than 2 must be rejected before queueing"
+        "a schema_version other than 3 must be rejected before queueing"
+    );
+}
+
+/// A schema-3 configuration carrying a legacy schema-2 version tag.
+struct SchemaV2TaggedScenario;
+impl SchemaV2TaggedScenario {
+    fn resolved(&self) -> Result<Value, String> {
+        let mut scenario = Scenario::valid();
+        scenario.configuration["schema_version"] = json!(2);
+        scenario.configuration["model"]["revision"] = json!("uma-los-timeline-v3");
+        scenario.resolved()
+    }
+}
+
+#[test]
+fn schema_v2_downlink_only_is_rejected() {
+    assert_eq!(
+        SchemaV2TaggedScenario.resolved(),
+        Err("supported schema_version: 3".to_owned()),
+        "a schema-2 version tag must be rejected by the explicit schema-version gate"
+    );
+}
+
+const LEGACY_V2_TOML: &str = r#"
+schema_version = 2
+kind = "link.uma-los.timeline"
+carrier_hz = 3500000000
+
+[model]
+id = "uma-los-link-budget"
+revision = "uma-los-timeline-v3"
+
+[phy]
+channel = "pdsch"
+mcs = 3
+tbs_bits = 1024
+seed = 42
+bitrate_bps = 1000
+
+[nodes.gnb]
+
+[nodes.ue]
+
+[[ticks]]
+[ticks.gnb]
+position_m = [0.0, 0.0, 25.0]
+orientation = { bearing_deg = 0, downtilt_deg = 0, slant_deg = 0 }
+[ticks.ue]
+position_m = [100.0, 0.0, 1.5]
+orientation = { bearing_deg = 180, downtilt_deg = 0, slant_deg = 0 }
+"#;
+
+/// One legacy schema-2 downlink-only document's admission verdict.
+struct LegacyV2Document;
+impl LegacyV2Document {
+    fn verdict(&self) -> &'static str {
+        match crate::workload::ScenarioText::new(LEGACY_V2_TOML).parsed() {
+            Ok(_) => "accepted",
+            Err(_) => "rejected",
+        }
+    }
+}
+
+#[test]
+fn schema_v2_flat_downlink_phy_shape_is_rejected() {
+    assert_eq!(
+        LegacyV2Document.verdict(),
+        "rejected",
+        "a legacy downlink-only schema-2 TOML document must be rejected at the parse boundary"
+    );
+}
+
+/// The resolved snapshot of a schema-3 scenario with customized uplink load.
+struct DirectionalRadioAdmission;
+impl DirectionalRadioAdmission {
+    fn observation(&self) -> Value {
+        let mut scenario = Scenario::valid();
+        scenario.configuration["radio"] = json!({
+            "channel_bandwidth_hz": 20000000.0,
+            "subcarrier_spacing_hz": 30000.0,
+            "source_temperature_k": 290.0,
+            "downlink": {"tx_power_dbm": 46.0, "rx_noise_figure_db": 7.0},
+            "uplink": {"tx_power_dbm": 23.0, "rx_noise_figure_db": 5.0}
+        });
+        scenario.configuration["phy"]["uplink"]["bitrate_bps"] = json!(2048000.0);
+        let resolved = scenario
+            .resolved()
+            .expect("admit schema-v3 per-direction configuration");
+        json!({
+            "schema": resolved["schema_version"],
+            "revision": resolved["model"]["revision"],
+            "dl_radio": resolved["radio"]["downlink"],
+            "ul_radio": resolved["radio"]["uplink"],
+            "dl_channel": resolved["phy"]["downlink"]["channel"],
+            "ul_channel": resolved["phy"]["uplink"]["channel"],
+            "ul_bitrate": resolved["phy"]["uplink"]["bitrate_bps"],
+        })
+    }
+}
+
+#[test]
+fn schema_v3_admission_accepts_per_direction_phy_and_radio() {
+    assert_eq!(
+        DirectionalRadioAdmission.observation(),
+        json!({
+            "schema": 3,
+            "revision": "uma-los-timeline-v4",
+            "dl_radio": {"tx_power_dbm": 46.0, "rx_noise_figure_db": 7.0},
+            "ul_radio": {"tx_power_dbm": 23.0, "rx_noise_figure_db": 5.0},
+            "dl_channel": "pdsch",
+            "ul_channel": "pusch",
+            "ul_bitrate": 2048000.0,
+        }),
+        "schema v3 must admit distinct per-direction PHY and radio scopes and round-trip both"
+    );
+}
+
+/// A scenario whose uplink PHY scope contradicts its direction with a PDSCH tag.
+struct MismatchedUplinkChannel;
+impl MismatchedUplinkChannel {
+    fn resolved(&self) -> Result<Value, String> {
+        let mut scenario = Scenario::valid();
+        scenario.configuration["phy"]["uplink"]["channel"] = json!("pdsch");
+        scenario.resolved()
+    }
+}
+
+#[test]
+fn rejects_a_mismatched_direction_channel() {
+    assert_eq!(
+        MismatchedUplinkChannel.resolved(),
+        Err("supported phy channel: pusch".to_owned()),
+        "the uplink PHY scope must reject a PDSCH tag so invalid direction pairings fail clearly"
+    );
+}
+
+/// An out-of-envelope transmit power in one direction, observed at preflight.
+struct RadioScopeDiagnostic {
+    direction: &'static str,
+}
+impl RadioScopeDiagnostic {
+    fn observation(&self) -> Value {
+        let mut scenario = Scenario::valid();
+        scenario.configuration["radio"] = json!({
+            "downlink": {"tx_power_dbm": 46.0, "rx_noise_figure_db": 7.0},
+            "uplink": {"tx_power_dbm": 23.0, "rx_noise_figure_db": 5.0}
+        });
+        scenario.configuration["radio"][self.direction]["tx_power_dbm"] = json!(500.0);
+        let stored = scenario.stored();
+        let error = scenario.failure_at(&stored);
+        let crate::workload::EvaluationFailure::Scenario(typed) = error else {
+            panic!(
+                "an out-of-envelope radio must fail as a typed scenario error; observed {error}"
+            );
+        };
+        let context = JobErrorContext.observation(&typed);
+        json!({
+            "rejected_before_output": !stored.csv.exists(),
+            "parameter": context["parameter"],
+        })
+    }
+}
+
+#[test]
+fn reports_an_invalid_uplink_radio_at_its_direction_scope_before_output() {
+    assert_eq!(
+        RadioScopeDiagnostic {
+            direction: "uplink"
+        }
+        .observation(),
+        json!({"rejected_before_output": true, "parameter": "/radio/uplink/tx_power_dbm"}),
+        "an out-of-envelope uplink power must fail before output at /radio/uplink/tx_power_dbm"
+    );
+}
+
+#[test]
+fn reports_an_invalid_downlink_radio_at_its_direction_scope_before_output() {
+    assert_eq!(
+        RadioScopeDiagnostic {
+            direction: "downlink"
+        }
+        .observation(),
+        json!({"rejected_before_output": true, "parameter": "/radio/downlink/tx_power_dbm"}),
+        "an out-of-envelope downlink power must fail before output at /radio/downlink/tx_power_dbm"
+    );
+}
+
+/// A nonfinite TOML bitrate in one direction's PHY scope.
+struct NonfiniteBitrateDiagnostic {
+    direction: &'static str,
+}
+impl NonfiniteBitrateDiagnostic {
+    fn verdict(&self) -> String {
+        let marker = format!("[phy.{}]", self.direction);
+        let (head, tail) = ONE_TICK_TOML
+            .split_once(&marker)
+            .expect("direction PHY section");
+        let text = format!(
+            "{head}{marker}{}",
+            tail.replacen("bitrate_bps = 1000", "bitrate_bps = inf", 1)
+        );
+        let expected_field = format!("phy.{}.bitrate_bps", self.direction);
+        match crate::workload::ScenarioText::new(&text).parsed() {
+            Ok(_) => "accepted".to_owned(),
+            Err(cause) if cause.to_string().contains(&expected_field) => "rejected".to_owned(),
+            Err(cause) => format!("unexpected rejection: {cause}"),
+        }
+    }
+}
+
+#[test]
+fn rejects_a_nonfinite_uplink_bitrate_with_its_direction_scope() {
+    assert_eq!(
+        NonfiniteBitrateDiagnostic {
+            direction: "uplink"
+        }
+        .verdict(),
+        "rejected",
+        "a nonfinite uplink bitrate must be rejected naming phy.uplink.bitrate_bps"
+    );
+}
+
+#[test]
+fn rejects_a_nonfinite_downlink_bitrate_with_its_direction_scope() {
+    assert_eq!(
+        NonfiniteBitrateDiagnostic {
+            direction: "downlink"
+        }
+        .verdict(),
+        "rejected",
+        "a nonfinite downlink bitrate must be rejected naming phy.downlink.bitrate_bps"
     );
 }
 
@@ -1055,6 +1310,7 @@ impl WritesTheCsvThroughTheSeamCase {
                 row["tick"],
                 row["t_s"],
                 row["ue_id"],
+                row["direction"],
                 row["ue_position_m_x"],
                 row["ue_position_m_z"],
                 row["snr_db"],
@@ -1070,6 +1326,7 @@ impl WritesTheCsvThroughTheSeamCase {
                     "tick [1]",
                     "t_s [s]",
                     "ue_id",
+                    "direction",
                     "gnb_position_m_x [m]",
                     "gnb_position_m_y [m]",
                     "gnb_position_m_z [m]",
@@ -1107,8 +1364,10 @@ impl WritesTheCsvThroughTheSeamCase {
                     "phy_goodput_bits [bit]"
                 ],
                 "rows": [
-                    [0.0, 0.0, "ue", 100.0, 1.5, 83.87447947566167],
-                    [1.0, 0.0005, "ue", 100.005, 1.5, 83.87412261074631],
+                    [0.0, 0.0, "ue", "downlink", 100.0, 1.5, 83.87447947566167],
+                    [0.0, 0.0, "ue", "uplink", 100.0, 1.5, 62.8744794756617],
+                    [1.0, 0.0005, "ue", "downlink", 100.005, 1.5, 83.87412261074631],
+                    [1.0, 0.0005, "ue", "uplink", 100.005, 1.5, 62.87412261074633],
                 ],
             }),
         )
@@ -1155,10 +1414,15 @@ fn reports_ticks_in_order() {
     let rows = Scenario::valid().rows();
     assert_eq!(
         rows.iter()
-            .map(|row| row["tick"].clone())
+            .map(|row| json!([row["tick"], row["direction"]]))
             .collect::<Vec<_>>(),
-        vec![json!(0.0), json!(1.0)],
-        "ticks must be reported in admission order"
+        vec![
+            json!([0.0, "downlink"]),
+            json!([0.0, "uplink"]),
+            json!([1.0, "downlink"]),
+            json!([1.0, "uplink"]),
+        ],
+        "each tick must report its downlink row then its uplink row in admission order"
     );
 }
 
@@ -1169,7 +1433,7 @@ fn derives_t_s_from_the_slot_duration() {
         rows.iter()
             .map(|row| row["t_s"].clone())
             .collect::<Vec<_>>(),
-        vec![json!(0.0), json!(0.0005)],
+        vec![json!(0.0), json!(0.0), json!(0.0005), json!(0.0005)],
         "t_s must be the tick index times the 0.5 ms slot of the default 30 kHz subcarrier spacing"
     );
 }
@@ -1199,7 +1463,7 @@ fn keeps_gnb_array_power_coherent_under_geometric_tracking() {
 fn updates_geometric_steering_as_the_ue_moves() {
     let rows = Scenario::moving().rows();
     assert!(
-        rows[1]["gnb_element_gain_dbi"].as_f64() > rows[0]["gnb_element_gain_dbi"].as_f64(),
+        rows[2]["gnb_element_gain_dbi"].as_f64() > rows[0]["gnb_element_gain_dbi"].as_f64(),
         "the gNodeB element gain must track the lowering elevation as the UE moves away; observed {rows:?}"
     );
 }
@@ -1255,6 +1519,8 @@ fn reports_the_reference_gnb_total_gain_and_path_loss_per_tick() {
             .collect::<Vec<_>>(),
         vec![
             json!([19.54447437074251, 83.13815667685238]),
+            json!([19.54447437074251, 83.13815667685238]),
+            json!([19.544522294387733, 83.13860938905819]),
             json!([19.544522294387733, 83.13860938905819]),
         ],
         "each tick must carry the pinned gNodeB total gain and UMa LOS path loss of the reference geometry"
@@ -1270,10 +1536,11 @@ fn matches_an_independent_two_tick_budget() {
         .collect::<Vec<_>>();
     assert_eq!(
         rows.iter()
+            .filter(|row| row["direction"] == json!("downlink"))
             .map(|row| CsvBudgetRow::new(row).cells())
             .collect::<Vec<_>>(),
         independent,
-        "each tick must equal the accepted scalar link budget for its own geometry"
+        "each tick's downlink row must equal the accepted scalar link budget for its geometry"
     );
 }
 
@@ -1323,7 +1590,7 @@ fn derives_t_s_from_the_15khz_slot_duration() {
     scenario.configuration["radio"] = json!({"subcarrier_spacing_hz": 15000});
     let rows = scenario.rows();
     assert_eq!(
-        rows[1]["t_s"].clone(),
+        rows[2]["t_s"].clone(),
         json!(0.001),
         "a 15 kHz subcarrier spacing must give a 1 ms slot"
     );
@@ -1335,7 +1602,7 @@ fn derives_t_s_from_the_240khz_slot_duration() {
     scenario.configuration["radio"] = json!({"subcarrier_spacing_hz": 240000});
     let rows = scenario.rows();
     assert_eq!(
-        rows[1]["t_s"].clone(),
+        rows[2]["t_s"].clone(),
         json!(0.0000625),
         "a 240 kHz subcarrier spacing must give a 0.0625 ms slot"
     );
@@ -1374,7 +1641,7 @@ fn preserves_repeated_stationary_poses() {
         rows.iter()
             .map(|row| row["gnb_position_m_z"].clone())
             .collect::<Vec<_>>(),
-        vec![json!(25.0), json!(25.0)],
+        vec![json!(25.0), json!(25.0), json!(25.0), json!(25.0)],
         "a stationary gnb must repeat its authored pose in every row instead of a static field"
     );
 }
@@ -1387,8 +1654,8 @@ fn uses_the_current_gnb_pose_for_each_observation() {
     assert_eq!(
         json!([
             rows[0]["gnb_position_m_y"],
-            rows[1]["gnb_position_m_y"],
-            rows[1]["propagation_horizontal_distance_m"]
+            rows[2]["gnb_position_m_y"],
+            rows[2]["propagation_horizontal_distance_m"]
         ]),
         json!([0.0, 50.0, 111.80787103330427]),
         "the second observation must use the second frame's gnb pose, not the first tick's geometry"
@@ -1411,6 +1678,7 @@ impl StandaloneParity {
             self.scenario
                 .rows()
                 .iter()
+                .filter(|row| row["direction"] == json!("downlink"))
                 .map(|row| CsvBudgetRow::new(row).cells())
                 .collect::<Vec<_>>()
         )
@@ -1464,7 +1732,8 @@ impl UePreservation {
             self.paired
                 .rows()
                 .iter()
-                .filter(|row| row["ue_id"] == json!(self.ue_id))
+                .filter(|row| row["ue_id"] == json!(self.ue_id)
+                    && row["direction"] == json!("downlink"))
                 .map(|row| CsvBudgetRow::new(row).cells())
                 .collect::<Vec<_>>()
         )
@@ -1475,6 +1744,7 @@ impl UePreservation {
             self.single
                 .rows()
                 .iter()
+                .filter(|row| row["direction"] == json!("downlink"))
                 .map(|row| CsvBudgetRow::new(row).cells())
                 .collect::<Vec<_>>()
         )
@@ -1552,11 +1822,15 @@ fn orders_rows_by_tick_then_ue_identity() {
         .observed(),
         vec![
             json!([0.0, "ue_10"]),
+            json!([0.0, "ue_10"]),
+            json!([0.0, "ue_2"]),
             json!([0.0, "ue_2"]),
             json!([1.0, "ue_10"]),
+            json!([1.0, "ue_10"]),
+            json!([1.0, "ue_2"]),
             json!([1.0, "ue_2"]),
         ],
-        "rows must be tick-major with lexicographic string UE order, never declaration order"
+        "rows must be tick-major with lexicographic string UE order and one downlink/uplink pair per UE"
     );
 }
 
@@ -1577,13 +1851,13 @@ impl StationaryConstancy {
         let rows = self.scenario.rows();
         let stationary: Vec<Value> = rows
             .iter()
-            .filter(|row| row["ue_id"] == json!("ue_2"))
+            .filter(|row| row["ue_id"] == json!("ue_2") && row["direction"] == json!("downlink"))
             .map(|row| CsvBudgetRow::new(row).cells())
             .collect();
         json!({
             "stationary_equal": stationary[0] == stationary[1],
-            "ue_1_x": [rows[0]["ue_position_m_x"], rows[2]["ue_position_m_x"]],
-            "t_s": [rows[0]["t_s"], rows[2]["t_s"]],
+            "ue_1_x": [rows[0]["ue_position_m_x"], rows[4]["ue_position_m_x"]],
+            "t_s": [rows[0]["t_s"], rows[4]["t_s"]],
         })
     }
 }
@@ -1630,8 +1904,15 @@ fn supports_a_roster_larger_than_the_example() {
             ("ue_3", vec![json!([80.0, -40.0, 1.5])]),
         ]))
         .observed(),
-        vec![json!("ue_1"), json!("ue_2"), json!("ue_3")],
-        "a three-UE roster must produce one ordered observation per UE, not a hardcoded two"
+        vec![
+            json!("ue_1"),
+            json!("ue_1"),
+            json!("ue_2"),
+            json!("ue_2"),
+            json!("ue_3"),
+            json!("ue_3"),
+        ],
+        "a three-UE roster must produce an ordered downlink/uplink observation pair per UE"
     );
 }
 
@@ -1675,7 +1956,8 @@ impl DistinctPanelGains {
                 "ue_id": ue,
                 "deviations": rows
                     .iter()
-                    .filter(|row| row["ue_id"] == json!(ue))
+                    .filter(|row| row["ue_id"] == json!(ue)
+                        && row["direction"] == json!("downlink"))
                     .map(|row| {
                         let deviation = (row["ue_array_power_gain_linear"]
                             .as_f64()
@@ -1707,8 +1989,8 @@ fn applies_distinct_antenna_configurations_per_ue() {
 fn reports_ticks_independently_of_observation_count() {
     assert_eq!(
         Scenario::two_ue_pair().summary(),
-        json!({"rows": 4}),
-        "two ticks and two UEs must complete four observations, while progress stays tick-based"
+        json!({"rows": 8}),
+        "two ticks and two UEs in both directions must complete eight observations, while progress stays tick-based"
     );
 }
 
@@ -1796,16 +2078,16 @@ impl AdmittedCountObservation {
 fn computes_the_expected_observation_count_from_the_admitted_counts() {
     assert_eq!(
         AdmittedCountObservation::new(2, 2).budget(),
-        Ok(4),
-        "two ticks and two UEs must admit exactly four observations before any row is written"
+        Ok(8),
+        "two ticks and two UEs in two directions must admit eight observations before any row is written"
     );
 }
 
 #[test]
 fn reconciles_the_written_count_against_the_admitted_counts() {
     assert_eq!(
-        AdmittedCountObservation::new(2, 2).reconciliation(4),
-        Ok(4),
+        AdmittedCountObservation::new(2, 2).reconciliation(8),
+        Ok(8),
         "a complete written table must reconcile against the admitted observation budget"
     );
 }
@@ -1815,15 +2097,15 @@ fn rejects_an_observation_count_that_overflows_u64() {
     assert_eq!(
         AdmittedCountObservation::new(u64::MAX, 2).budget(),
         Err("admitted tick_count times ue_count overflows u64".to_owned()),
-        "a tick-times-UE product above u64::MAX must fail instead of wrapping"
+        "a tick-times-UE-times-direction product above u64::MAX must fail instead of wrapping"
     );
 }
 
 #[test]
 fn rejects_a_written_count_that_differs_from_the_admitted_counts() {
     assert_eq!(
-        AdmittedCountObservation::new(2, 2).reconciliation(3),
-        Err("written 3 rows differ from the admitted 4 observations".to_owned()),
+        AdmittedCountObservation::new(2, 2).reconciliation(7),
+        Err("written 7 rows differ from the admitted 8 observations".to_owned()),
         "a short written table must fail reconciliation before completion is published"
     );
 }
@@ -1988,7 +2270,8 @@ fn reports_a_later_ue_geometry_failure() {
             "tick": 0,
             "t_s": 0.0,
             "ue_id": "ue_2",
-            "parameter": "/links/ue_2/horizontal_distance_m",
+            "direction": "downlink",
+            "parameter": "/links/ue_2/downlink/horizontal_distance_m",
             "observed": "5",
             "expected": "10 <= horizontal distance <= 5000 m"
         }),
@@ -2005,7 +2288,8 @@ fn reports_a_later_tick_geometry_failure() {
             "tick": 1,
             "t_s": 0.0005,
             "ue_id": "ue_1",
-            "parameter": "/links/ue_1/horizontal_distance_m",
+            "direction": "downlink",
+            "parameter": "/links/ue_1/downlink/horizontal_distance_m",
             "observed": "5",
             "expected": "10 <= horizontal distance <= 5000 m"
         }),
@@ -2049,7 +2333,8 @@ fn selects_the_first_failure_in_canonical_link_order() {
             "tick": 0,
             "t_s": 0.0,
             "ue_id": "ue_1",
-            "parameter": "/links/ue_1/horizontal_distance_m",
+            "direction": "downlink",
+            "parameter": "/links/ue_1/downlink/horizontal_distance_m",
             "observed": "5",
             "expected": "10 <= horizontal distance <= 5000 m"
         }),
@@ -2084,6 +2369,7 @@ impl ArrayResponseContext {
             0,
             0.0,
             self.ue_id,
+            aestra_core::LinkDirection::Downlink,
             super::ScenarioCause::Budget(cause),
         );
         JobErrorContext.observation(&error)
@@ -2100,7 +2386,8 @@ fn maps_a_zero_response_to_the_real_ue_identity() {
             "t_s": 0.0,
             "ue_id": "ue_2",
             "node_id": "ue_2",
-            "parameter": "/links/ue_2/array_power",
+            "direction": "downlink",
+            "parameter": "/links/ue_2/downlink/array_power",
             "observed": "0",
             "expected": "positive array power for finite logarithmic gain"
         }),
@@ -2118,7 +2405,8 @@ fn maps_an_unresolved_response_with_its_residual_and_bound() {
             "t_s": 0.0,
             "ue_id": "ue_2",
             "node_id": "ue_2",
-            "parameter": "/links/ue_2/array_power",
+            "direction": "downlink",
+            "parameter": "/links/ue_2/downlink/array_power",
             "observed": "0.00000000000000000000001",
             "expected": "array power above 1e-22 for resolved logarithmic gain"
         }),
@@ -2371,12 +2659,12 @@ fn cancels_before_evaluating_the_next_ue() {
         InterUeGateTrial::new(Scenario::two_ue_pair()).observed(),
         json!({
             "gates": [0, 0],
-            "rows_before_release": ["ue_1"],
+            "rows_before_release": ["ue_1", "ue_1"],
             "outcome": "cancelled",
             "rows": []
         }),
         "cancellation recorded while the inter-UE gate is held must prevent the second UE: \
-         only the first UE observation is ever emitted"
+         only the first UE's downlink and uplink observations are ever emitted"
     );
 }
 
@@ -2396,8 +2684,8 @@ fn advances_progress_only_after_every_ue() {
     let summary = scenario.summary_via(&Trace::new(sender));
     assert_eq!(
         json!({"checkpoints": receiver.iter().collect::<Vec<u64>>(), "summary": summary}),
-        json!({"checkpoints": [0, 0, 1, 1, 2], "summary": {"rows": 4}}),
-        "completion must report two fully completed ticks while the result carries four observations"
+        json!({"checkpoints": [0, 0, 1, 1, 2], "summary": {"rows": 8}}),
+        "completion must report two fully completed ticks while the result carries eight directional observations"
     );
 }
 
@@ -2465,9 +2753,9 @@ impl CheckpointFaultTrial {
 fn propagates_checkpoint_failure_before_the_next_ue() {
     assert_eq!(
         CheckpointFaultTrial::new(Scenario::two_ue_pair()).observed(),
-        json!({"outcome": "failed: controlled checkpoint fault", "rows": ["ue_1"]}),
+        json!({"outcome": "failed: controlled checkpoint fault", "rows": ["ue_1", "ue_1"]}),
         "a checkpoint fault at the inter-UE gate must retain the operational failure \
-         and emit no second observation"
+         and emit no second UE's observations"
     );
 }
 
@@ -2484,16 +2772,22 @@ impl PhyLoadTrial {
     /// bound MCS, conducted power and bitrate.
     fn new(ticks: usize, mcs: u8, power_dbm: f64, bitrate_bps: f64) -> Self {
         let mut scenario = Scenario::roster(&[("ue", vec![json!([100.0, 0.0, 1.5]); ticks])]);
-        scenario.configuration["phy"]["mcs"] = json!(mcs);
-        scenario.configuration["phy"]["bitrate_bps"] = json!(bitrate_bps);
-        scenario.configuration["radio"] = json!({"total_conducted_power_dbm": power_dbm});
+        for direction in ["downlink", "uplink"] {
+            scenario.configuration["phy"][direction]["mcs"] = json!(mcs);
+            scenario.configuration["phy"][direction]["bitrate_bps"] = json!(bitrate_bps);
+        }
+        scenario.configuration["radio"] = json!({
+            "downlink": {"tx_power_dbm": power_dbm},
+            "uplink": {"tx_power_dbm": power_dbm}
+        });
         Self { scenario }
     }
-    /// The per-tick PHY columns of every written row.
+    /// The per-tick PHY columns of every written downlink row.
     fn observations(&self) -> Vec<Value> {
         self.scenario
             .rows()
             .iter()
+            .filter(|row| row["direction"] == json!("downlink"))
             .map(|row| {
                 json!({
                     "delivered": row["phy_delivered"],
@@ -2630,7 +2924,7 @@ fn verdict_is_seeded_and_reproducible() {
     assert_eq!(
         json!({
             "reproduced": first == second,
-            "seed": scenario.configuration()["phy"]["seed"],
+            "seed": scenario.configuration()["phy"]["downlink"]["seed"],
             "curve_version": scenario.provenance()["bler_curves"]["version"],
         }),
         json!({"reproduced": true, "seed": 42, "curve_version": "pdsch-bler-v1"}),
@@ -2654,36 +2948,55 @@ impl Scenario {
     }
 }
 
-#[test]
-fn committed_phy_traffic_scenario_exercises_the_seeded_waterfall() {
-    let scenario = Scenario::committed_phy_traffic();
-    let verdicts = UeVerdicts::new(&scenario, "ue");
-    let cells = verdicts.cells();
-    let summed = |index: usize| {
-        cells
-            .iter()
-            .filter_map(|row| row[index].as_f64())
-            .sum::<f64>()
-    };
-    assert_eq!(
+/// Both directions' seeded-waterfall accounting over the committed 64-tick fixture.
+struct CommittedWaterfall;
+impl CommittedWaterfall {
+    fn direction_summary(cells: &[Value], drawn: bool) -> Value {
+        let summed = |index: usize| {
+            cells
+                .iter()
+                .filter_map(|row| row[index].as_f64())
+                .sum::<f64>()
+        };
         json!({
-            "ticks": cells.len(),
+            "rows": cells.len(),
             "one_verdict_per_tick": cells.iter().all(|row| {
                 row[3] == json!(1024.0)
                     && row[0].as_f64().unwrap_or(0.0) + row[1].as_f64().unwrap_or(0.0) == 1.0
             }),
-            "drawn": verdicts.drawn(),
+            "drawn": drawn,
             "goodput_minus_delivered_bits": summed(4) - 1024.0 * summed(0),
-        }),
+        })
+    }
+    fn expected_direction() -> Value {
         json!({
-            "ticks": 64,
+            "rows": 64,
             "one_verdict_per_tick": true,
             "drawn": true,
             "goodput_minus_delivered_bits": 0.0,
+        })
+    }
+    fn observation(&self) -> Value {
+        let scenario = Scenario::committed_phy_traffic();
+        let verdicts = UeVerdicts::new(&scenario, "ue");
+        json!({
+            "downlink": Self::direction_summary(&verdicts.cells_for("downlink"), verdicts.drawn_for("downlink")),
+            "uplink": Self::direction_summary(&verdicts.cells_for("uplink"), verdicts.drawn_for("uplink")),
+        })
+    }
+}
+
+#[test]
+fn committed_phy_traffic_scenario_exercises_the_seeded_waterfall() {
+    assert_eq!(
+        CommittedWaterfall.observation(),
+        json!({
+            "downlink": CommittedWaterfall::expected_direction(),
+            "uplink": CommittedWaterfall::expected_direction(),
         }),
-        "the committed scenario must offer exactly one whole block per tick at capacity, \
-         decide every block by the seeded draw in both directions, and account goodput as \
-         exactly the delivered block bits"
+        "the committed scenario must offer one whole block per tick in each direction, \
+         decide every block by the seeded draw in both directions, and account goodput \
+         as exactly the delivered block bits in each direction"
     );
 }
 
@@ -2694,7 +3007,7 @@ fn committed_phy_traffic_scenario_replays_from_its_recorded_seed() {
     assert_eq!(
         json!({
             "replayed": json!(first.rows()) == json!(second.rows()),
-            "seed": first.configuration()["phy"]["seed"],
+            "seed": first.configuration()["phy"]["downlink"]["seed"],
             "curve_version": first.provenance()["bler_curves"]["version"],
         }),
         json!({"replayed": true, "seed": 42, "curve_version": "pdsch-bler-v1"}),
@@ -2709,9 +3022,14 @@ fn committed_phy_traffic_scenario_replays_from_its_recorded_seed() {
 /// would surface in the verdict columns.
 fn waterfall_roster(ue_positions: &[(&str, Vec<Value>)]) -> Scenario {
     let mut scenario = Scenario::roster(ue_positions);
-    scenario.configuration["phy"]["mcs"] = json!(28);
-    scenario.configuration["phy"]["bitrate_bps"] = json!(2048000.0);
-    scenario.configuration["radio"] = json!({"total_conducted_power_dbm": -18.6});
+    for direction in ["downlink", "uplink"] {
+        scenario.configuration["phy"][direction]["mcs"] = json!(28);
+        scenario.configuration["phy"][direction]["bitrate_bps"] = json!(2048000.0);
+    }
+    scenario.configuration["radio"] = json!({
+        "downlink": {"tx_power_dbm": -18.6},
+        "uplink": {"tx_power_dbm": -18.6}
+    });
     scenario
 }
 
@@ -2726,12 +3044,18 @@ impl<'a> UeVerdicts<'a> {
     fn new(scenario: &'a Scenario, ue_id: &'a str) -> Self {
         Self { scenario, ue_id }
     }
-    /// This UE's verdict cells over every row of the bound scenario.
+    /// This UE's downlink verdict cells over the bound scenario (gNB uplink
+    /// receive draws intentionally share the gNB stream until ticket 04's
+    /// per-UE receive-stream isolation).
     fn cells(&self) -> Vec<Value> {
+        self.cells_for("downlink")
+    }
+    /// This UE's verdict cells for one direction over the bound scenario.
+    fn cells_for(&self, direction: &str) -> Vec<Value> {
         self.scenario
             .rows()
             .iter()
-            .filter(|row| row["ue_id"] == json!(self.ue_id))
+            .filter(|row| row["ue_id"] == json!(self.ue_id) && row["direction"] == json!(direction))
             .map(|row| {
                 json!([
                     row["phy_delivered"],
@@ -2743,12 +3067,15 @@ impl<'a> UeVerdicts<'a> {
             })
             .collect()
     }
-    /// Whether this UE's verdict trail is genuinely draw-driven: at least
-    /// one delivered and one errored block, so an all-zero or all-delivered
-    /// trail — which any shared or misderived stream would also produce —
-    /// cannot pass as independence or reproducibility evidence.
+    /// Whether this UE's downlink verdict trail is genuinely draw-driven.
     fn drawn(&self) -> bool {
-        let cells = self.cells();
+        self.drawn_for("downlink")
+    }
+    /// Whether one direction's verdict trail mixes delivered and errored
+    /// blocks, so an all-zero or all-delivered trail — which any shared or
+    /// misderived stream would also produce — cannot pass as draw evidence.
+    fn drawn_for(&self, direction: &str) -> bool {
+        let cells = self.cells_for(direction);
         let summed = |index: usize| {
             cells
                 .iter()
@@ -2846,7 +3173,7 @@ fn multi_ue_result_reproduces_from_the_seed() {
 fn admission_rejects_unknown_phy_scope() {
     let verdict = |field: &str, value: Value| {
         let mut scenario = Scenario::valid();
-        scenario.configuration["phy"][field] = value;
+        scenario.configuration["phy"]["downlink"][field] = value;
         match scenario.resolved() {
             Ok(_) => "accepted".to_owned(),
             Err(message) => message,
@@ -2871,5 +3198,129 @@ fn admission_rejects_unknown_phy_scope() {
             "negative_bitrate": true
         }),
         "every out-of-scope PHY input must fail at admission naming its phy field"
+    );
+}
+
+/// The first two ticks of the committed mid-waterfall fixture, observed per direction.
+struct TwoTickBidirectionalRun;
+impl TwoTickBidirectionalRun {
+    fn observation(&self) -> Value {
+        let mut scenario = Scenario::committed_phy_traffic();
+        scenario
+            .ticks
+            .as_array_mut()
+            .expect("fixture frames")
+            .truncate(2);
+        let rows = scenario.rows();
+        json!({
+            "summary_rows": rows.len(),
+            "identities": rows.iter().map(|row| json!([row["tick"], row["direction"], row["phy_offered_bits"]])).collect::<Vec<_>>(),
+            "verdicts_present": rows.iter().all(|row| row["phy_delivered"].is_number()
+                && row["phy_errored"].is_number() && row["phy_bler"].is_number()
+                && row["phy_goodput_bits"].is_number()),
+        })
+    }
+}
+
+#[test]
+fn bidirectional_execution_emits_one_row_per_direction() {
+    assert_eq!(
+        TwoTickBidirectionalRun.observation(),
+        json!({
+            "summary_rows": 4,
+            "identities": [
+                [0.0, "downlink", 1024.0], [0.0, "uplink", 1024.0],
+                [1.0, "downlink", 1024.0], [1.0, "uplink", 1024.0],
+            ],
+            "verdicts_present": true,
+        }),
+        "two ticks of one UE must emit one downlink and one uplink row per tick, each \
+         carrying its own offered bits and complete per-direction PHY verdict fields"
+    );
+}
+
+/// The read-back CSV export of the bidirectional fixture in its own stored space.
+struct CsvExportRoundTrip;
+impl CsvExportRoundTrip {
+    /// The direction cells and per-direction radio/PHY sections of the export.
+    fn observation(&self) -> Value {
+        let scenario = Scenario::valid();
+        let stored = scenario.stored();
+        let frames = MemoryTicks::new(scenario.ticks.as_array().expect("fixture frames"));
+        TimelineWorkload::new(&scenario.decoded())
+            .controlled(
+                &super::TimelineExecution::new(
+                    "fixture-scenario",
+                    &CsvResultWriter,
+                    &stored.csv,
+                    &scenario.provenance(),
+                    &scenario.admitted_configuration(),
+                ),
+                &frames,
+                &Permit,
+            )
+            .expect("complete the bidirectional fixture");
+        let exported = crate::result_writer::read(&stored.csv).expect("read back exported CSV");
+        let direction_index = exported
+            .header
+            .iter()
+            .position(|label| label == "direction")
+            .expect("exported header carries the direction dimension");
+        json!({
+            "directions": exported.rows.iter().map(|row| row[direction_index].clone()).collect::<Vec<_>>(),
+            "dl_radio": exported.configuration["radio"]["downlink"],
+            "ul_phy": exported.configuration["phy"]["uplink"],
+        })
+    }
+}
+
+#[test]
+fn direction_dimension_round_trips_through_export() {
+    assert_eq!(
+        CsvExportRoundTrip.observation(),
+        json!({
+            "directions": ["downlink", "uplink", "downlink", "uplink"],
+            "dl_radio": {"tx_power_dbm": 46.0, "rx_noise_figure_db": 7.0},
+            "ul_phy": {"channel": "pusch", "mcs": 3, "tbs_bits": 1024, "seed": 42, "bitrate_bps": 1000.0},
+        }),
+        "the exported CSV must preserve the direction column and per-direction radio/PHY metadata"
+    );
+}
+
+/// Tick-zero parity of both directions of the bidirectional fixture against
+/// the committed 70-digit bidirectional scenario reference.
+struct ScenarioReferenceParity;
+impl ScenarioReferenceParity {
+    fn observation(&self) -> Value {
+        let reference: Value = serde_json::from_str(include_str!(
+            "../../../../docs/science/reference/scenario/independent.json"
+        ))
+        .expect("decode the committed bidirectional scenario reference");
+        let mut scenario = Scenario::valid();
+        scenario.ticks[0]["ue"]["orientation"] =
+            json!({"bearing_deg":0.0,"downtilt_deg":0.0,"slant_deg":0.0});
+        let rows = scenario.rows();
+        let endpoint = |index: usize, key: &str| -> f64 {
+            let expected = reference["endpoints"]["start"][key]["snr_db"]
+                .as_str()
+                .expect("reference decimal");
+            let observed = rows[index]["snr_db"].as_f64().expect("row snr");
+            (observed - expected.parse::<f64>().expect("numeric decimal")).abs()
+        };
+        json!({
+            "dl_within_tolerance": endpoint(0, "expected") <= 1e-8,
+            "ul_within_tolerance": endpoint(1, "uplink_expected") <= 1e-8,
+            "path_loss_equal": (rows[0]["propagation_path_loss_db"].as_f64().unwrap_or(0.0)
+                - rows[1]["propagation_path_loss_db"].as_f64().unwrap_or(1.0)).abs() <= 1e-12,
+        })
+    }
+}
+
+#[test]
+fn bidirectional_scenario_matches_committed_both_direction_reference() {
+    assert_eq!(
+        ScenarioReferenceParity.observation(),
+        json!({"dl_within_tolerance": true, "ul_within_tolerance": true, "path_loss_equal": true}),
+        "both direction rows at tick zero must match the independent 70-digit reference within 1e-8 dB"
     );
 }

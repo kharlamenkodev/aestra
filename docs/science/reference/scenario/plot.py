@@ -1,8 +1,9 @@
 """Offline SNR-versus-distance plot for the committed evaluation scenario.
 
-Reads the job-owned CSV result of a completed timeline job (one row per tick,
-with a leading ``# key: <json>`` metadata section) and writes
-``snr-vs-distance.png`` beside this script. Never run by tests or CI.
+Reads the job-owned CSV result of a completed timeline job (one downlink and
+one uplink row per tick, with a leading ``# key: <json>`` metadata section),
+plots the downlink series, and writes ``snr-vs-distance.png`` beside this
+script. Never run by tests or CI.
 
     /tmp/sls17-plot/bin/python docs/science/reference/scenario/plot.py <job>.csv
 """
@@ -22,9 +23,10 @@ def series(rows: list[dict], column: str) -> list[float]:
 def main() -> None:
     source = Path(sys.argv[1])
     with source.open(newline="", encoding="utf-8") as stream:
-        rows = list(csv.DictReader(line for line in stream if not line.startswith("# ")))
+        rows = [row for row in csv.DictReader(line for line in stream if not line.startswith("# "))
+                if row.get("direction") == "downlink"]
     if not rows:
-        raise SystemExit(f"result CSV {source} has no rows")
+        raise SystemExit(f"result CSV {source} has no downlink rows")
     figure, axis = plt.subplots(figsize=(8, 4.5))
     axis.plot(
         series(rows, "propagation_horizontal_distance_m [m]"),

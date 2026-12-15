@@ -1,7 +1,8 @@
 """Offline delivered-bitrate-versus-distance plot for the throughput-falloff scenario.
 
-Reads the job-owned CSV result of a completed throughput-falloff job (one row
-per tick, with a leading ``# key: <json>`` metadata section) and writes
+Reads the job-owned CSV result of a completed throughput-falloff job (one
+downlink and one uplink row per tick, with a leading ``# key: <json>``
+metadata section), bins the downlink rows only, and writes
 ``goodput-vs-distance.png`` beside this script: the distance-binned mean
 delivered downlink bitrate against horizontal distance, falling from the
 one-block-per-slot rate (6.144 Mbps) to zero as the link SNR crosses the
@@ -23,7 +24,8 @@ BIN_M = 25.0
 
 def rows(source: Path) -> list[dict]:
     with source.open(newline="", encoding="utf-8") as stream:
-        return list(csv.DictReader(line for line in stream if not line.startswith("# ")))
+        return [row for row in csv.DictReader(line for line in stream if not line.startswith("# "))
+                if row.get("direction") == "downlink"]
 
 
 def main() -> None:

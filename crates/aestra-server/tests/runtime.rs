@@ -604,7 +604,8 @@ fn publishes_scenario_tick_and_link_context_in_the_terminal_record() {
             "tick": 37,
             "t_s": 0.0185,
             "ue_id": "ue_1",
-            "parameter": "/links/ue_1/horizontal_distance_m",
+            "direction": "downlink",
+            "parameter": "/links/ue_1/downlink/horizontal_distance_m",
             "observed": "5",
             "expected": "10 <= horizontal distance <= 5000 m"
         }),

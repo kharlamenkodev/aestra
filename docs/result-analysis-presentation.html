@@ -205,7 +205,7 @@
   <section class="slide">
     <p class="kicker">Where we are</p>
     <h2>Today: one self-describing CSV per job</h2>
-    <p class="lede">Each completed job writes a single wide table — one row per <code>(tick, ue_id)</code> — with unit-bearing headers.</p>
+    <p class="lede">Each completed job writes a single wide table — one downlink and one uplink row per <code>(tick, ue_id)</code> — with unit-bearing headers.</p>
     <div class="grid two">
       <div class="card"><h3>Columns carried</h3>
         <p><code>tick</code> · <code>t_s</code> · <code>ue_id</code> · node positions/orientations · element/array gains · path loss · 2-D &amp; 3-D distance · received signal &amp; noise · <code>snr_db</code> · bandwidths</p></div>
@@ -253,7 +253,7 @@
   <section class="slide">
     <p class="kicker">Finding 1 · applied to SLS</p>
     <h2>SLS is the mirror image — and has four gaps</h2>
-    <p class="lede">SLS pre-joins everything onto one <code>(tick, ue_id)</code> row, so pairing is solved at write time — the opposite of ns-3/OMNeT++’s cross-file joins.</p>
+    <p class="lede">SLS pre-joins everything onto each directional <code>(tick, ue_id, direction)</code> row, so pairing is solved at write time — the opposite of ns-3/OMNeT++’s cross-file joins.</p>
     <ul>
       <li><strong>No direction column</strong> — DL-only is implicit, buried in provenance. UL has nowhere to go without a schema change.</li>
       <li><strong>No cell / beam identifier</strong> — <code>ue_id</code> is the only identity; a future beamformed/multi-cell run has no join key.</li>

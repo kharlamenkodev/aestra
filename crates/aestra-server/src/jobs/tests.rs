@@ -80,7 +80,7 @@ impl Moment {
             )),
             Self::Running | Self::BeforeCommit => Ok(crate::EvaluationOutcome::Cancelled),
             Self::Queued | Self::Succeeded => {
-                Ok(crate::EvaluationOutcome::Complete(json!({"rows": 2})))
+                Ok(crate::EvaluationOutcome::Complete(json!({"rows": 4})))
             }
         }
     }
@@ -175,30 +175,40 @@ fn stand_in_succeeded_csv(
         &columns,
     )?;
     for tick in [0u64, 1] {
-        let values = padded_row(
-            &columns,
-            vec![
-                json!(tick),
-                json!(f64::from(u32::try_from(tick)?) * 0.0005),
-                json!("ue"),
-            ],
-        );
-        session.row(&values)?;
+        for direction in ["downlink", "uplink"] {
+            let values = padded_row(
+                &columns,
+                vec![
+                    json!(tick),
+                    json!(f64::from(u32::try_from(tick)?) * 0.0005),
+                    json!("ue"),
+                    json!(direction),
+                ],
+            );
+            session.row(&values)?;
+        }
     }
     session.finish()?;
     Ok(())
 }
 
 const SCENARIO_TOML: &str = r#"
-schema_version = 2
+schema_version = 3
 kind = "link.uma-los.timeline"
 carrier_hz = 3500000000
 
 [model]
 id = "uma-los-link-budget"
 
-[phy]
+[phy.downlink]
 channel = "pdsch"
+mcs = 3
+tbs_bits = 1024
+seed = 42
+bitrate_bps = 1000
+
+[phy.uplink]
+channel = "pusch"
 mcs = 3
 tbs_bits = 1024
 seed = 42
@@ -246,15 +256,22 @@ fn submit(admission: ScenarioAdmission, records: &Jobs, project: &str) -> Value 
 }
 
 const TWO_UE_TOML: &str = r#"
-schema_version = 2
+schema_version = 3
 kind = "link.uma-los.timeline"
 carrier_hz = 3500000000
 
 [model]
 id = "uma-los-link-budget"
 
-[phy]
+[phy.downlink]
 channel = "pdsch"
+mcs = 3
+tbs_bits = 1024
+seed = 42
+bitrate_bps = 1000
+
+[phy.uplink]
+channel = "pusch"
 mcs = 3
 tbs_bits = 1024
 seed = 42
@@ -340,7 +357,7 @@ impl CompletedPairs {
         lifecycle.checkpoint(&id, 1)?;
         lifecycle.finish(
             &id,
-            Ok(crate::EvaluationOutcome::Complete(json!({"rows": 2}))),
+            Ok(crate::EvaluationOutcome::Complete(json!({"rows": 4}))),
         )?;
         Ok(Self {
             _directory: directory,
@@ -373,17 +390,20 @@ impl CompletedPairs {
             columns,
         )?;
         for (tick, ue_id) in rows {
-            let mut values: Vec<Value> = Vec::with_capacity(columns.len());
-            for column in columns {
-                values.push(match column.key.as_str() {
-                    "tick" => json!(tick),
-                    "t_s" => json!(f64::from(u32::try_from(*tick)?) * 0.0005),
-                    "ue_id" => json!(ue_id),
-                    _ if column.kind == crate::result_writer::ColumnKind::String => json!("pl"),
-                    _ => json!(1.0),
-                });
+            for direction in ["downlink", "uplink"] {
+                let mut values: Vec<Value> = Vec::with_capacity(columns.len());
+                for column in columns {
+                    values.push(match column.key.as_str() {
+                        "tick" => json!(tick),
+                        "t_s" => json!(f64::from(u32::try_from(*tick)?) * 0.0005),
+                        "ue_id" => json!(ue_id),
+                        "direction" => json!(direction),
+                        _ if column.kind == crate::result_writer::ColumnKind::String => json!("pl"),
+                        _ => json!(1.0),
+                    });
+                }
+                session.row(&values)?;
             }
-            session.row(&values)?;
         }
         session.finish()?;
         Ok(())
@@ -938,6 +958,7 @@ impl ScenarioFailureTrial {
             37,
             0.0185,
             "ue_1",
+            aestra_core::LinkDirection::Downlink,
             crate::workload::ScenarioCause::Budget(aestra_core::BudgetError::Propagation(
                 aestra_core::LosError::Unsupported(self.field, self.value, self.requirement),
             )),
@@ -978,7 +999,8 @@ fn classifies_a_contextual_scenario_failure_on_terminal_commit() {
                 "tick": 37,
                 "t_s": 0.0185,
                 "ue_id": "ue_1",
-                "parameter": "/links/ue_1/horizontal_distance_m",
+                "direction": "downlink",
+                "parameter": "/links/ue_1/downlink/horizontal_distance_m",
                 "observed": "5",
                 "expected": "10 <= horizontal distance <= 5000 m"
             },

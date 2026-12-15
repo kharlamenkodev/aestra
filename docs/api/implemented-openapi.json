@@ -3,7 +3,7 @@
   "info": {
     "title": "Aestra implemented local server API",
     "version": "0.1.0",
-    "description": "Implemented the server-owned timeline scenario as the only public job admission: launching a bundled scenario by id through POST /v1/projects/{project_id}/scenarios/{scenario_id}/jobs, with global FIFO and cancellation and project-local schema-1 run persistence. The retired configuration submission (POST /v1/projects/{project_id}/jobs), tick upload (POST /v1/projects/{project_id}/jobs/{job_id}/ticks) and result reads (GET .../result, .../manifest, .../export) answer 404 route_not_found; results are never served over HTTP. Reopening a project after restart fails unfinished prior-boot jobs with server_interrupted without resuming computation. Complete terminal snapshots remain immutable. A succeeded job's result is one job-owned CSV file in the project's job store, written incrementally per (tick, ue_id) observation with the ue_id identity column; the persisted record holds only the checked tick-times-UE row-count summary. Mutations require application/json and Content-Length <=65536. Responses include X-Request-Id and Cache-Control: no-store."
+    "description": "Implemented the server-owned timeline scenario as the only public job admission: launching a bundled scenario by id through POST /v1/projects/{project_id}/scenarios/{scenario_id}/jobs, with global FIFO and cancellation and project-local schema-1 run persistence. The retired configuration submission (POST /v1/projects/{project_id}/jobs), tick upload (POST /v1/projects/{project_id}/jobs/{job_id}/ticks) and result reads (GET .../result, .../manifest, .../export) answer 404 route_not_found; results are never served over HTTP. Reopening a project after restart fails unfinished prior-boot jobs with server_interrupted without resuming computation. Complete terminal snapshots remain immutable. A succeeded job's result is one job-owned CSV file in the project's job store, written incrementally per (tick, ue_id, direction) observation with the ue_id and direction columns; the persisted record holds only the checked tick-times-UE-times-direction row-count summary. Mutations require application/json and Content-Length <=65536. Responses include X-Request-Id and Cache-Control: no-store."
   },
   "servers": [
     {
@@ -105,7 +105,7 @@
             "$ref": "#/components/responses/Problem"
           }
         },
-        "description": "job_submission is true; cancellation is true; durable_jobs is true. The only supported workload is link.uma-los.timeline, model uma-los-link-budget, revision uma-los-timeline-v3, launched by scenario id: each committed tick is evaluated for every rostered UE with the accepted link budget at the full configured conducted power, with cooperative cancellation checked before each UE evaluation and completed-tick progress that never advances for a partial tick. The ingredient models remain implemented internally and stay listed under model_revisions as scientific provenance."
+        "description": "job_submission is true; cancellation is true; durable_jobs is true. The only supported workload is link.uma-los.timeline, schema 3, model uma-los-link-budget, revision uma-los-timeline-v4, launched by scenario id: each committed tick evaluates both link directions for every rostered UE (downlink 46 dBm / 7 dB NF PDSCH and uplink 23 dBm / 5 dB NF PUSCH) at full configured power, with cooperative cancellation checked before each UE evaluation and completed-tick progress that never advances for a partial tick. The ingredient models remain implemented internally and stay listed under model_revisions as scientific provenance."
       }
     },
     "/v1/openapi.json": {
@@ -1498,7 +1498,7 @@
                 "schema_versions": {
                   "type": "array",
                   "items": {
-                    "const": 2
+                    "const": 3
                   }
                 }
               },
@@ -1530,7 +1530,7 @@
                     "tr38901-19.1.0-uma-los-v1",
                     "uma-los-budget-v1",
                     "uma-los-distance-v1",
-                    "uma-los-timeline-v3"
+                    "uma-los-timeline-v4"
                   ]
                 }
               },
@@ -3170,7 +3170,7 @@
           "rows"
         ],
         "additionalProperties": false,
-        "description": "Complete per-(tick, ue_id) observation series in canonical tick-major, lexicographic-UE order; no partial success, no row pagination and no fabricated row. Observations failing the accepted link budget fail the job without a result; cancellations expose no partial table. Job-list cursors are separate."
+        "description": "Complete per-(tick, ue_id, direction) observation series in canonical tick-major, lexicographic-UE, downlink-first order; no partial success, no row pagination and no fabricated row. Observations failing the accepted link budget fail the job without a result; cancellations expose no partial table. Job-list cursors are separate."
       },
       "TimelineResultSummary": {
         "type": "object",
@@ -3178,7 +3178,7 @@
           "rows": {
             "type": "integer",
             "minimum": 1,
-            "description": "The number of evaluated link observations, tick_count times ue_count; the ordered rows themselves live in the job-owned CSV result store beside the job record, one row per (tick, ue_id) with the ue_id identity column."
+            "description": "The number of evaluated directional link observations, tick_count times ue_count times 2; the ordered rows themselves live in the job-owned CSV result store beside the job record, one downlink and one uplink row per (tick, ue_id)."
           }
         },
         "required": [
@@ -3201,6 +3201,14 @@
           "ue_id": {
             "type": "string",
             "minLength": 1
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "downlink",
+              "uplink"
+            ],
+            "description": "Link direction of this observation; downlink (gNodeB PDSCH to UE) is followed by uplink (UE PUSCH to gNodeB) for every (tick, ue_id)."
           },
           "gnb_position_m": {
             "$ref": "#/components/schemas/PositionMeters"
@@ -3247,7 +3255,7 @@
           "phy_delivered": {
             "type": "integer",
             "minimum": 0,
-            "description": "Transport blocks delivered by the UE PHY on this link in this tick."
+            "description": "Transport blocks delivered by the receiving PHY (the UE on downlink rows, the gNodeB on uplink rows) in this tick."
           },
           "phy_errored": {
             "type": "integer",
@@ -3281,6 +3289,7 @@
           "tick",
           "t_s",
           "ue_id",
+          "direction",
           "gnb_position_m",
           "ue_position_m",
           "gnb_orientation",
@@ -3304,13 +3313,13 @@
           "noise_convention"
         ],
         "additionalProperties": false,
-        "description": "One ordered (tick, ue_id) observation evaluated with the accepted UMa LOS link budget at the full configured conducted power, independent of every other UE. gNodeB steering is automatic geometric tracking toward this UE's effective position; the UE stays local-boresight with its own antenna configuration. t_s is the tick index times the slot duration derived from radio.subcarrier_spacing_hz; no timestamp is stored."
+        "description": "One ordered (tick, ue_id, direction) observation evaluated with the directional UMa LOS link budget at the full configured conducted power, independent of every other UE. gNodeB steering is automatic geometric tracking toward this UE's effective position; the UE stays local-boresight with its own antenna configuration. t_s is the tick index times the slot duration derived from radio.subcarrier_spacing_hz; no timestamp is stored."
       },
       "TimelineResolvedConfiguration": {
         "type": "object",
         "properties": {
           "schema_version": {
-            "const": 2
+            "const": 3
           },
           "kind": {
             "const": "link.uma-los.timeline"
@@ -3322,7 +3331,7 @@
                 "const": "uma-los-link-budget"
               },
               "revision": {
-                "const": "uma-los-timeline-v3"
+                "const": "uma-los-timeline-v4"
               }
             },
             "required": [
@@ -3338,10 +3347,10 @@
             "const": "matched-single"
           },
           "radio": {
-            "$ref": "#/components/schemas/ResolvedBudgetRadio"
+            "$ref": "#/components/schemas/ResolvedTimelineRadio"
           },
           "phy": {
-            "$ref": "#/components/schemas/TimelineResolvedPhy"
+            "$ref": "#/components/schemas/TimelineResolvedDirectionalPhy"
           },
           "nodes": {
             "type": "object",
@@ -3374,12 +3383,83 @@
         "additionalProperties": false,
         "description": "Deterministic frozen snapshot of the validated scenario; identical bytes on re-resolution so persisted replay matches. Defaults are filled in for element parameters and radio; the model revision and polarization are pinned; nodes keep antenna configuration only, with no poses. The ordered tick frames come from the shared parsed catalog scenario and carry the complete position and orientation of every node in every frame; they are read one at a time during execution; no per-job tick store is materialized. At admission the server records the known tick_count and the roster-derived ue_count under configuration."
       },
+      "ResolvedTimelineRadio": {
+        "type": "object",
+        "properties": {
+          "channel_bandwidth_hz": {
+            "type": "number",
+            "description": "Shared rectangular signal and noise passband [1e6,400e6] Hz; default 20e6."
+          },
+          "subcarrier_spacing_hz": {
+            "type": "number",
+            "description": "Validated metadata only: 15000,30000,60000,120000,240000 Hz; default 30000."
+          },
+          "source_temperature_k": {
+            "type": "number",
+            "description": "Shared source available noise temperature [1,2000] K; default 290."
+          },
+          "downlink": {
+            "$ref": "#/components/schemas/ResolvedDirectionRadio"
+          },
+          "uplink": {
+            "$ref": "#/components/schemas/ResolvedDirectionRadio"
+          }
+        },
+        "required": [
+          "channel_bandwidth_hz",
+          "subcarrier_spacing_hz",
+          "source_temperature_k",
+          "downlink",
+          "uplink"
+        ],
+        "additionalProperties": false,
+        "description": "Shared radio physics plus per-direction transmit power and receive noise figure."
+      },
+      "ResolvedDirectionRadio": {
+        "type": "object",
+        "properties": {
+          "tx_power_dbm": {
+            "type": "number",
+            "description": "Directional conducted transmit power [-100,100] dBm (downlink 46, uplink 23)."
+          },
+          "rx_noise_figure_db": {
+            "type": "number",
+            "description": "Directional receiver noise figure [0,40] dB at 290 K (downlink 7, uplink 5)."
+          }
+        },
+        "required": [
+          "tx_power_dbm",
+          "rx_noise_figure_db"
+        ],
+        "additionalProperties": false
+      },
+      "TimelineResolvedDirectionalPhy": {
+        "type": "object",
+        "properties": {
+          "downlink": {
+            "$ref": "#/components/schemas/TimelineResolvedPhy"
+          },
+          "uplink": {
+            "$ref": "#/components/schemas/TimelineResolvedPhy"
+          }
+        },
+        "required": [
+          "downlink",
+          "uplink"
+        ],
+        "additionalProperties": false,
+        "description": "Per-direction PHY and constant-bitrate traffic configuration (downlink PDSCH, uplink PUSCH)."
+      },
       "TimelineResolvedPhy": {
         "type": "object",
         "properties": {
           "channel": {
-            "const": "pdsch",
-            "description": "The physical channel of the downlink load; only the generated PDSCH curve family is admitted."
+            "type": "string",
+            "enum": [
+              "pdsch",
+              "pusch"
+            ],
+            "description": "pdsch for the downlink scope and pusch for the uplink scope; PUSCH resolves to the load-time copy of the generated PDSCH curve family."
           },
           "mcs": {
             "type": "integer",
@@ -3398,7 +3478,7 @@
           "bitrate_bps": {
             "type": "number",
             "exclusiveMinimum": 0,
-            "description": "The constant-bitrate downlink load in bits per second, immutable per job; a load above the per-slot capacity saturates at capacity."
+            "description": "The constant-bitrate load of this direction in bits per second, immutable per job; a load above the per-slot capacity saturates at capacity."
           }
         },
         "required": [
@@ -3437,7 +3517,7 @@
             "const": "uma-los-link-budget"
           },
           "model_revision": {
-            "const": "uma-los-timeline-v3"
+            "const": "uma-los-timeline-v4"
           },
           "antenna": {
             "$ref": "#/components/schemas/ModelProvenance"
@@ -3474,6 +3554,32 @@
           },
           "link_interpretation": {
             "const": "independent-full-power-links-v1"
+          },
+          "uplink_radio": {
+            "type": "object",
+            "properties": {
+              "convention": {
+                "const": "open-loop-full-power-uplink-v1"
+              },
+              "ue_conducted_power_dbm": {
+                "type": "number",
+                "description": "The resolved uplink conducted transmit power in dBm (default 23)."
+              },
+              "gnb_noise_figure_db": {
+                "type": "number",
+                "description": "The resolved uplink gNodeB receive noise figure in dB (default 5)."
+              },
+              "reference": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "convention",
+              "ue_conducted_power_dbm",
+              "gnb_noise_figure_db",
+              "reference"
+            ],
+            "additionalProperties": false
           },
           "bler_curves": {
             "type": "object",
@@ -3518,6 +3624,7 @@
           "references",
           "time_convention",
           "link_interpretation",
+          "uplink_radio",
           "bler_curves"
         ],
         "additionalProperties": false,

@@ -354,7 +354,7 @@ fn finishes_admitted_work_after_client_abort() {
         ApiCase::new("scenario-abort")
             .observe()
             .expect("observe scenario launch contract"),
-        json!(["succeeded", 20000]),
+        json!(["succeeded", 40000]),
         "the launched scenario must complete after its submitting client disconnects"
     );
 }
@@ -365,7 +365,7 @@ fn canonicalizes_project_uuid_case_for_scenario_launches() {
         ApiCase::new("scenario-canonical")
             .observe()
             .expect("observe scenario launch contract"),
-        json!(20000),
+        json!(40000),
         "a noncanonical project UUID must canonicalize for the scenario launch route"
     );
 }
@@ -409,7 +409,7 @@ fn ignores_partial_job_record_publications() {
         ApiCase::new("scenario-pending")
             .observe()
             .expect("observe public job record contract"),
-        json!(20000),
+        json!(40000),
         "an unrelated partial publication must not corrupt the admitted job record"
     );
 }
@@ -489,7 +489,7 @@ fn advertises_only_the_timeline_scenario_workload() {
         ApiCase::new("capabilities")
             .observe()
             .expect("read public capabilities")["supported_workloads"],
-        json!([{"kind":"link.uma-los.timeline","schema_versions":[2]}]),
+        json!([{"kind":"link.uma-los.timeline","schema_versions":[3]}]),
         "public discovery must advertise only the server-owned timeline scenario admission"
     );
 }
@@ -499,7 +499,7 @@ fn advertises_all_model_revisions_including_the_timeline_scenario() {
         ApiCase::new("capabilities")
             .observe()
             .expect("read public capabilities")["model_revisions"],
-        json!([{"model_id":"uma-los-link-budget","revision":"uma-los-budget-v1"},{"model_id":"3gpp-element","revision":"tr38901-19.1.0-v1"},{"model_id":"3gpp-element","revision":"tr38901-19.1.0-orientation-v1"},{"model_id":"3gpp-array","revision":"tr38901-19.1.0-array-v1"},{"model_id":"3gpp-uma-los","revision":"tr38901-19.1.0-uma-los-v1"},{"model_id":"uma-los-link-budget","revision":"uma-los-distance-v1"},{"model_id":"uma-los-link-budget","revision":"uma-los-timeline-v3"}]),
+        json!([{"model_id":"uma-los-link-budget","revision":"uma-los-budget-v1"},{"model_id":"3gpp-element","revision":"tr38901-19.1.0-v1"},{"model_id":"3gpp-element","revision":"tr38901-19.1.0-orientation-v1"},{"model_id":"3gpp-array","revision":"tr38901-19.1.0-array-v1"},{"model_id":"3gpp-uma-los","revision":"tr38901-19.1.0-uma-los-v1"},{"model_id":"uma-los-link-budget","revision":"uma-los-distance-v1"},{"model_id":"uma-los-link-budget","revision":"uma-los-timeline-v4"}]),
         "public discovery must retain every implemented scientific model revision"
     );
 }
@@ -543,7 +543,7 @@ fn documents_only_the_timeline_scenario_in_the_served_server_workload_enum() {
 }
 #[test]
 fn documents_the_timeline_revision_in_the_served_server_revision_enum() {
-    assert_eq!(CapabilitySchema::new("/properties/model_revisions/items/properties/revision/enum").agreement("tr38901-19.1.0-v1 tr38901-19.1.0-orientation-v1 tr38901-19.1.0-array-v1 tr38901-19.1.0-uma-los-v1 uma-los-budget-v1 uma-los-distance-v1 uma-los-timeline-v3"),Ok(()),"served capability schema must retain every implemented revision including the timeline revision");
+    assert_eq!(CapabilitySchema::new("/properties/model_revisions/items/properties/revision/enum").agreement("tr38901-19.1.0-v1 tr38901-19.1.0-orientation-v1 tr38901-19.1.0-array-v1 tr38901-19.1.0-uma-los-v1 uma-los-budget-v1 uma-los-distance-v1 uma-los-timeline-v4"),Ok(()),"served capability schema must retain every implemented revision including the timeline revision");
 }
 
 #[test]

@@ -1,14 +1,21 @@
 //! Typed scenario-evaluation context: where a failure occurred and what
 //! originally caused it, without parsing human-readable error text.
 
-use aestra_core::{BudgetError, InvalidInput, InvalidInputReport, InvalidInputReporting, LosError};
+use aestra_core::{
+    BudgetError, InvalidInput, InvalidInputReport, InvalidInputReporting, LinkDirection, LosError,
+};
 use serde_json::{Value, json};
 
 /// The immutable configuration whose validity check failed.
 #[derive(Debug)]
 pub enum ConfigurationScope {
-    /// The shared radio settings of the scenario.
+    /// The shared radio physics of the scenario.
     SharedRadio,
+    /// One direction's transmit power or receive noise figure.
+    DirectionRadio {
+        /// The direction whose radio scope failed validation.
+        direction: LinkDirection,
+    },
     /// The antenna panel of the named node.
     Panel {
         /// The configured node owning the panel.
@@ -24,6 +31,7 @@ impl std::fmt::Display for ConfigurationScope {
     fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::SharedRadio => output.write_str("shared radio"),
+            Self::DirectionRadio { direction } => write!(output, "{direction} radio"),
             Self::Panel { node } => write!(output, "panel of node {node}"),
             Self::Element { node } => write!(output, "element parameters of node {node}"),
         }
@@ -50,6 +58,8 @@ pub enum ScenarioLocation {
         t_s: f64,
         /// The evaluated UE identity.
         ue_id: String,
+        /// The evaluated link direction.
+        direction: LinkDirection,
     },
 }
 
@@ -99,14 +109,22 @@ impl ScenarioEvaluationError {
             cause,
         }
     }
-    /// Bind a per-link failure at its chronological tick and lexical UE.
-    pub fn link(scenario_id: &str, tick: u64, t_s: f64, ue_id: &str, cause: ScenarioCause) -> Self {
+    /// Bind a per-link failure at its chronological tick, lexical UE and direction.
+    pub fn link(
+        scenario_id: &str,
+        tick: u64,
+        t_s: f64,
+        ue_id: &str,
+        direction: LinkDirection,
+        cause: ScenarioCause,
+    ) -> Self {
         Self {
             location: ScenarioLocation::Link {
                 scenario_id: scenario_id.to_owned(),
                 tick,
                 t_s,
                 ue_id: ue_id.to_owned(),
+                direction,
             },
             cause,
         }
@@ -130,11 +148,18 @@ impl std::fmt::Display for ScenarioEvaluationError {
                 tick,
                 t_s: _,
                 ue_id,
-            } => write!(
-                output,
-                "scenario {scenario_id}, tick {tick}, link gnb -> {ue_id}: {}",
-                self.cause
-            ),
+                direction,
+            } => {
+                let link = match direction {
+                    LinkDirection::Downlink => format!("gnb -> {ue_id}"),
+                    LinkDirection::Uplink => format!("{ue_id} -> gnb"),
+                };
+                write!(
+                    output,
+                    "scenario {scenario_id}, tick {tick}, link {link}: {}",
+                    self.cause
+                )
+            }
         }
     }
 }
@@ -202,6 +227,9 @@ impl ScenarioContextReport for JobErrorContext {
                 context.insert("scenario_id".into(), json!(scenario_id));
                 match scope {
                     ConfigurationScope::SharedRadio => (None, "/radio".to_owned(), String::new()),
+                    ConfigurationScope::DirectionRadio { direction } => {
+                        (None, format!("/radio/{direction}"), String::new())
+                    }
                     ConfigurationScope::Panel { node } => (
                         Some(node.clone()),
                         format!("/nodes/{}/panel", pointer_segment(node)),
@@ -219,14 +247,16 @@ impl ScenarioContextReport for JobErrorContext {
                 tick,
                 t_s,
                 ue_id,
+                direction,
             } => {
                 context.insert("scenario_id".into(), json!(scenario_id));
                 context.insert("tick".into(), json!(tick));
                 context.insert("t_s".into(), json!(t_s));
                 context.insert("ue_id".into(), json!(ue_id));
+                context.insert("direction".into(), json!(direction.to_string()));
                 (
                     None,
-                    format!("/links/{}/", pointer_segment(ue_id)),
+                    format!("/links/{}/{}/", pointer_segment(ue_id), direction),
                     ue_id.clone(),
                 )
             }
@@ -250,7 +280,7 @@ impl ScenarioContextReport for JobErrorContext {
                 let observation = invalid.report(&FieldReport);
                 context.insert(
                     "parameter".into(),
-                    json!(format!("/radio/{}", observation.field)),
+                    json!(format!("{parameter_prefix}/{}", observation.field)),
                 );
                 context.insert("observed".into(), json!(observation.observed));
                 context.insert("expected".into(), json!(observation.expected));

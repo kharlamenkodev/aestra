@@ -5,17 +5,24 @@ use serde_json::{Value, json};
 /// A minimal valid two-tick scenario for fast parse-logic tests.
 fn tiny_scenario_text() -> &'static str {
     r#"
-        schema_version = 2
+        schema_version = 3
         kind = "link.uma-los.timeline"
         carrier_hz = 3500000000
         polarization = "matched-single"
 
         [model]
         id = "uma-los-link-budget"
-        revision = "uma-los-timeline-v3"
+        revision = "uma-los-timeline-v4"
 
-        [phy]
+        [phy.downlink]
         channel = "pdsch"
+        mcs = 3
+        tbs_bits = 1024
+        seed = 42
+        bitrate_bps = 1000
+
+        [phy.uplink]
+        channel = "pusch"
         mcs = 3
         tbs_bits = 1024
         seed = 42
@@ -49,15 +56,22 @@ fn tiny_scenario_text() -> &'static str {
 fn frame_missing_node_text(omitted: &str) -> String {
     let mut text = String::from(
         r#"
-        schema_version = 2
+        schema_version = 3
         kind = "link.uma-los.timeline"
         carrier_hz = 3500000000
 
         [model]
         id = "uma-los-link-budget"
 
-        [phy]
+        [phy.downlink]
         channel = "pdsch"
+        mcs = 3
+        tbs_bits = 1024
+        seed = 42
+        bitrate_bps = 1000
+
+        [phy.uplink]
+        channel = "pusch"
         mcs = 3
         tbs_bits = 1024
         seed = 42
@@ -100,12 +114,15 @@ fn resolves_an_identical_configuration_to_admission() {
     let scenario = text.parsed().expect("parse tiny TOML");
     let expected = TimelineWorkload::new(
         &serde_json::from_value::<crate::workload::TimelineInput>(serde_json::json!({
-            "schema_version": 2,
+            "schema_version": 3,
             "carrier_hz": 3.5e9,
             "polarization": "matched-single",
-            "model": {"id": "uma-los-link-budget", "revision": "uma-los-timeline-v3"},
-            "phy": {"channel": "pdsch", "mcs": 3, "tbs_bits": 1024, "seed": 42,
-                "bitrate_bps": 1000.0},
+            "model": {"id": "uma-los-link-budget", "revision": "uma-los-timeline-v4"},
+            "phy": {
+                "downlink": {"channel": "pdsch", "mcs": 3, "tbs_bits": 1024, "seed": 42,
+                    "bitrate_bps": 1000.0},
+                "uplink": {"channel": "pusch", "mcs": 3, "tbs_bits": 1024, "seed": 42,
+                    "bitrate_bps": 1000.0}},
             "nodes": {
                 "gnb": {"panel": {"rows": 4, "columns": 4,
                     "horizontal_spacing_wavelengths": 0.5, "vertical_spacing_wavelengths": 0.5}},
@@ -226,14 +243,14 @@ fn rejects_an_unexpected_frame_node() {
 #[test]
 fn rejects_a_scenario_without_ticks() {
     let text = r#"
-        schema_version = 2
+        schema_version = 3
         kind = "link.uma-los.timeline"
         carrier_hz = 3500000000
         polarization = "matched-single"
 
         [model]
         id = "uma-los-link-budget"
-        revision = "uma-los-timeline-v3"
+        revision = "uma-los-timeline-v4"
 
         [nodes.gnb]
 
@@ -411,16 +428,23 @@ impl NonfiniteStaticConfig {
 }
 
 const STATIC_HEAD: &str = r#"
-schema_version = 2
+schema_version = 3
 kind = "link.uma-los.timeline"
 carrier_hz = 3500000000
 
 [model]
 id = "uma-los-link-budget"
-revision = "uma-los-timeline-v3"
+revision = "uma-los-timeline-v4"
 
-[phy]
+[phy.downlink]
 channel = "pdsch"
+mcs = 3
+tbs_bits = 1024
+seed = 42
+bitrate_bps = 1000
+
+[phy.uplink]
+channel = "pusch"
 mcs = 3
 tbs_bits = 1024
 seed = 42
@@ -515,15 +539,22 @@ impl LinearDocument {
     fn text(&self) -> String {
         let mut text = String::from(
             r#"
-            schema_version = 2
+            schema_version = 3
             kind = "link.uma-los.timeline"
             carrier_hz = 3500000000
 
             [model]
             id = "uma-los-link-budget"
 
-            [phy]
+            [phy.downlink]
             channel = "pdsch"
+            mcs = 3
+            tbs_bits = 1024
+            seed = 42
+            bitrate_bps = 1000
+
+            [phy.uplink]
+            channel = "pusch"
             mcs = 3
             tbs_bits = 1024
             seed = 42

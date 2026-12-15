@@ -1469,7 +1469,7 @@ const DETAIL_RUNNING: &str = concat!(
     r#""created_at":"2026-12-01T10:15:30Z","started_at":"2026-12-01T10:15:31Z","#,
     r#""configuration":{"kind":"link.uma-los.timeline","tick_count":12,"ue_count":2},"#,
     r#""provenance":{"engine_version":"0.1.0","model_id":"uma-los-link-budget","#,
-    r#""model_revision":"uma-los-timeline-v3"},"#,
+    r#""model_revision":"uma-los-timeline-v4"},"#,
     r#""scenario_id":"two-ue","scenario_label":"Two UE"}"#,
 );
 const DETAIL_FAILED: &str = concat!(
@@ -1481,7 +1481,7 @@ const DETAIL_FAILED: &str = concat!(
     r#""finished_at":"2026-12-01T10:15:34Z","#,
     r#""configuration":{"kind":"link.uma-los.timeline","tick_count":12,"ue_count":2},"#,
     r#""provenance":{"engine_version":"0.1.0","model_id":"uma-los-link-budget","#,
-    r#""model_revision":"uma-los-timeline-v3"},"#,
+    r#""model_revision":"uma-los-timeline-v4"},"#,
     r#""error":{"code":"evaluation_panicked","message":"synthetic evaluator fault"},"#,
     r#""scenario_id":"two-ue","scenario_label":"Two UE"}"#,
 );
@@ -1493,7 +1493,7 @@ const DETAIL_CANCELLED: &str = concat!(
     r#""created_at":"2026-12-01T10:15:30Z","finished_at":"2026-12-01T10:15:32Z","#,
     r#""configuration":{"kind":"link.uma-los.timeline","tick_count":12,"ue_count":2},"#,
     r#""provenance":{"engine_version":"0.1.0","model_id":"uma-los-link-budget","#,
-    r#""model_revision":"uma-los-timeline-v3"},"#,
+    r#""model_revision":"uma-los-timeline-v4"},"#,
     r#""scenario_id":"two-ue","scenario_label":"Two UE"}"#,
 );
 const DETAIL_CANCELLING: &str = concat!(
@@ -1504,7 +1504,7 @@ const DETAIL_CANCELLING: &str = concat!(
     r#""created_at":"2026-12-01T10:15:30Z","started_at":"2026-12-01T10:15:31Z","#,
     r#""configuration":{"kind":"link.uma-los.timeline","tick_count":12,"ue_count":2},"#,
     r#""provenance":{"engine_version":"0.1.0","model_id":"uma-los-link-budget","#,
-    r#""model_revision":"uma-los-timeline-v3"},"#,
+    r#""model_revision":"uma-los-timeline-v4"},"#,
     r#""scenario_id":"two-ue","scenario_label":"Two UE"}"#,
 );
 const JOB_ROUTE: &str = concat!(
@@ -1688,7 +1688,7 @@ fn prints_the_inspected_job_detail() {
             "{",
             "  \"engine_version\": \"0.1.0\",",
             "  \"model_id\": \"uma-los-link-budget\",",
-            "  \"model_revision\": \"uma-los-timeline-v3\"",
+            "  \"model_revision\": \"uma-los-timeline-v4\"",
             "}",
             "",
         ]
@@ -1724,7 +1724,7 @@ fn prints_the_finished_time_and_error_of_a_failed_job() {
             "{",
             "  \"engine_version\": \"0.1.0\",",
             "  \"model_id\": \"uma-los-link-budget\",",
-            "  \"model_revision\": \"uma-los-timeline-v3\"",
+            "  \"model_revision\": \"uma-los-timeline-v4\"",
             "}",
             "Error: synthetic evaluator fault",
             "",

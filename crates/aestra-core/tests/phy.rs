@@ -1,9 +1,9 @@
 //! PHY stack, channel-aware BLER lookup, seeded verdict, and CBR load contracts.
 use aestra_core::{
     Antenna, ArrayLink, BlerCurve, BlerCurveRepository, CbrTrafficSource, CurveFamilies, DataPhy,
-    DrawStream, LinkBudget, Node, Orientation, Panel, Parameters, PhyChannel, PhyError, PhyLayer,
-    PhyMessage, PositionedArray, Prng, Radio, Stack, Steering, TickEvaluation, TrafficLoad,
-    TrafficSource, Verdict,
+    DrawStream, LinkBudget, LinkDirection, Node, Orientation, Panel, Parameters, PhyChannel,
+    PhyError, PhyLayer, PhyMessage, PositionedArray, Prng, Radio, Stack, Steering, TickEvaluation,
+    TrafficLoad, TrafficSource, Verdict,
 };
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -432,7 +432,12 @@ impl Load {
             "gnb",
             Stack::transmitting(
                 Box::new(MarkingPhy::new(Receiver::new(1).phy())),
-                TrafficLoad::new(Box::new(self.source()), Self::SLOT_S, Self::TBS),
+                TrafficLoad::new(
+                    LinkDirection::Downlink,
+                    Box::new(self.source()),
+                    Self::SLOT_S,
+                    Self::TBS,
+                ),
             ),
         )
     }
@@ -561,5 +566,137 @@ fn ue_node_transmits_nothing_on_the_downlink() {
         ue.simulate_tick(&(), &idle_link()),
         Ok(Vec::new()),
         "a UE has no traffic source layer, so its tick must emit no messages"
+    );
+}
+
+/// One full-duplex node pair whose gNB emits PDSCH and receives PUSCH on its
+/// own draw stream while the UE emits PUSCH and receives PDSCH on its own.
+struct DuplexPair {
+    gnb: Node,
+    ue: Node,
+}
+impl DuplexPair {
+    fn new(seed: u64, uplink_bler: f64) -> Self {
+        let curves = Arc::new(CurveFamilies::new(vec![
+            BlerCurve::new(PhyChannel::Pdsch, 3, 1024, vec![(0.0, 0.5)]),
+            BlerCurve::new(PhyChannel::Pusch, 3, 1024, vec![(0.0, uplink_bler)]),
+        ]));
+        let gnb = Node::new(
+            "gnb",
+            Stack::transmitting(
+                Box::new(DataPhy::new(
+                    curves.clone(),
+                    Box::new(Prng::for_node(seed, "gnb")),
+                )),
+                TrafficLoad::new(
+                    LinkDirection::Downlink,
+                    Box::new(CbrTrafficSource::new(1_100_000.0, 3, PhyChannel::Pdsch)),
+                    0.001,
+                    1024,
+                ),
+            ),
+        );
+        let ue = Node::new(
+            "ue_1",
+            Stack::transmitting(
+                Box::new(DataPhy::new(curves, Box::new(Prng::for_node(seed, "ue_1")))),
+                TrafficLoad::new(
+                    LinkDirection::Uplink,
+                    Box::new(CbrTrafficSource::new(1_100_000.0, 3, PhyChannel::Pusch)),
+                    0.001,
+                    1024,
+                ),
+            ),
+        );
+        Self { gnb, ue }
+    }
+    /// The per-tick `[downlink, uplink]` verdict pairs over `ticks` exchanges
+    /// at a mid-grid 0 dB link SNR, or the first rejected tick.
+    fn exchange(&mut self, ticks: usize) -> Result<Vec<[Verdict; 2]>, PhyError> {
+        (0..ticks)
+            .map(|_| {
+                let dl = self.gnb.simulate_tick(&(), &idle_link())?;
+                let ul = self.ue.simulate_tick(&(), &idle_link())?;
+                let downlink = self.ue.receive(&dl[0], 0.0)?;
+                let uplink = self.gnb.receive(&ul[0], 0.0)?;
+                Ok([downlink, uplink])
+            })
+            .collect()
+    }
+    /// Whether the observed trail mixes both delivered and errored blocks in
+    /// both directions, so replay equality cannot pass on a constant stream.
+    fn both_directions_drawn(trail: &[[Verdict; 2]]) -> bool {
+        [0, 1].into_iter().all(|direction| {
+            trail
+                .iter()
+                .any(|pair| matches!(pair[direction], Verdict::Delivered { .. }))
+                && trail
+                    .iter()
+                    .any(|pair| matches!(pair[direction], Verdict::Errored { .. }))
+        })
+    }
+}
+
+/// Two identically seeded full-duplex node pairs replayed over the same tick count.
+struct BidirectionalReplay {
+    seed: u64,
+    ticks: usize,
+}
+impl BidirectionalReplay {
+    fn observation(&self) -> Value {
+        let mut first = DuplexPair::new(self.seed, 0.5);
+        let mut second = DuplexPair::new(self.seed, 0.5);
+        let trail = first.exchange(self.ticks);
+        let replay = second.exchange(self.ticks);
+        json!({
+            "replayed": trail == replay,
+            "drawn": trail.as_ref().is_ok_and(|run| DuplexPair::both_directions_drawn(run)),
+        })
+    }
+}
+
+#[test]
+fn bidirectional_tick_is_seed_deterministic() {
+    assert_eq!(
+        BidirectionalReplay {
+            seed: 42,
+            ticks: 64
+        }
+        .observation(),
+        json!({"replayed": true, "drawn": true}),
+        "two full-duplex runs from the same node seeds must replay identical PDSCH and PUSCH \
+         verdicts at 0 dB SNR, with both directions genuinely exercising seeded draws"
+    );
+}
+
+/// An uplink load whose traffic source emits a contradictory PDSCH tag.
+struct MismatchedUplinkLoad;
+impl MismatchedUplinkLoad {
+    fn verdict(&self) -> Result<Vec<PhyMessage>, PhyError> {
+        let mut mismatched = Node::new(
+            "gnb",
+            Stack::transmitting(
+                Box::new(MarkingPhy::new(Receiver::new(1).phy())),
+                TrafficLoad::new(
+                    LinkDirection::Uplink,
+                    Box::new(CbrTrafficSource::new(1_100_000.0, 3, PhyChannel::Pdsch)),
+                    0.001,
+                    1024,
+                ),
+            ),
+        );
+        mismatched.simulate_tick(&(), &idle_link())
+    }
+}
+
+#[test]
+fn traffic_load_rejects_a_channel_that_contradicts_its_direction() {
+    assert_eq!(
+        MismatchedUplinkLoad.verdict(),
+        Err(PhyError::DirectionChannel {
+            direction: LinkDirection::Uplink,
+            channel: PhyChannel::Pdsch,
+        }),
+        "an uplink load whose source emits PDSCH must be rejected rather than mislabeled"
     );
 }

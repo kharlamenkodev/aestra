@@ -93,12 +93,16 @@ fn cooperates_after_the_scalar_point() {
 
 fn timeline_job() -> Value {
     json!({"id":"9c384ad3-17f8-42a3-ab88-31c15d9249c2",
-        "configuration":{"schema_version":2,"kind":"link.uma-los.timeline",
-            "model":{"id":"uma-los-link-budget","revision":"uma-los-timeline-v3"},
+        "configuration":{"schema_version":3,"kind":"link.uma-los.timeline",
+            "model":{"id":"uma-los-link-budget","revision":"uma-los-timeline-v4"},
             "carrier_hz":3.5e9,"polarization":"matched-single",
-            "radio":{"total_conducted_power_dbm":46.0,"channel_bandwidth_hz":20000000.0,
-                "subcarrier_spacing_hz":30000.0,"source_temperature_k":290.0,"ue_noise_figure_db":7.0},
-            "phy":{"channel":"pdsch","mcs":3,"tbs_bits":1024,"seed":42,"bitrate_bps":1000.0},
+            "radio":{"channel_bandwidth_hz":20000000.0,
+                "subcarrier_spacing_hz":30000.0,"source_temperature_k":290.0,
+                "downlink":{"tx_power_dbm":46.0,"rx_noise_figure_db":7.0},
+                "uplink":{"tx_power_dbm":23.0,"rx_noise_figure_db":5.0}},
+            "phy":{
+                "downlink":{"channel":"pdsch","mcs":3,"tbs_bits":1024,"seed":42,"bitrate_bps":1000.0},
+                "uplink":{"channel":"pusch","mcs":3,"tbs_bits":1024,"seed":42,"bitrate_bps":1000.0}},
             "nodes":{
                 "gnb":{"element_parameters":{"horizontal_3db_beamwidth_deg":65.0,"vertical_3db_beamwidth_deg":65.0,
                         "peak_gain_dbi":8.0,"maximum_attenuation_db":30.0,"vertical_sidelobe_attenuation_db":30.0}},

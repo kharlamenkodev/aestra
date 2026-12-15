@@ -246,8 +246,8 @@ fn launches_a_scenario_and_reaches_a_succeeded_result() {
         .expect("decode the job-owned CSV result");
     assert_eq!(
         json!({"state": terminal["state"], "rows": csv.rows().len()}),
-        json!({"state": "succeeded", "rows": MOVE_AWAY_TICKS}),
-        "the launched scenario must evaluate from memory to exactly the known tick count"
+        json!({"state": "succeeded", "rows": MOVE_AWAY_TICKS * 2}),
+        "the launched scenario must evaluate from memory to two directional rows per known tick"
     );
 }
 
@@ -330,7 +330,8 @@ fn cancels_a_running_scenario_job_and_retains_it_after_project_reopen() {
 }
 
 /// The full self-describing CSV result of one launched scenario: metadata
-/// round-trip, unit-bearing header, one row per tick and no legacy store.
+/// round-trip, unit-bearing header, one downlink and one uplink row per tick,
+/// and no legacy store.
 struct LaunchedCsv {
     evidence: Value,
 }
@@ -368,7 +369,7 @@ fn publishes_one_self_describing_csv_result() {
             "provenance": evidence["terminal_provenance"],
             "configuration": evidence["terminal_configuration"],
             "header": [
-                "tick [1]", "t_s [s]", "ue_id",
+                "tick [1]", "t_s [s]", "ue_id", "direction",
                 "gnb_position_m_x [m]", "gnb_position_m_y [m]", "gnb_position_m_z [m]",
                 "ue_position_m_x [m]", "ue_position_m_y [m]", "ue_position_m_z [m]",
                 "gnb_orientation_bearing_deg [deg]", "gnb_orientation_downtilt_deg [deg]",
@@ -389,13 +390,13 @@ fn publishes_one_self_describing_csv_result() {
                 "phy_delivered [1]", "phy_errored [1]", "phy_bler [1]",
                 "phy_offered_bits [bit]", "phy_goodput_bits [bit]"
             ],
-            "rows": MOVE_AWAY_TICKS,
+            "rows": MOVE_AWAY_TICKS * 2,
             "legacy_store": false,
             "terminal_provenance": evidence["terminal_provenance"],
             "terminal_configuration": evidence["terminal_configuration"],
         }),
         "the CSV must round-trip the run's provenance and resolved configuration, carry \
-         every column unit, hold one row per tick, and leave no JSON-lines store"
+         every column unit, hold one downlink and one uplink row per tick, and leave no JSON-lines store"
     );
 }
 
@@ -427,7 +428,7 @@ impl LaunchedPhy {
                 "offered_bits": first["phy_offered_bits"],
                 "goodput_bits": first["phy_goodput_bits"],
                 "curve_version": terminal["provenance"]["bler_curves"]["version"],
-                "seed": terminal["configuration"]["phy"]["seed"],
+                "seed": terminal["configuration"]["phy"]["downlink"]["seed"],
             }),
         })
     }
@@ -487,7 +488,7 @@ impl RelaunchedPhy {
                     })
                     .collect::<Vec<_>>(),
             );
-            seeds.push(terminal["configuration"]["phy"]["seed"].clone());
+            seeds.push(terminal["configuration"]["phy"]["downlink"]["seed"].clone());
         }
         Ok(Self {
             evidence: json!({
@@ -505,7 +506,7 @@ fn a_relaunched_scenario_replays_its_seeded_columns() {
         RelaunchedPhy::observed().expect("launch move-away twice and compare its PHY columns");
     assert_eq!(
         evidence.evidence,
-        json!({"replayed": true, "rows": MOVE_AWAY_TICKS, "seeds": [42, 42]}),
+        json!({"replayed": true, "rows": MOVE_AWAY_TICKS * 2, "seeds": [42, 42]}),
         "re-launching the same seeded scenario through the HTTP API must replay identical \
          per-row PHY verdict columns under the single recorded seed"
     );
@@ -700,9 +701,9 @@ impl LaunchedSnr {
             start_db: rows[0]["snr_db"]
                 .as_f64()
                 .ok_or("first row snr_db missing")?,
-            end_db: rows[MOVE_AWAY_TICKS - 1]["snr_db"]
+            end_db: rows[2 * (MOVE_AWAY_TICKS - 1)]["snr_db"]
                 .as_f64()
-                .ok_or("last row snr_db missing")?,
+                .ok_or("last downlink row snr_db missing")?,
         })
     }
 }
@@ -758,8 +759,8 @@ impl CrossingSnr {
         };
         Ok(Self {
             start_db: snr_db(0)?,
-            crossing_db: snr_db(CROSSING_TICK)?,
-            end_db: snr_db(CROSSING_TICKS - 1)?,
+            crossing_db: snr_db(2 * CROSSING_TICK)?,
+            end_db: snr_db(2 * (CROSSING_TICKS - 1))?,
             header: csv.header().to_owned(),
         })
     }
@@ -807,12 +808,19 @@ impl TwoUeRun {
         let rows = csv.rows();
         let canonical = rows.iter().enumerate().all(|(ordinal, row)| {
             let ordinal = ordinal as u64;
-            row["tick"].as_f64() == Some((ordinal / TWO_UE_COUNT) as f64)
+            let pair = ordinal / 2;
+            row["tick"].as_f64() == Some((pair / TWO_UE_COUNT) as f64)
                 && row["ue_id"].as_str()
-                    == Some(if ordinal.is_multiple_of(TWO_UE_COUNT) {
+                    == Some(if pair.is_multiple_of(TWO_UE_COUNT) {
                         "ue_1"
                     } else {
                         "ue_2"
+                    })
+                && row["direction"].as_str()
+                    == Some(if ordinal.is_multiple_of(2) {
+                        "downlink"
+                    } else {
+                        "uplink"
                     })
         });
         Ok(Self {
@@ -829,20 +837,20 @@ impl TwoUeRun {
 }
 
 #[test]
-fn completes_the_two_ue_scenario_with_forty_thousand_canonically_ordered_rows() {
+fn completes_the_two_ue_scenario_with_eighty_thousand_canonically_ordered_rows() {
     let run = TwoUeRun::observed().expect("launch two-ue and read its CSV result");
     assert_eq!(
         run.evidence,
         json!({
             "state": "succeeded",
             "progress": {"completed_points": TWO_UE_TICKS, "total_points": TWO_UE_TICKS},
-            "result_rows": TWO_UE_TICKS*TWO_UE_COUNT,
-            "csv_rows": (TWO_UE_TICKS*TWO_UE_COUNT) as usize,
+            "result_rows": TWO_UE_TICKS*TWO_UE_COUNT*2,
+            "csv_rows": (TWO_UE_TICKS*TWO_UE_COUNT*2) as usize,
             "header_has_ue_id": true,
             "canonical_pair_order": true,
         }),
-        "the two-UE job must complete 20 000 ticks, publish 40 000 canonically ordered \
-         identifiable rows, and keep progress in ticks"
+        "the two-UE job must complete 20 000 ticks, publish 80 000 canonically ordered \
+         directional rows, and keep progress in ticks"
     );
 }
 
@@ -895,9 +903,10 @@ impl LaunchedTwoUeRun {
             .observations
             .iter()
             .map(|sample| {
-                let ordinal = sample["tick"].as_u64().ok_or("reference tick missing")?
+                let ordinal = (sample["tick"].as_u64().ok_or("reference tick missing")?
                     * TWO_UE_COUNT
-                    + u64::from(sample["ue_id"].as_str() == Some("ue_2"));
+                    + u64::from(sample["ue_id"].as_str() == Some("ue_2")))
+                    * 2;
                 let row = self
                     .rows
                     .get(usize::try_from(ordinal)?)
@@ -926,7 +935,7 @@ impl LaunchedTwoUeRun {
     fn stationary_snr_db(&self) -> Result<Vec<f64>, Failure> {
         self.rows
             .iter()
-            .filter(|row| row["ue_id"] == json!("ue_2"))
+            .filter(|row| row["ue_id"] == json!("ue_2") && row["direction"] == json!("downlink"))
             .map(|row| {
                 row["snr_db"]
                     .as_f64()
@@ -996,7 +1005,7 @@ impl ThroughputFalloffEdges {
             evidence: json!({
                 "rows": rows.len(),
                 "first": edge(&rows[0]),
-                "last": edge(&rows[THROUGHPUT_FALLOFF_TICKS - 1]),
+                "last": edge(&rows[2 * (THROUGHPUT_FALLOFF_TICKS - 1)]),
             }),
         })
     }
@@ -1009,7 +1018,7 @@ fn falls_from_full_goodput_to_zero_over_the_run() {
     assert_eq!(
         edges.evidence,
         json!({
-            "rows": THROUGHPUT_FALLOFF_TICKS,
+            "rows": THROUGHPUT_FALLOFF_TICKS * 2,
             "first": {"delivered": 1.0, "errored": 0.0, "goodput_bits": 3072.0},
             "last": {"delivered": 0.0, "errored": 1.0, "goodput_bits": 0.0},
         }),
@@ -1072,9 +1081,9 @@ impl LaunchedThroughputFalloffSnr {
             start_db: rows[0]["snr_db"]
                 .as_f64()
                 .ok_or("first row snr_db missing")?,
-            end_db: rows[THROUGHPUT_FALLOFF_TICKS - 1]["snr_db"]
+            end_db: rows[2 * (THROUGHPUT_FALLOFF_TICKS - 1)]["snr_db"]
                 .as_f64()
-                .ok_or("last row snr_db missing")?,
+                .ok_or("last downlink row snr_db missing")?,
         })
     }
 }

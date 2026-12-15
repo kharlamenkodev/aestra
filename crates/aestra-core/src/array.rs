@@ -122,51 +122,95 @@ impl PositionedArray {
 
 /// Standalone antenna response: no attenuation, noise or transport dependencies.
 pub trait ArrayResponse {
-    /// Return gNodeB then UE [local zenith deg, azimuth deg, scalar element gain dBi].
+    /// Return endpoint [local zenith deg, azimuth deg, scalar element gain dBi]
+    /// in link order: gNodeB then UE on the downlink, UE then gNodeB on the uplink.
     fn element_observations(&self) -> Result<[[f64; 3]; 2], InvalidInput>;
-    /// Return unit-norm weighted endpoint array factors [real, imaginary].
+    /// Return unit-norm weighted endpoint array factors [real, imaginary] in
+    /// the same link order as `element_observations`.
     fn array_factors(&self) -> Result<[[f64; 2]; 2], InvalidInput>;
-    /// Return principal direct-path phases in radians, indexed `[UE][gNodeB]`.
+    /// Return principal direct-path phases in radians, indexed `[second endpoint][first endpoint]`
+    /// (`[UE][gNodeB]` on the downlink, `[gNodeB][UE]` on the uplink).
     fn direct_path_phases(&self) -> Result<Vec<Vec<f64>>, InvalidInput>;
     /// Return the complex antenna-only coefficient, including center path phase.
     fn coefficient(&self) -> Result<[f64; 2], InvalidInput>;
 }
 
-/// One far-field plane-wave link between two panel centers.
+/// One far-field plane-wave link between two panel centers in transmit-then-
+/// receive order: gNodeB then UE on the downlink, UE then gNodeB on the uplink.
 pub struct ArrayLink {
     carrier: f64,
-    gnb: PositionedArray,
-    ue: PositionedArray,
+    first: PositionedArray,
+    second: PositionedArray,
+    direction: crate::LinkDirection,
 }
 impl ArrayLink {
-    /// Bind carrier in Hz and both endpoints without validation or calculation.
+    /// Bind a downlink (gNodeB-to-UE) link without validation or calculation.
     pub fn new(carrier: f64, gnb: PositionedArray, ue: PositionedArray) -> Self {
-        Self { carrier, gnb, ue }
+        Self::with_direction(carrier, gnb, ue, crate::LinkDirection::Downlink)
+    }
+    /// Bind an uplink (UE-to-gNodeB) link with the UE as transmitter and the
+    /// 25 m gNodeB as receiver, without validation or calculation.
+    pub fn uplink(carrier: f64, ue: PositionedArray, gnb: PositionedArray) -> Self {
+        Self::with_direction(carrier, ue, gnb, crate::LinkDirection::Uplink)
+    }
+    /// Primary constructor binding the endpoints in transmit-then-receive order.
+    fn with_direction(
+        carrier: f64,
+        first: PositionedArray,
+        second: PositionedArray,
+        direction: crate::LinkDirection,
+    ) -> Self {
+        Self {
+            carrier,
+            first,
+            second,
+            direction,
+        }
+    }
+    /// The physical node identity of each positional endpoint slot.
+    pub(crate) fn endpoint_names(&self) -> [&'static str; 2] {
+        match self.direction {
+            crate::LinkDirection::Downlink => ["gnb", "ue"],
+            crate::LinkDirection::Uplink => ["ue", "gnb"],
+        }
     }
 
     fn outdoor_path(&self) -> crate::UmaLos {
-        let tx = self.gnb.position;
-        let rx = self.ue.position;
+        let [tx, rx] = [self.first.position, self.second.position];
+        // UMa LOS heights belong to the physical BS (25 m) and UT (1.5–13 m),
+        // independent of which endpoint transmits in this direction.
+        let [bs_height, ut_height] = match self.direction {
+            crate::LinkDirection::Downlink => [tx[2], rx[2]],
+            crate::LinkDirection::Uplink => [rx[2], tx[2]],
+        };
         crate::UmaLos::new(
             crate::LosGeometry::new(
                 crate::LosDistance::Horizontal((rx[0] - tx[0]).hypot(rx[1] - tx[1])),
-                tx[2],
-                rx[2],
+                bs_height,
+                ut_height,
             ),
             crate::Carrier::Hertz(self.carrier),
         )
     }
 
     fn geometry(&self) -> Result<([f64; 3], [f64; 3], f64), InvalidInput> {
-        for (field, value, minimum, maximum) in [
-            ("carrier_hz", self.carrier, 0.5e9, 100e9),
-            ("gnb.position.x_m", self.gnb.position[0], -10000.0, 10000.0),
-            ("gnb.position.y_m", self.gnb.position[1], -10000.0, 10000.0),
-            ("gnb.position.z_m", self.gnb.position[2], -10000.0, 10000.0),
-            ("ue.position.x_m", self.ue.position[0], -10000.0, 10000.0),
-            ("ue.position.y_m", self.ue.position[1], -10000.0, 10000.0),
-            ("ue.position.z_m", self.ue.position[2], -10000.0, 10000.0),
-        ] {
+        let [first, second] = [&self.first, &self.second];
+        let mut checked = vec![("carrier_hz", self.carrier, 0.5e9, 100e9)];
+        for (slot, endpoint) in [first, second].into_iter().enumerate() {
+            let name = self.endpoint_names()[slot];
+            for (axis, value) in endpoint.position.iter().enumerate() {
+                let field = match (name, axis) {
+                    ("gnb", 0) => "gnb.position.x_m",
+                    ("gnb", 1) => "gnb.position.y_m",
+                    ("gnb", 2) => "gnb.position.z_m",
+                    (_, 0) => "ue.position.x_m",
+                    (_, 1) => "ue.position.y_m",
+                    (_, _) => "ue.position.z_m",
+                };
+                checked.push((field, *value, -10000.0, 10000.0));
+            }
+        }
+        for (field, value, minimum, maximum) in checked {
             if !value.is_finite() || !(minimum..=maximum).contains(&value) {
                 return Err(InvalidInput {
                     field,
@@ -176,13 +220,13 @@ impl ArrayLink {
                 });
             }
         }
-        self.gnb.panel.offsets()?;
-        self.ue.panel.offsets()?;
-        let [x, y, z] = std::array::from_fn(|i| self.ue.position[i] - self.gnb.position[i]);
+        first.panel.offsets()?;
+        second.panel.offsets()?;
+        let [x, y, z] = std::array::from_fn(|i| second.position[i] - first.position[i]);
         let d = x.hypot(y).hypot(z);
         let wavelength = 299792458.0 / self.carrier;
         let minimum =
-            (2.0 * (self.gnb.panel.diagonal() + self.ue.panel.diagonal()).powi(2) * wavelength)
+            (2.0 * (first.panel.diagonal() + second.panel.diagonal()).powi(2) * wavelength)
                 .max(1.0);
         if !(minimum..=20000.0).contains(&d) {
             return Err(InvalidInput {
@@ -195,10 +239,10 @@ impl ArrayLink {
         let tx = [x / d, y / d, z / d];
         let rx = [-x / d, -y / d, -z / d];
         // Validate every collaborator even for observations that consume only one contribution.
-        self.gnb.antenna.observation(tx)?;
-        self.ue.antenna.observation(rx)?;
-        self.gnb.factor(tx)?;
-        self.ue.factor(rx)?;
+        first.antenna.observation(tx)?;
+        second.antenna.observation(rx)?;
+        first.factor(tx)?;
+        second.factor(rx)?;
         Ok((tx, rx, -TAU * ((d / wavelength).rem_euclid(1.0))))
     }
 }
@@ -206,19 +250,19 @@ impl ArrayResponse for ArrayLink {
     fn element_observations(&self) -> Result<[[f64; 3]; 2], InvalidInput> {
         let (tx, rx, _) = self.geometry()?;
         Ok([
-            self.gnb.antenna.observation(tx)?,
-            self.ue.antenna.observation(rx)?,
+            self.first.antenna.observation(tx)?,
+            self.second.antenna.observation(rx)?,
         ])
     }
     fn array_factors(&self) -> Result<[[f64; 2]; 2], InvalidInput> {
         let (tx, rx, _) = self.geometry()?;
-        Ok([self.gnb.factor(tx)?, self.ue.factor(rx)?])
+        Ok([self.first.factor(tx)?, self.second.factor(rx)?])
     }
     fn direct_path_phases(&self) -> Result<Vec<Vec<f64>>, InvalidInput> {
         let (tx, rx, center) = self.geometry()?;
-        let departure = self.gnb.phases(tx)?;
+        let departure = self.first.phases(tx)?;
         Ok(self
-            .ue
+            .second
             .phases(rx)?
             .iter()
             .map(|arrival| {

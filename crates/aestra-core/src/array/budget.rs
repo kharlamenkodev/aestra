@@ -82,7 +82,9 @@ pub trait BudgetReport {
     type Observation;
     /// Represent the complete budget only after every numerical check succeeds.
     ///
-    /// Endpoint gains are gNodeB then UE: [element dBi, array power linear, total dBi].
+    /// Endpoint gains follow the link's transmit-then-receive order (gNodeB then
+    /// UE on the downlink, UE then gNodeB on the uplink):
+    /// [element dBi, array power linear, total dBi].
     /// Propagation is [loss dB, horizontal m, spatial m, breakpoint m] and branch.
     /// Powers are received signal then input-referred noise, each [watts, dBm],
     /// over the common passband. SNR is the noise-only power ratio in dB.
@@ -111,7 +113,7 @@ impl BudgetEvaluation for LinkBudget {
             .map_err(BudgetError::Antenna)?;
         let factors = self.link.array_factors().map_err(BudgetError::Antenna)?;
         let mut gains = [[0.0; 3]; 2];
-        for (i, endpoint) in ["gnb", "ue"].into_iter().enumerate() {
+        for (i, endpoint) in self.link.endpoint_names().into_iter().enumerate() {
             let [re, im] = factors[i];
             let array = re * re + im * im;
             if array == 0.0 {

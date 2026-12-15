@@ -232,10 +232,11 @@ impl StageCase {
     }
     /// A timeline wire reaching the scalar workload boundary defensively.
     fn timeline_wire() -> Self {
-        Self::new(json!({"schema_version":2,"kind":"link.uma-los.timeline",
+        Self::new(json!({"schema_version":3,"kind":"link.uma-los.timeline",
             "model":{"id":"uma-los-link-budget"},"carrier_hz":3.5e9,
-            "phy":{"channel":"pdsch","mcs":3,"tbs_bits":1024,"seed":42,
-                "bitrate_bps":1000.0},
+            "phy":{"downlink":{"channel":"pdsch","mcs":3,"tbs_bits":1024,"seed":42,
+                "bitrate_bps":1000.0},"uplink":{"channel":"pusch","mcs":3,"tbs_bits":1024,"seed":42,
+                "bitrate_bps":1000.0}},
             "nodes":{"gnb":{},"ue":{}}}))
     }
     /// The reference budget wire carrying an unsupported model.

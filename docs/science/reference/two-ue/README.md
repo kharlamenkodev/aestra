@@ -6,11 +6,12 @@ two UEs (1×1 panels, identity orientations): `ue_1` moves along +x from
 `[100,0,1.5]` m at 10 m/s, so tick `i` (0.5 ms slots at 30 kHz SCS, `t = i·0.0005`)
 places it at `x = 100 + 10t` — `[100,0,1.5]` at tick 0, `[150,0,1.5]` at tick
 10000 (t = 5 s) and `[199.995,0,1.5]` at tick 19999 (t = 9.9995 s); `ue_2`
-stays stationary at `[150,100,1.5]` m. Carrier 3.5 GHz; radio 46 dBm / 20 MHz /
-290 K / 7 dB NF, identical to the single-UE scenarios. Every tick frame carries
+stays stationary at `[150,100,1.5]` m. Carrier 3.5 GHz; schema-3 bidirectional
+radio: shared 20 MHz / 290 K, downlink 46 dBm / 7 dB NF and uplink 23 dBm / 5 dB
+NF, identical to the single-UE scenarios. Every tick frame carries
 the complete explicit pose of all three nodes, including the repeated
-stationary poses; the 20 000 ticks produce exactly 40 000 ordered `(tick,
-ue_id)` observations. Unlike the move-away scenario's endpoint-inclusive
+stationary poses; the 20 000 ticks produce exactly 80 000 ordered `(tick,
+ue_id, direction)` observations (downlink then uplink per UE). Unlike the move-away scenario's endpoint-inclusive
 interpolation, this trajectory is the plain half-open sampling `x = 100 + 0.005i`.
 
 [evaluation.toml](evaluation.toml) is the canonical committed scenario and the
@@ -35,7 +36,7 @@ arithmetic are independent of the runtime endpoint summation/hypot/binary64
 calculations; string decimal quantities retain the full 70-digit precision and
 the Rust tests round them to binary64 only for comparison. The artifact records
 each sample's UE identity, tick, time, UE position and full endpoint
-configuration, including the pinned model revision `uma-los-timeline-v3`, so a
+configuration, including the pinned model revision `uma-los-timeline-v4`, so a
 shared input-generation mistake is caught by the explicit trajectory assertions
 before numerical agreement is even considered. Each UE uses the full configured
 conducted power with independent geometric gNodeB tracking; the observations
@@ -83,5 +84,5 @@ curl -s -X POST "http://127.0.0.1:$PORT/v1/projects/$PROJ/scenarios/two-ue/jobs"
 ```
 
 The completed job publishes `.aestra/jobs/<job_id>.csv` with the `ue_id` identity
-column: 40 000 rows, one per `(tick, ue_id)` in tick-major, lexicographic-UE
-order.
+and `direction` columns: 80 000 rows, one downlink and one uplink row per
+`(tick, ue_id)` in tick-major, lexicographic-UE, downlink-first order.

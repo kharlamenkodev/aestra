@@ -1,4 +1,4 @@
-use super::PhyChannel;
+use super::{LinkDirection, PhyChannel};
 use std::collections::BTreeMap;
 
 /// One versioned AWGN BLER-vs-SNR curve for a fixed (channel, MCS, TBS).
@@ -128,6 +128,13 @@ pub enum PhyError {
     Mcs(u8),
     /// The transport-block size is outside the generated block-size set.
     Tbs(u64),
+    /// A traffic load emitted a channel that contradicts its link direction.
+    DirectionChannel {
+        /// The load's configured link direction.
+        direction: LinkDirection,
+        /// The emitted message's physical channel.
+        channel: PhyChannel,
+    },
     /// A curve carries no generated points and cannot answer any lookup.
     EmptyCurve {
         /// The curve's physical channel.
@@ -156,6 +163,14 @@ impl std::fmt::Display for PhyError {
             Self::Mcs(mcs) => write!(
                 output,
                 "mcs: observed {mcs}, expected a generated TS 38.214 Table 1 index"
+            ),
+            Self::DirectionChannel { direction, channel } => write!(
+                output,
+                "direction_channel: {direction} load emitted {channel}, expected {}",
+                match direction {
+                    LinkDirection::Downlink => PhyChannel::Pdsch,
+                    LinkDirection::Uplink => PhyChannel::Pusch,
+                }
             ),
             Self::Tbs(tbs) => write!(
                 output,

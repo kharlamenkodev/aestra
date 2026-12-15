@@ -29,8 +29,13 @@ _Avoid_: run, simulation (as the stored concept).
 
 **Result**:
 The CSV artifact of a completed job: a self-describing table that embeds the job's provenance and
-resolved configuration, followed by the per-tick rows. Read from the server's filesystem, not over
-HTTP.
+resolved configuration, followed by one downlink and one uplink row per `(tick, ue_id)`. Read from
+the server's filesystem, not over HTTP.
+
+**Link direction**:
+One half of a full-duplex timeline exchange: `downlink` (gNodeB PDSCH to the UE, 46 dBm / 7 dB NF)
+or `uplink` (UE PUSCH to the gNodeB, 23 dBm / 5 dB NF), carried on each Result row as the
+`direction` dimension.
 
 **Provenance**:
 The immutable scientific identity of a job: engine version, model revisions, coordinate/time
@@ -53,8 +58,8 @@ reconstructed from the Result's self-describing header.
 _Avoid_: schema.
 
 **Dimension**:
-A textual field of a Result used to filter or group, such as `ue_id` or `propagation_branch`; never
-plotted on a numeric axis.
+A textual field of a Result used to filter or group, such as `ue_id`, `direction`, or
+`propagation_branch`; never plotted on a numeric axis.
 _Avoid_: category, label.
 
 **Measure**:

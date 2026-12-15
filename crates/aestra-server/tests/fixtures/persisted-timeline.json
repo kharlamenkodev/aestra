@@ -6,7 +6,7 @@
     "kind": "link.uma-los.timeline",
     "model": {
       "id": "uma-los-link-budget",
-      "revision": "uma-los-timeline-v3"
+      "revision": "uma-los-timeline-v4"
     },
     "nodes": {
       "gnb": {
@@ -39,17 +39,32 @@
       "channel_bandwidth_hz": 20000000.0,
       "source_temperature_k": 290.0,
       "subcarrier_spacing_hz": 30000.0,
-      "total_conducted_power_dbm": 46.0,
-      "ue_noise_figure_db": 7.0
+      "downlink": {
+        "tx_power_dbm": 46.0,
+        "rx_noise_figure_db": 7.0
+      },
+      "uplink": {
+        "tx_power_dbm": 23.0,
+        "rx_noise_figure_db": 5.0
+      }
     },
     "phy": {
-      "channel": "pdsch",
-      "mcs": 3,
-      "tbs_bits": 1024,
-      "seed": 42,
-      "bitrate_bps": 1000000.0
+      "downlink": {
+        "channel": "pdsch",
+        "mcs": 3,
+        "tbs_bits": 1024,
+        "seed": 42,
+        "bitrate_bps": 1000000.0
+      },
+      "uplink": {
+        "channel": "pusch",
+        "mcs": 3,
+        "tbs_bits": 1024,
+        "seed": 42,
+        "bitrate_bps": 1000000.0
+      }
     },
-    "schema_version": 2,
+    "schema_version": 3,
     "tick_count": 20000,
     "ue_count": 1
   },
@@ -89,7 +104,7 @@
     "engine_version": "0.0.1",
     "link_interpretation": "independent-full-power-links-v1",
     "model_id": "uma-los-link-budget",
-    "model_revision": "uma-los-timeline-v3",
+    "model_revision": "uma-los-timeline-v4",
     "noise_convention": "source-plus-fixed-receiver-temperature-v1",
     "noise_figure_reference_temperature_k": 290,
     "power_convention": "total-conducted-unit-norm-v1",
@@ -109,6 +124,12 @@
     ],
     "subcarrier_spacing_role": "validated-metadata-only",
     "time_convention": "slot-aligned-ticks-v1",
+    "uplink_radio": {
+      "convention": "open-loop-full-power-uplink-v1",
+      "ue_conducted_power_dbm": 23.0,
+      "gnb_noise_figure_db": 5.0,
+      "reference": "3GPP TS 38.101-1 UE power class 3 (23 dBm default); open-loop gNodeB NF (5 dB default)"
+    },
     "bler_curves": {
       "channel": "PDSCH",
       "version": "pdsch-bler-v1",

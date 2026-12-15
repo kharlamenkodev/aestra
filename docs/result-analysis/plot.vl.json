@@ -6,7 +6,7 @@
     "format": { "type": "csv" }
   },
   "transform": [
-    { "filter": "datum.ue_id == 'ue'" }
+    { "filter": "datum.ue_id == 'ue' && datum.direction == 'downlink'" }
   ],
   "mark": { "type": "line", "strokeWidth": 2, "point": false },
   "encoding": {

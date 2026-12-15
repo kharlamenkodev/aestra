@@ -9,8 +9,9 @@
 //! `u < BLER`. BLER is a probability, never a hard SNR threshold, and the
 //! effective SNR equals the deterministic link-budget SNR — no
 //! effective-SINR aggregation is introduced for the single-path LOS link.
-//! The gNodeB stack adds a [`TrafficSource`] layer above the PHY: the first
-//! model is constant bitrate, emitting whole transport blocks per tick and
+//! Each full-duplex stack adds a direction-parameterized [`TrafficLoad`]
+//! layer above its PHY: the first traffic model is constant bitrate, emitting
+//! whole PDSCH (downlink) or PUSCH (uplink) transport blocks per tick and
 //! saturating at the one-block-per-slot capacity.
 
 mod bler;
@@ -74,6 +75,34 @@ pub struct PhyMessage {
     pub payload: Vec<u8>,
 }
 
+/// The direction of one full-duplex link exchange: the gNodeB transmits
+/// PDSCH to the UE on the downlink and receives PUSCH from the UE on the
+/// uplink. Both directions run independently at every tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinkDirection {
+    /// gNodeB-to-UE shared data transmission (PDSCH).
+    Downlink,
+    /// UE-to-gNodeB shared data transmission (PUSCH).
+    Uplink,
+}
+impl LinkDirection {
+    /// The data channel a traffic load in this direction emits.
+    fn channel(self) -> PhyChannel {
+        match self {
+            Self::Downlink => PhyChannel::Pdsch,
+            Self::Uplink => PhyChannel::Pusch,
+        }
+    }
+}
+impl std::fmt::Display for LinkDirection {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Downlink => write!(output, "downlink"),
+            Self::Uplink => write!(output, "uplink"),
+        }
+    }
+}
+
 /// The delivery decision for one received transport block.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Verdict {
@@ -91,7 +120,8 @@ pub enum Verdict {
     },
 }
 
-/// The PHY-layer contract: a transmit half (gNodeB) and a receive half (UE).
+/// The PHY-layer contract: a transmit half and a receive half, both carried
+/// by every full-duplex node (the gNodeB and each UE).
 pub trait PhyLayer {
     /// The transmit half: emit a transport block offered by the layer above
     /// as the message this PHY puts on the channel.
@@ -142,21 +172,21 @@ impl PhyLayer for DataPhy {
 
 /// One node's protocol stack; its first layer is the channel-agnostic data PHY.
 ///
-/// The gNodeB stack owns a traffic source layer above its PHY (see
-/// [`TrafficLoad`]); a UE genuinely has no downlink load, so a UE stack is
-/// PHY-only and the absent source is an explicit configuration choice, not a
-/// missing dependency.
+/// A full-duplex stack owns one [`DataPhy`] (receiving the peer's data
+/// channel) plus one [`TrafficLoad`] above it (emitting this node's own data
+/// channel). A receive-only stack leaves the load absent as an explicit
+/// configuration choice, not a missing dependency.
 pub struct Stack {
     phy: Box<dyn PhyLayer>,
     load: Option<TrafficLoad>,
 }
 impl Stack {
-    /// Bind a receiving stack (a UE): PHY-only, without evaluating it.
+    /// Bind a receive-only stack without a traffic load, without evaluating it.
     pub fn new(phy: Box<dyn PhyLayer>) -> Self {
         Self { phy, load: None }
     }
-    /// Bind a transmitting stack (the gNodeB): the traffic source layer
-    /// above the PHY, without evaluating either.
+    /// Bind a full-duplex stack with a directional traffic load above the PHY,
+    /// without evaluating either half.
     pub fn transmitting(phy: Box<dyn PhyLayer>, load: TrafficLoad) -> Self {
         Self {
             phy,
@@ -181,7 +211,7 @@ impl TickEvaluation for Stack {
         let Some(load) = &mut self.load else {
             return Ok(Vec::new());
         };
-        let offered = load.offer();
+        let offered = load.offer()?;
         Ok(offered
             .into_iter()
             .map(|block| self.phy.transmit(block))
@@ -196,11 +226,11 @@ impl TickEvaluation for Stack {
 pub trait TickEvaluation {
     /// Drive this node for one tick.
     ///
-    /// A gNB tick runs the traffic source above the PHY and yields the
-    /// channel-tagged data messages the caller routes to the UEs; a UE
-    /// transmits nothing on the downlink, so its tick yields no messages
-    /// and its receive half is driven per emitted block. The frame and
-    /// link are the caller's per-tick inputs.
+    /// A full-duplex tick runs the node's directional traffic load above its
+    /// PHY and yields the channel-tagged data messages the caller routes to
+    /// the peer; a load-less stack yields no messages. The peer's receive half
+    /// is then driven per emitted block. The frame and link are the caller's
+    /// per-tick inputs.
     fn simulate_tick<F>(
         &mut self,
         frame: &F,
@@ -208,46 +238,64 @@ pub trait TickEvaluation {
     ) -> Result<Vec<PhyMessage>, PhyError>;
 }
 
-/// The gNodeB stack's layer above the PHY: the traffic source bound to the
-/// immutable per-job slot duration and block size, driven by the stack's
-/// tick clock.
+/// A full-duplex node's transmit half above the PHY: the direction-parameterized
+/// traffic source bound to the immutable per-job slot duration and block size,
+/// driven by the stack's tick clock.
 ///
 /// The source is composed here, above the PHY, rather than per tick: the
-/// bitrate, MCS, slot duration, and TBS are per-job immutable inputs, and
-/// the tick clock is the only state the load carries — never a queue.
+/// direction, bitrate, MCS, slot duration, and TBS are per-job immutable inputs,
+/// and the tick clock is the only state the load carries — never a queue.
 pub struct TrafficLoad {
+    direction: LinkDirection,
     source: Box<dyn TrafficSource>,
     slot_s: f64,
     tbs: u64,
     tick_index: u64,
 }
 impl TrafficLoad {
-    /// Bind the traffic source and the immutable per-job timing without
-    /// emitting.
-    pub fn new(source: Box<dyn TrafficSource>, slot_s: f64, tbs: u64) -> Self {
+    /// Bind the load direction, traffic source and immutable per-job timing
+    /// without emitting.
+    pub fn new(
+        direction: LinkDirection,
+        source: Box<dyn TrafficSource>,
+        slot_s: f64,
+        tbs: u64,
+    ) -> Self {
         Self {
+            direction,
             source,
             slot_s,
             tbs,
             tick_index: 0,
         }
     }
-    /// The transport blocks the source offers for the next tick.
-    fn offer(&mut self) -> Vec<PhyMessage> {
+    /// The transport blocks the source offers for the next tick, rejecting a
+    /// source whose channel contradicts the load's link direction.
+    fn offer(&mut self) -> Result<Vec<PhyMessage>, PhyError> {
         let blocks = self
             .source
             .blocks_for_tick(self.tick_index, self.slot_s, self.tbs);
         self.tick_index += 1;
-        blocks
+        if let Some(block) = blocks
+            .iter()
+            .find(|block| block.channel != self.direction.channel())
+        {
+            return Err(PhyError::DirectionChannel {
+                direction: self.direction,
+                channel: block.channel,
+            });
+        }
+        Ok(blocks)
     }
 }
 
 /// One endpoint of the scenario: the gNodeB or a UE.
 ///
 /// The node owns its protocol machinery end to end: it encapsulates exactly
-/// one stack — including the gNodeB's traffic source layer above the PHY —
-/// and per-tick simulation is driven through the tick-simulation contract
-/// rather than by reaching into the layers.
+/// one full-duplex stack — including the directional traffic source layer
+/// above the PHY (downlink on the gNodeB, uplink on the UE) — and per-tick
+/// simulation is driven through the tick-simulation contract rather than by
+/// reaching into the layers.
 pub struct Node {
     node_id: String,
     stack: Stack,

@@ -155,6 +155,7 @@ impl CoreScenarioFailure<'_> {
             37,
             0.0185,
             "ue_1",
+            aestra_core::LinkDirection::Downlink,
             aestra_server::ScenarioCause::Budget(cause),
         ))
     }

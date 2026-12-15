@@ -69,8 +69,9 @@ impl Scenario {
 }
 impl Scenario {
     fn report<R: BudgetReport>(&self, report: &R) -> Result<R::Observation, BudgetError> {
+        let r = &self.configuration["radio"];
+        let scope = &r["downlink"];
         let c = &self.configuration;
-        let r = &c["radio"];
         LinkBudget::new(
             ArrayLink::new(
                 c["carrier_hz"].as_f64().expect("fixture carrier"),
@@ -78,11 +79,39 @@ impl Scenario {
                 self.endpoint("ue", 1, Steering::LocalBoresight),
             ),
             Radio::new(
-                r["total_conducted_power_dbm"].as_f64().unwrap_or(46.0),
+                scope["tx_power_dbm"]
+                    .as_f64()
+                    .or_else(|| r["total_conducted_power_dbm"].as_f64())
+                    .unwrap_or(46.0),
                 r["channel_bandwidth_hz"].as_f64().unwrap_or(20e6),
                 r["subcarrier_spacing_hz"].as_f64().unwrap_or(30e3),
                 r["source_temperature_k"].as_f64().unwrap_or(290.0),
-                r["ue_noise_figure_db"].as_f64().unwrap_or(7.0),
+                scope["rx_noise_figure_db"]
+                    .as_f64()
+                    .or_else(|| r["ue_noise_figure_db"].as_f64())
+                    .unwrap_or(7.0),
+            ),
+        )
+        .budget(report)
+    }
+    /// Evaluate the inverted UE-to-gNodeB link using the uplink radio scope
+    /// of the committed reference configuration (UE first, gNodeB second).
+    fn uplink_report<R: BudgetReport>(&self, report: &R) -> Result<R::Observation, BudgetError> {
+        let r = &self.configuration["radio"];
+        let scope = &r["uplink"];
+        let c = &self.configuration;
+        LinkBudget::new(
+            ArrayLink::uplink(
+                c["carrier_hz"].as_f64().expect("fixture carrier"),
+                self.endpoint("ue", 1, Steering::LocalBoresight),
+                self.endpoint("gnb", 4, Steering::Geometric),
+            ),
+            Radio::new(
+                scope["tx_power_dbm"].as_f64().unwrap_or(23.0),
+                r["channel_bandwidth_hz"].as_f64().unwrap_or(20e6),
+                r["subcarrier_spacing_hz"].as_f64().unwrap_or(30e3),
+                r["source_temperature_k"].as_f64().unwrap_or(290.0),
+                scope["rx_noise_figure_db"].as_f64().unwrap_or(5.0),
             ),
         )
         .budget(report)
@@ -1083,5 +1112,200 @@ fn keeps_the_minimum_envelope_signal_representable() {
         .is_normal(),
         "the weakest envelope-valid budget (min power and gains at max distance) \
          must stay a finite positive normal received signal"
+    );
+}
+
+/// One named case of the committed 70-digit independent UE-to-gNodeB budget
+/// artifact (`docs/science/reference/uplink-budget/independent.json`).
+struct UplinkReference {
+    case: &'static str,
+}
+impl UplinkReference {
+    fn new(case: &'static str) -> Self {
+        Self { case }
+    }
+    fn row(&self) -> Value {
+        let artifact: Value = serde_json::from_str(include_str!(
+            "../../../docs/science/reference/uplink-budget/independent.json"
+        ))
+        .expect("decode the committed uplink reference");
+        artifact["cases"]
+            .as_array()
+            .expect("reference cases")
+            .iter()
+            .find(|row| row["name"] == self.case)
+            .expect("named uplink reference case")
+            .clone()
+    }
+    fn scenario(&self) -> Scenario {
+        Scenario::new(self.row()["configuration"].clone())
+    }
+    fn decimal(&self, pointer: &str) -> f64 {
+        self.row()["expected"]
+            .pointer(pointer)
+            .and_then(Value::as_str)
+            .expect("reference decimal string")
+            .parse::<f64>()
+            .expect("numeric reference decimal")
+    }
+    /// Compare every committed quantity of the inverted UE-first budget:
+    /// path loss, UE-tx and gNB-rx gains, and Pr/N/SNR in both dB and watts.
+    fn agreement(&self, tolerance_db: f64) -> Result<(), String> {
+        let scenario = self.scenario();
+        let observed = scenario
+            .uplink_report(&scenario)
+            .map_err(|e| e.to_string())?;
+        for (pointer, index, component) in [
+            ("/ue_tx/element_gain_dbi", 0, 0),
+            ("/ue_tx/array_power_gain_linear", 0, 1),
+            ("/ue_tx/total_gain_dbi", 0, 2),
+            ("/gnb_rx/element_gain_dbi", 1, 0),
+            ("/gnb_rx/array_power_gain_linear", 1, 1),
+            ("/gnb_rx/total_gain_dbi", 1, 2),
+        ] {
+            let actual = observed["gains"][index][component].as_f64().expect("gain");
+            let expected = self.decimal(pointer);
+            if (actual - expected).abs() > tolerance_db {
+                return Err(format!(
+                    "{} {pointer}: expected {expected}, observed {actual}, tolerance {tolerance_db}",
+                    self.case
+                ));
+            }
+        }
+        for (pointer, actual) in [
+            (
+                "/path_loss_db",
+                observed["propagation"][0].as_f64().expect("path loss"),
+            ),
+            (
+                "/received_signal_dbm",
+                observed["powers"][0][1].as_f64().expect("Pr dBm"),
+            ),
+            (
+                "/noise_dbm",
+                observed["powers"][1][1].as_f64().expect("N dBm"),
+            ),
+            ("/snr_db", observed["snr_db"].as_f64().expect("SNR dB")),
+        ] {
+            let expected = self.decimal(pointer);
+            if (actual - expected).abs() > tolerance_db {
+                return Err(format!(
+                    "{} {pointer}: expected {expected}, observed {actual}, tolerance {tolerance_db}",
+                    self.case
+                ));
+            }
+        }
+        for (pointer, actual) in [
+            (
+                "/received_signal_w",
+                observed["powers"][0][0].as_f64().expect("Pr W"),
+            ),
+            ("/noise_w", observed["powers"][1][0].as_f64().expect("N W")),
+        ] {
+            let expected = self.decimal(pointer);
+            let relative = ((actual - expected) / expected).abs();
+            if relative > 1e-12 {
+                return Err(format!(
+                    "{} {pointer}: expected {expected}, observed {actual}, relative error {relative}",
+                    self.case
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The full suite of committed 70-digit uplink reference cases.
+struct UplinkReferenceSuite;
+impl UplinkReferenceSuite {
+    fn agreement(tolerance_db: f64) -> Result<(), String> {
+        [
+            "reference",
+            "move-away-start",
+            "move-away-end",
+            "off-axis-receive-steering",
+            "ue-off-boresight",
+        ]
+        .into_iter()
+        .try_for_each(|case| UplinkReference::new(case).agreement(tolerance_db))
+    }
+}
+
+#[test]
+fn uplink_link_budget_matches_independent_reference() {
+    assert_eq!(
+        UplinkReferenceSuite::agreement(1e-8),
+        Ok(()),
+        "every committed 23 dBm / 5 dB UE-first UE-to-gNodeB budget (path loss, UE-tx and \
+         gNB-rx gains, Pr/N/SNR in dB and W) must agree with the independent 70-digit reference"
+    );
+}
+
+/// The reciprocal downlink-versus-uplink SNR shift of one UE geometry.
+struct ReciprocityTrial {
+    scenario: Scenario,
+}
+impl ReciprocityTrial {
+    fn at_100m() -> Self {
+        Self {
+            scenario: Scenario::new(serde_json::json!({
+                "carrier_hz":3.5e9,
+                "gnb":{"position_m":[0,0,25]},
+                "ue":{"position_m":[100,0,1.5],
+                    "orientation":{"bearing_deg":180,"downtilt_deg":0,"slant_deg":0}}
+            })),
+        }
+    }
+    /// The downlink-minus-uplink SNR in dB, rounded to the 1e-12 dB bound so
+    /// the exact -23 dB + 2 dB reciprocity shift compares without noise digits.
+    fn shift_db(&self) -> Result<f64, String> {
+        let downlink = self.scenario.result().map_err(|e| e.to_string())?["snr_db"]
+            .as_f64()
+            .expect("DL SNR");
+        let uplink = self
+            .scenario
+            .uplink_report(&self.scenario)
+            .map_err(|e| e.to_string())?["snr_db"]
+            .as_f64()
+            .expect("UL SNR");
+        Ok(((downlink - uplink) * 1e12).round() / 1e12)
+    }
+}
+
+#[test]
+fn uplink_budget_is_downlink_budget_shifted_by_21_db() {
+    assert_eq!(
+        ReciprocityTrial::at_100m().shift_db(),
+        Ok(21.0),
+        "on the truly inverted UE-first geometry, the -23 dB UE transmit-power drop offset \
+         by the +2.00 dB quieter 5 dB (vs 7 dB) gNodeB receiver must shift SNR by -21.00 dB"
+    );
+}
+
+/// The gNB receive-slot array power of the off-axis UE-first reference case.
+struct ReceiveSteeringGain;
+impl ReceiveSteeringGain {
+    fn observation(&self) -> serde_json::Value {
+        let reference = UplinkReference::new("off-axis-receive-steering");
+        let scenario = reference.scenario();
+        let array_power = scenario
+            .uplink_report(&scenario)
+            .expect("evaluate off-axis uplink budget")["gains"][1][1]
+            .as_f64()
+            .expect("gNB receive array power");
+        serde_json::json!({
+            "coherent_4x4": (array_power - 16.0).abs() <= 1e-12,
+            "matches_reference": (array_power - reference.decimal("/gnb_rx/array_power_gain_linear")).abs() <= 1e-9,
+        })
+    }
+}
+
+#[test]
+fn ul_receive_steering_gives_expected_array_gain() {
+    assert_eq!(
+        ReceiveSteeringGain.observation(),
+        serde_json::json!({"coherent_4x4": true, "matches_reference": true}),
+        "the second (receive, gNB) slot of the UE-first link must carry the coherent 16x \
+         geometric receive array power of the independent reference"
     );
 }

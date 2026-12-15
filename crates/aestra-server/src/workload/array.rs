@@ -270,7 +270,8 @@ pub(super) use sweep::{SweepInput, SweepWorkload};
 mod budget;
 pub(super) use budget::{BudgetInput, BudgetWorkload, DistanceInput, DistanceWorkload};
 pub(in crate::workload) use budget::{
-    BudgetReference, JsonBudget, Radio, RadioFiniteness, RadioInput, ResolvedRadio,
+    BudgetReference, JsonBudget, ResolvedTimelineRadio, TimelineRadio, TimelineRadioFiniteness,
+    TimelineRadioInput,
 };
 
 impl ScalarObservation for ArrayWorkload<'_> {

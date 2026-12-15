@@ -1,26 +1,41 @@
 {
   "configuration": {
-    "schema_version": 2,
+    "schema_version": 3,
     "kind": "link.uma-los.timeline",
     "carrier_hz": 3500000000,
     "polarization": "matched-single",
     "model": {
       "id": "uma-los-link-budget",
-      "revision": "uma-los-timeline-v3"
+      "revision": "uma-los-timeline-v4"
     },
     "radio": {
       "subcarrier_spacing_hz": 30000,
       "channel_bandwidth_hz": 20000000,
-      "total_conducted_power_dbm": 46,
       "source_temperature_k": 290,
-      "ue_noise_figure_db": 7
+      "downlink": {
+        "tx_power_dbm": 46,
+        "rx_noise_figure_db": 7
+      },
+      "uplink": {
+        "tx_power_dbm": 23,
+        "rx_noise_figure_db": 5
+      }
     },
     "phy": {
-      "channel": "pdsch",
-      "mcs": 3,
-      "tbs_bits": 1024,
-      "seed": 42,
-      "bitrate_bps": 1000000
+      "downlink": {
+        "channel": "pdsch",
+        "mcs": 3,
+        "tbs_bits": 1024,
+        "seed": 42,
+        "bitrate_bps": 1000000
+      },
+      "uplink": {
+        "channel": "pusch",
+        "mcs": 3,
+        "tbs_bits": 1024,
+        "seed": 42,
+        "bitrate_bps": 1000000
+      }
     },
     "nodes": {
       "gnb": {
@@ -44,7 +59,7 @@
   "precision_digits": 70,
   "tick_count": 20000,
   "slot_duration_s": 0.0005,
-  "arithmetic": "mpmath 1.3.0 70-digit; accepted ticket08 Budget generator composed directly on each endpoint geometry",
+  "arithmetic": "mpmath 1.3.0 70-digit; accepted ticket08 Budget generator plus the independent UplinkBudget generator on each endpoint",
   "tolerance_db": "1e-8",
   "endpoints": {
     "start": {
@@ -56,27 +71,42 @@
         1.5
       ],
       "configuration": {
-        "schema_version": 2,
+        "schema_version": 3,
         "kind": "link.uma-los.timeline",
         "carrier_hz": 3500000000,
         "polarization": "matched-single",
         "model": {
           "id": "uma-los-link-budget",
-          "revision": "uma-los-timeline-v3"
+          "revision": "uma-los-timeline-v4"
         },
         "radio": {
           "subcarrier_spacing_hz": 30000,
           "channel_bandwidth_hz": 20000000,
-          "total_conducted_power_dbm": 46,
           "source_temperature_k": 290,
-          "ue_noise_figure_db": 7
+          "downlink": {
+            "tx_power_dbm": 46,
+            "rx_noise_figure_db": 7
+          },
+          "uplink": {
+            "tx_power_dbm": 23,
+            "rx_noise_figure_db": 5
+          }
         },
         "phy": {
-          "channel": "pdsch",
-          "mcs": 3,
-          "tbs_bits": 1024,
-          "seed": 42,
-          "bitrate_bps": 1000000
+          "downlink": {
+            "channel": "pdsch",
+            "mcs": 3,
+            "tbs_bits": 1024,
+            "seed": 42,
+            "bitrate_bps": 1000000
+          },
+          "uplink": {
+            "channel": "pusch",
+            "mcs": 3,
+            "tbs_bits": 1024,
+            "seed": 42,
+            "bitrate_bps": 1000000
+          }
         },
         "nodes": {
           "gnb": {
@@ -150,6 +180,24 @@
         "noise_dbm": "-93.96488723758829246468366678614536994442140564534137280264056766659683",
         "noise_w": "0.0000000000004013389186937507147487642562097378240416151035286014086766582604099103",
         "snr_db": "54.37120493147842357318895042605771277344036206451933687230161436777012"
+      },
+      "uplink_expected": {
+        "path_loss_db": "83.13815667685237943571043703086333041573136988078804465111376939885048",
+        "ue_tx": {
+          "element_gain_dbi": "-22.0",
+          "array_power_gain_linear": "1.0",
+          "total_gain_dbi": "-22.0"
+        },
+        "gnb_rx": {
+          "element_gain_dbi": "7.503274544183262735666164881795952174022731041481667068357717654939449",
+          "array_power_gain_linear": "16.0",
+          "total_gain_dbi": "19.54447437074251054421572067077567324475032629996600872077481610002378"
+        },
+        "received_signal_dbm": "-62.5936823061098688914947163600876571709810435808220359303389532988267",
+        "received_signal_w": "0.0000000005503408742334002893636163457975937688603612544935059527964239994219722",
+        "noise_dbm": "-95.96488723758829246468366678614536994442140564534137280264056766659683",
+        "noise_w": "0.0000000000002532277383755611398680065416471943278299594648461448346334712586151881",
+        "snr_db": "33.37120493147842357318895042605771277344036206451933687230161436777012"
       }
     },
     "end": {
@@ -161,27 +209,42 @@
         1.5
       ],
       "configuration": {
-        "schema_version": 2,
+        "schema_version": 3,
         "kind": "link.uma-los.timeline",
         "carrier_hz": 3500000000,
         "polarization": "matched-single",
         "model": {
           "id": "uma-los-link-budget",
-          "revision": "uma-los-timeline-v3"
+          "revision": "uma-los-timeline-v4"
         },
         "radio": {
           "subcarrier_spacing_hz": 30000,
           "channel_bandwidth_hz": 20000000,
-          "total_conducted_power_dbm": 46,
           "source_temperature_k": 290,
-          "ue_noise_figure_db": 7
+          "downlink": {
+            "tx_power_dbm": 46,
+            "rx_noise_figure_db": 7
+          },
+          "uplink": {
+            "tx_power_dbm": 23,
+            "rx_noise_figure_db": 5
+          }
         },
         "phy": {
-          "channel": "pdsch",
-          "mcs": 3,
-          "tbs_bits": 1024,
-          "seed": 42,
-          "bitrate_bps": 1000000
+          "downlink": {
+            "channel": "pdsch",
+            "mcs": 3,
+            "tbs_bits": 1024,
+            "seed": 42,
+            "bitrate_bps": 1000000
+          },
+          "uplink": {
+            "channel": "pusch",
+            "mcs": 3,
+            "tbs_bits": 1024,
+            "seed": 42,
+            "bitrate_bps": 1000000
+          }
         },
         "nodes": {
           "gnb": {
@@ -255,6 +318,24 @@
         "noise_dbm": "-93.96488723758829246468366678614536994442140564534137280264056766659683",
         "noise_w": "0.0000000000004013389186937507147487642562097378240416151035286014086766582604099103",
         "snr_db": "48.30900536169545396499969564889330592779244470225499322452917957256386"
+      },
+      "uplink_expected": {
+        "path_loss_db": "89.56952539860097941465782632498895029891386228747806219033532432823256",
+        "ue_tx": {
+          "element_gain_dbi": "-22.0",
+          "array_power_gain_linear": "1.0",
+          "total_gain_dbi": "-22.0"
+        },
+        "gnb_rx": {
+          "element_gain_dbi": "7.872443696148893106424299398757165211557306085907340959806837789115267",
+          "array_power_gain_linear": "16.0",
+          "total_gain_dbi": "19.91364352270814091497385518773688628228490134439168261222393623419959"
+        },
+        "received_signal_dbm": "-68.65588187589283849968397113725206401662896094308637957811138809403297",
+        "received_signal_w": "0.0000000001362736261664531961376120695878492071512605791146061339353672069046154",
+        "noise_dbm": "-95.96488723758829246468366678614536994442140564534137280264056766659683",
+        "noise_w": "0.0000000000002532277383755611398680065416471943278299594648461448346334712586151881",
+        "snr_db": "27.30900536169545396499969564889330592779244470225499322452917957256386"
       }
     }
   }

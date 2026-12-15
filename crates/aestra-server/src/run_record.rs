@@ -234,11 +234,12 @@ impl StoredRun<'_> {
                     let has_tick = context.get("tick").is_some();
                     let has_time = context.get("t_s").is_some();
                     let has_ue = context.get("ue_id").is_some();
-                    if has_tick || has_time || has_ue {
-                        // A link context carries its tick, time and UE
-                        // identity together; a configuration context must
+                    let has_direction = context.get("direction").is_some();
+                    if has_tick || has_time || has_ue || has_direction {
+                        // A link context carries its tick, time, UE identity
+                        // and direction together; a configuration context must
                         // not invent any of them.
-                        if !(has_tick && has_time && has_ue) {
+                        if !(has_tick && has_time && has_ue && has_direction) {
                             return Err("incomplete persisted link failure context".into());
                         }
                         let time = context["t_s"]
@@ -384,7 +385,7 @@ impl<'a> StoredResult<'a> {
     }
     /// Validate one persisted result. Thorough validation additionally reads the
     /// timeline result CSV, checking readability, the checked observation-count
-    /// summary and the complete ordered `(tick, ue_id)` identity sequence;
+    /// summary and the complete ordered `(tick, ue_id, direction)` identity sequence;
     /// listing validation checks the summary and CSV existence.
     fn validate(&self, thorough: bool) -> Result<(), Failure> {
         let kind = self.configuration["kind"]
@@ -412,10 +413,11 @@ impl<'a> StoredResult<'a> {
             let ue_count = self.configuration["ue_count"]
                 .as_u64()
                 .ok_or("persisted timeline has no ue_count")?;
-            // The result summary is the number of link observations: the tick
-            // count times the UE count, distinct from either dimension alone.
+            // The result summary is the number of directional link observations:
+            // the tick count times the UE count times the two link directions.
             let expected = ticks
                 .checked_mul(ue_count)
+                .and_then(|pairs| pairs.checked_mul(2))
                 .ok_or("persisted timeline counts overflow")?;
             if summary != expected {
                 return Err("persisted result row count differs from snapshot".into());
@@ -453,9 +455,10 @@ impl<'a> StoredResult<'a> {
                             "stored result row count differs from the persisted summary".into()
                         );
                     }
-                    // Row ordinal r describes tick r / M and UE ids[r % M]:
-                    // every (tick, ue_id) pair exactly once, in canonical
-                    // tick-major, lexicographic-UE order.
+                    // Row ordinal r describes pair p = r / 2 (tick p / M, UE
+                    // ids[p % M]) and direction r % 2 (downlink then uplink):
+                    // every (tick, ue_id, direction) observation exactly once,
+                    // in tick-major, lexicographic-UE, downlink-first order.
                     let mut ids: Vec<&str> = self.configuration["nodes"]
                         .as_object()
                         .ok_or("persisted timeline has no node roster")?
@@ -472,14 +475,23 @@ impl<'a> StoredResult<'a> {
                                 "stored result row width differs from the timeline header".into()
                             );
                         }
-                        let ue = usize::try_from(ordinal % ue_count)?;
+                        let pair = ordinal / 2;
+                        let ue = usize::try_from(pair % ue_count)?;
                         if row.first().and_then(|cell| cell.parse::<u64>().ok())
-                            != Some(ordinal / ue_count)
+                            != Some(pair / ue_count)
                         {
                             return Err("stored result row tick mismatch".into());
                         }
                         if row.get(2).map(String::as_str) != ids.get(ue).copied() {
                             return Err("stored result row ue_id mismatch".into());
+                        }
+                        let expected_direction = if ordinal.is_multiple_of(2) {
+                            "downlink"
+                        } else {
+                            "uplink"
+                        };
+                        if row.get(3).map(String::as_str) != Some(expected_direction) {
+                            return Err("stored result row direction mismatch".into());
                         }
                     }
                 }

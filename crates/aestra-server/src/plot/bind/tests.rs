@@ -250,6 +250,55 @@ fn rejects_a_range_chain_spanning_two_fields() {
     );
 }
 
+/// A bidirectional two-row result bound through the JSON plot projection.
+struct DirectionalPlotProjection;
+impl DirectionalPlotProjection {
+    fn observation(&self) -> Value {
+        let header = [
+            "tick [1]",
+            "ue_id",
+            "direction",
+            "horizontal_distance [m]",
+            "snr [dB]",
+        ]
+        .iter()
+        .map(|cell| (*cell).to_owned())
+        .collect::<Vec<_>>();
+        let catalog = field_catalog(&header).expect("a header with the direction dimension");
+        let rows = [
+            ["0", "ue_1", "downlink", "100", "54.371"],
+            ["0", "ue_1", "uplink", "100", "33.371"],
+        ]
+        .iter()
+        .map(|cells| {
+            cells
+                .iter()
+                .map(|cell| (*cell).to_owned())
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+        let bound = bind_rows(&rows, &catalog).expect("directional rows must bind");
+        let directional_spec = json!({
+            "encoding": {"x": {"field": "horizontal_distance"}, "y": {"field": "snr"}},
+            "transform": [{"filter": "datum.direction == 'downlink'"}]
+        });
+        let filterable = bind_spec(&directional_spec, &catalog, &rows).is_ok();
+        json!({
+            "directions": bound.iter().map(|row| row["direction"].clone()).collect::<Vec<_>>(),
+            "filterable": filterable,
+        })
+    }
+}
+
+#[test]
+fn direction_dimension_projects_into_json_plot_rows() {
+    assert_eq!(
+        DirectionalPlotProjection.observation(),
+        json!({"directions": ["downlink", "uplink"], "filterable": true}),
+        "the JSON row projection must preserve the direction dimension and admit direction equality filters"
+    );
+}
+
 #[test]
 fn binds_a_nan_measure_cell_as_a_gap() {
     let rows = vec![vec![

@@ -1,6 +1,7 @@
 use super::{PhyChannel, PhyMessage};
 
-/// The traffic-source contract of the layer above the gNodeB transmit PHY.
+/// The traffic-source contract of the layer above a full-duplex node's
+/// transmit PHY (the gNodeB's PDSCH load or a UE's PUSCH load).
 ///
 /// The source turns the per-job immutable load into the transport blocks one
 /// tick carries. It keeps no queue and no buffer: the block count is a pure

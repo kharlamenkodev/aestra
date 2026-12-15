@@ -233,17 +233,24 @@ impl Observation for EvaluationWorkflow<'_> {
                 "first": endpoint(rows.first().ok_or("CSV first row missing")?),
                 "last": endpoint(rows.last().ok_or("CSV last row missing")?),
             });
+            let last_downlink = rows
+                .iter()
+                .rfind(|row| row["direction"] == json!("downlink"))
+                .ok_or("CSV last downlink row missing")?;
+            let last_uplink = rows.last().ok_or("CSV last row missing")?;
             observation["physics"] = json!({
                 "first": physics(rows.first().ok_or("CSV first row missing")?),
-                "last": physics(rows.last().ok_or("CSV last row missing")?),
+                "last": physics(last_downlink),
+                "uplink_first": physics(&rows[1]),
+                "uplink_last": physics(last_uplink),
             });
             observation["csv_table"] = json!({
                 "rows": rows.len(),
                 "columns": columns,
             });
             if self.scenario_id == "two-ue" {
-                // One sample per committed reference (tick, UE): ordinals are
-                // tick-major with the two UEs in lexicographic order.
+                // One downlink sample per committed reference (tick, UE): each
+                // tick has four rows (ue_1 DL/UL, then ue_2 DL/UL).
                 let sample = |ordinal: usize| -> Result<Value, Failure> {
                     let row = rows.get(ordinal).ok_or("sample row missing")?;
                     Ok(json!({
@@ -261,11 +268,11 @@ impl Observation for EvaluationWorkflow<'_> {
                 };
                 observation["samples"] = json!([
                     sample(0)?,
-                    sample(1)?,
-                    sample(20_000)?,
-                    sample(20_001)?,
-                    sample(39_998)?,
-                    sample(39_999)?,
+                    sample(2)?,
+                    sample(40_000)?,
+                    sample(40_002)?,
+                    sample(79_996)?,
+                    sample(79_998)?,
                 ]);
             }
         }

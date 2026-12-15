@@ -117,17 +117,18 @@ state, `aestra stop <job-id>` requests cooperative cancellation, and
 Each model is pinned to an explicit contract and validated against independent reference fixtures;
 see [the science contracts](docs/science/) and [reference provenance](docs/science/reference/).
 
-| Area                   | Implemented behavior and supported bounds                                                                                                                                                                                                                                                                 |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Element pattern        | TR 38.901 V19.1.0 Table 7.3-1 scalar power pattern (dBi). Defaults: 8 dBi peak, 65°/65° horizontal/vertical 3 dB beamwidths, 30 dB caps. Configurable envelope: H beamwidth [1, 360]°, V [1, 180]°, peak [−100, 100] dBi, caps [0, 100] dB.                                                               |
-| Rectangular arrays     | Uniform 1–8 × 1–8 panels (default 4×4 gNodeB, 1×1 UE), 0.1–1λ spacing (default 0.5λ), unit-norm weights, plane-wave far-field gate, exact SI `c = 299792458` m/s.                                                                                                                                         |
-| Orientation & steering | Right-handed intrinsic z–y–x rotations (bearing, downtilt, slant in [−180, 180]°), zenith [0, 180]°, azimuth [−180, 180]°, opposite UE look direction. Electrical steering: `geometric` toward the peer (default gNodeB), `local-boresight` (default UE), or explicit `global-direction`.                 |
-| UMa LOS path loss      | Deterministic TR 38.901 Table 7.4.1-1 (`pl1` / `pl2` across the 560 m breakpoint at 3.5 GHz), rounded `c = 300000000` m/s. Bounds: 10–5000 m horizontal separation, BS height exactly 25 m, UE height [1.5, 13) m, carrier strictly (0.5, 100) GHz. No shadow fading or stochastic environment selection. |
-| Link budget            | `Pr = Pt + Gt + Gr − PL`; thermal noise `N = k·B·(Tsource + Te)` with `Te = 290·(10^(NF/10) − 1)`; `SNR = Pr − N`. Defaults: 46 dBm conducted power, 20 MHz rectangular bandwidth, 290 K, 7 dB NF. Power [−100, 100] dBm, bandwidth [1, 400] MHz, NF [0, 40] dB. Not RSRP or SINR.                        |
-| Slot-aligned timelines | Tick-indexed slot frames (`t = i·0.0005 s` at 30 kHz SCS) with explicit per-tick node poses, global FIFO scheduling, cooperative cancellation, and persisted Project recovery.                                                                                                                            |
-| Multi-UE evaluation    | Independently evaluated UE links, each with its own gNodeB geometric steering at full configured power (`two-ue`: 20 000 ticks → 40 000 `(tick, ue_id)` rows).                                                                                                                                            |
-| PDSCH BLER lookup      | Offline-generated Sionna 2.2.0 LDPC AWGN curves (`pdsch-bler-v1`): TS 38.214 Table 5.1.3.1-1 MCS 3–28, TBS {1024, 2048, 3072} bit, −10…30 dB SNR grid (1 dB steps, linear interpolation in SNR; no cross-TBS interpolation). Offered-block lookups outside the grid are rejected.                         |
-| Traffic & goodput      | Constant-bitrate downlink offering `floor(bitrate·slot/TBS)` whole blocks capped at one block per slot (e.g. 3072 bit / 0.5 ms = 6.144 Mbps), a per-tick seeded draw (`u < BLER` errors the block), and delivered `phy_goodput_bits`.                                                                     |
+| Area                   | Implemented behavior and supported bounds                                                                                                                                                                                                                                                                  |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Element pattern        | TR 38.901 V19.1.0 Table 7.3-1 scalar power pattern (dBi). Defaults: 8 dBi peak, 65°/65° horizontal/vertical 3 dB beamwidths, 30 dB caps. Configurable envelope: H beamwidth [1, 360]°, V [1, 180]°, peak [−100, 100] dBi, caps [0, 100] dB.                                                                |
+| Rectangular arrays     | Uniform 1–8 × 1–8 panels (default 4×4 gNodeB, 1×1 UE), 0.1–1λ spacing (default 0.5λ), unit-norm weights, plane-wave far-field gate, exact SI `c = 299792458` m/s.                                                                                                                                          |
+| Orientation & steering | Right-handed intrinsic z–y–x rotations (bearing, downtilt, slant in [−180, 180]°), zenith [0, 180]°, azimuth [−180, 180]°, opposite UE look direction. Electrical steering: `geometric` toward the peer (default gNodeB), `local-boresight` (default UE), or explicit `global-direction`.                  |
+| UMa LOS path loss      | Deterministic TR 38.901 Table 7.4.1-1 (`pl1` / `pl2` across the 560 m breakpoint at 3.5 GHz), rounded `c = 300000000` m/s. Bounds: 10–5000 m horizontal separation, BS height exactly 25 m, UE height [1.5, 13) m, carrier strictly (0.5, 100) GHz. No shadow fading or stochastic environment selection.  |
+| Link budget            | `Pr = Pt + Gt + Gr − PL`; thermal noise `N = k·B·(Tsource + Te)` with `Te = 290·(10^(NF/10) − 1)`; `SNR = Pr − N`. Defaults: 46 dBm conducted power, 20 MHz rectangular bandwidth, 290 K, 7 dB NF. Power [−100, 100] dBm, bandwidth [1, 400] MHz, NF [0, 40] dB. Not RSRP or SINR.                         |
+| Slot-aligned timelines | Bidirectional schema-3 timeline (`uma-los-timeline-v4`): tick-indexed slot frames (`t = i·0.0005 s` at 30 kHz SCS) with explicit per-tick node poses, global FIFO scheduling, cooperative cancellation, and persisted Project recovery.                                                                    |
+| Bidirectional links    | Every `(tick, ue_id)` emits a `downlink` row (gNodeB PDSCH, 46 dBm / 7 dB NF) and an `uplink` row (UE PUSCH, 23 dBm / 5 dB NF, geometric gNodeB receive steering) (`move-away`: 20 000 ticks → 40 000 rows; `two-ue`: 80 000 rows).                                                                        |
+| Multi-UE evaluation    | Independently evaluated UE links, each with its own gNodeB geometric steering at full configured power (`two-ue`: 20 000 ticks → 80 000 `(tick, ue_id, direction)` rows).                                                                                                                                  |
+| PDSCH / PUSCH BLER     | Offline-generated Sionna 2.2.0 LDPC AWGN curves (`pdsch-bler-v1`): TS 38.214 Table 5.1.3.1-1 MCS 3–28, TBS {1024, 2048, 3072} bit, −10…30 dB SNR grid (1 dB steps, linear interpolation in SNR; no cross-TBS interpolation). CP-OFDM PUSCH resolves to the PDSCH family; out-of-grid lookups are rejected. |
+| Traffic & goodput      | Per-direction constant-bitrate loads offering `floor(bitrate·slot/TBS)` whole blocks capped at one block per slot (e.g. 3072 bit / 0.5 ms = 6.144 Mbps), a per-direction seeded draw (`u < BLER` errors the block), and delivered `phy_goodput_bits`.                                                      |
 
 ## Worked example
 
@@ -137,7 +138,7 @@ configuration, units, and Provenance. The plot is generated offline from the rec
 
 In that run, one 4×4 geometric-steered gNodeB at `[0, 0, 25]` m serves one 1×1 UE moving from
 `[100, 0, 1.5]` m to `[200, 0, 1.5]` m at 10 m/s over 10 s (3.5 GHz, 46 dBm, 20 MHz, 290 K,
-7 dB NF; model revision `uma-los-timeline-v3`). As distance doubles from 100 m to 200 m, path loss
+7 dB NF; model revision `uma-los-timeline-v4`). As distance doubles from 100 m to 200 m, path loss
 rises from 83.138 dB to 89.570 dB and link-budget SNR falls from **54.371 dB to 48.309 dB**,
 matching the independent 70-digit `mpmath` reference within 1e-8 dB.
 
@@ -152,8 +153,8 @@ blocks to zero across the MCS 28 BLER transition band (1.644–1.835 km).
 
 A succeeded Job publishes one job-owned, self-describing CSV at `<project>/.aestra/jobs/<job-id>.csv`:
 two `# provenance:` / `# configuration:` JSON header lines followed by a unit-bearing RFC 4180
-header (`snr_db [dB]`, `propagation_horizontal_distance_m [m]`, …) and one row per `(tick, ue_id)`.
-Failed or cancelled Jobs publish no Result.
+header (`direction`, `snr_db [dB]`, `propagation_horizontal_distance_m [m]`, …) and one row per
+`(tick, ue_id, direction)`. Failed or cancelled Jobs publish no Result.
 
 Plotting is an **offline CLI step**, separate from simulation:
 
@@ -170,7 +171,9 @@ Result CSVs from the Project filesystem.
 
 ## Current limitations
 
-- **Downlink only**, with **one gNodeB** and PDSCH as the sole generated PHY curve family.
+- **Single-cell full-duplex links**, with **one gNodeB**; PUSCH reuses the PDSCH BLER family under
+  the documented CP-OFDM equivalence, and gNodeB uplink receive draws share one gNB stream in
+  multi-UE runs.
 - **Independent UE links:** UEs are not scheduled together, and there is no shared power budget,
   interference/SINR aggregation, HARQ, or multi-cell coordination.
 - **Fixed bundled Scenarios:** the four Catalog Scenarios have fixed parameters; arbitrary

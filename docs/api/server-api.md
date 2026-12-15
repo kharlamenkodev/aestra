@@ -62,14 +62,15 @@ Unknown/unopened project IDs return 404 `project_not_found`.
 ### Server identity and capabilities
 
 `GET /v1/server` advertises `job_submission`, `cancellation` and `durable_jobs`
-as true. The only supported workload is `link.uma-los.timeline`, schema 2, model
-`uma-los-link-budget`, revision `uma-los-timeline-v3`, launched by scenario id:
-each committed tick is evaluated for every rostered UE with the accepted link
-budget at the full configured conducted power, with cooperative per-tick
-progress and cancellation. The ingredient models (element, array, UMa
-LOS, budget, distance revisions) remain implemented inside the numerical engine
-and stay listed under `model_revisions` as scientific provenance; they are not
-publicly admissible.
+as true. The only supported workload is `link.uma-los.timeline`, schema 3, model
+`uma-los-link-budget`, revision `uma-los-timeline-v4`, launched by scenario id:
+each committed tick is evaluated bidirectionally for every rostered UE — a
+downlink exchange (gNodeB 46 dBm / 7 dB NF, PDSCH) and an uplink exchange (UE
+23 dBm / 5 dB NF, PUSCH) — with cooperative per-tick progress and cancellation.
+Downlink-only schema-2 documents are rejected with no backward-compatibility
+shim. The ingredient models (element, array, UMa LOS, budget, distance
+revisions) remain implemented inside the numerical engine and stay listed under
+`model_revisions` as scientific provenance; they are not publicly admissible.
 
 ### Scenario catalog
 
@@ -184,7 +185,7 @@ combination-validated: a link context always carries its tick, time and UE
 identity together with a finite nonnegative time, and a configuration context
 never invents a tick or UE. Array null and unresolved responses identify the
 real endpoint node (`gnb` or the evaluated UE identity) through the
-`/links/<ue>/array_power` derived parameter with the observed residual and
+`/links/<ue>/<direction>/array_power` derived parameter (with `direction` in the link context and error message) and
 the accepted 1e-22 resolution bound. First failure is
 deterministic: chronological ticks, lexicographic UE identities, and the
 documented preflight order. A runtime or collaborator fault
@@ -194,48 +195,53 @@ commits the terminal record first; discarding a failed or cancelled run's
 partial CSV afterwards is mandatory, and a cleanup fault propagates through the
 operational-failure reporting path without reverting the committed terminal
 state and without inventing a successful result. Only success atomically
-publishes the terminal record: the `{"rows": N}` summary counts link
-observations (the admitted tick count times the frozen UE count), while
+publishes the terminal record: the `{"rows": N}` summary counts directional link
+observations (twice the admitted tick count times the frozen UE count), while
 progress reports completed ticks and reaches its own total/total independently.
 
 ### Timeline execution
 
 An admitted scenario runs on the shared worker. The timeline workload reads the
 parsed catalog tick frames one at a time (held in memory, parsed once, shared
-and immutable) and evaluates each tick for every rostered UE with the accepted UMa LOS
-link-budget model, resolving both endpoints' antenna/panel state from the
-scenario nodes and both endpoints' poses from the tick frame — every frame
-carries the complete position and orientation of every declared node,
-stationary nodes included — and running the accepted `ArrayLink` +
-`LinkBudget` + `Radio` composition once per UE. A fresh link is
-positioned and steered for every observation: gNodeB steering is automatic
-geometric tracking toward the selected UE, the UE stays `local-boresight` with
-its own antenna configuration, and the full configured conducted power is used
-for every link — no steering state, power division or mutable per-UE state is
-shared. Each evaluated row is appended immediately to the job-owned CSV result
-(buffered and synchronized at the final checkpoint), never accumulated as an
-in-memory table.
+and immutable) and evaluates both link directions for every rostered UE with the
+accepted UMa LOS link-budget model, resolving both endpoints' antenna/panel
+state from the scenario nodes and both endpoints' poses from the tick frame —
+every frame carries the complete position and orientation of every declared
+node, stationary nodes included. For each `(tick, UE)` pair it runs a downlink
+`LinkBudget` (gNodeB 46 dBm conducted power, UE 7 dB noise figure; gNodeB emits
+PDSCH, the UE receives on its own per-node draw stream) and an uplink
+`LinkBudget` (UE 23 dBm conducted power, gNodeB 5 dB noise figure; the UE emits
+PUSCH, the gNodeB receives on its own draw stream). Every observation freshly
+positions and steers the 4x4 gNodeB panel geometrically toward the selected UE
+while the 1x1 UE stays `local-boresight`; no steering state or power division is
+shared. Each evaluated directional row is appended immediately to the job-owned
+CSV result (buffered and synchronized at the final checkpoint), never
+accumulated as an in-memory table.
 
-Each row is one (tick, UE) observation: `tick` (zero-based), `t_s` (tick index
-times the slot
-duration: 15/30/60/120/240 kHz SCS give 1/0.5/0.25/0.125/0.0625 ms), the
-observation's `ue_id` identity, the effective `gnb_position_m`/`ue_position_m`
-centres metres and
-`gnb_orientation`/`ue_orientation` angle triples degrees, then the complete
-budget observation (endpoint element/array/total gains, propagation
-loss/distances/breakpoint/branch, received signal/noise in W and dBm, SNR dB,
-common bandwidths and conventions). Tick time derives from the tick index and
-the slot duration implied by `radio.subcarrier_spacing_hz`; no timestamp is
+Each row is one `(tick, UE, direction)` observation: `tick` (zero-based), `t_s`
+(tick index times the slot duration: 15/30/60/120/240 kHz SCS give
+1/0.5/0.25/0.125/0.0625 ms), the observation's `ue_id` identity, the `direction`
+dimension (`downlink` then `uplink`), the effective `gnb_position_m`/`ue_position_m`
+centres metres and `gnb_orientation`/`ue_orientation` angle triples degrees, then
+the complete directional budget observation (endpoint element/array/total gains,
+propagation loss/distances/breakpoint/branch, received signal/noise in W and dBm,
+SNR dB, common bandwidths and conventions) and that direction's `phy_*` verdict
+fields. On the reciprocal LOS geometry, the 23 dBm uplink power (`-23 dB`) offset
+by the quieter 5 dB versus 7 dB receiver (`+2.00 dB`) places the uplink SNR
+exactly 21.00 dB below the downlink SNR. Tick time derives from the tick index
+and the slot duration implied by `radio.subcarrier_spacing_hz`; no timestamp is
 stored. Provenance reuses the accepted link-budget provenance and adds
-`time_convention: "slot-aligned-ticks-v1"` and the explicit interpretation
-`link_interpretation: "independent-full-power-links-v1"`: every UE is evaluated
-as if served alone. Rows are ordered by increasing tick and then lexicographic
-UE identity, independent of node declaration order.
+`time_convention: "slot-aligned-ticks-v1"`, the explicit interpretation
+`link_interpretation: "independent-full-power-links-v1"`, and the pinned
+`uplink_radio` block (`open-loop-full-power-uplink-v1`, recording the resolved
+UE conducted power and gNodeB noise figure; defaults 23 dBm UE power class 3,
+5 dB gNodeB NF). Rows are ordered by increasing tick, then lexicographic UE
+identity, then `downlink` before `uplink`, independent of node declaration order.
 
 ### The job-owned CSV result
 
 A succeeded job's result is exactly one file, `.aestra/jobs/<job_id>.csv` in the
-opened project's store, written incrementally one row per (tick, ue_id) observation and read back by
+opened project's store, written incrementally one row per (tick, ue_id, direction) observation and read back by
 out-of-band consumers (including the milestone E2E and the offline plotting
 scripts). It is never served over HTTP. The file is self-describing:
 
@@ -244,7 +250,7 @@ scripts). It is never served over HTTP. The file is self-describing:
 2. one RFC 4180 header record of unit-bearing `key [unit]` column names
    (`propagation_branch` has no unit), CRLF-terminated;
 3. one CRLF-terminated record per observation, in canonical (tick, then
-   lexicographic UE identity) order, numbers rendered with round-trip binary64
+   lexicographic UE identity, then downlink/uplink) order, numbers rendered with round-trip binary64
    precision and text cells quoted per RFC 4180, including UE identities that
    contain commas, quotes or embedded line endings.
 
@@ -255,9 +261,9 @@ unterminated quote or a row wider than its header is invalid; record framing is
 quote-aware, so a quoted line ending never splits a record.
 
 Failed, cancelled or unfinished jobs publish no CSV. A succeeded record whose
-CSV is missing, whose row count differs from the checked tick-times-UE summary,
-whose header is not the current layout, or whose rows do not reproduce the
-complete ordered (tick, ue_id) identity sequence is rejected as an invalid run
+CSV is missing, whose row count differs from the checked tick-times-UE-times-2
+summary, whose header is not the current layout, or whose rows do not reproduce
+the complete ordered (tick, ue_id, direction) identity sequence is rejected as an invalid run
 record, so a terminal record can never silently point at an absent or
 incomplete table.
 
@@ -267,8 +273,8 @@ incomplete table.
 job/project/submitting-boot IDs, admission sequence, lifecycle metadata, the
 complete resolved configuration and model/spec/reference provenance. A timeline
 job persists only the checked observation-count summary `{"rows": N}` as its
-result, where N is the admitted tick count times the frozen UE count, because
-its rows are appended per (tick, ue_id) observation to the job-owned
+result, where N is twice the admitted tick count times the frozen UE count, because
+its rows are appended per (tick, ue_id, direction) observation to the job-owned
 `.aestra/jobs/<job UUID>.csv` during execution; `finish` stores the summary in the
 record and the full table lives only in the CSV. Scenario-launched records additionally carry the optional
 top-level `scenario_id` and `scenario_label` fields.

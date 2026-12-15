@@ -5,7 +5,8 @@ from its one-block-per-slot rate to zero as a UE moves away and the link SNR
 crosses the BLER threshold: one gNodeB at `[0,0,25]` m (4×4 panel, geometric
 steering) and one UE (1×1 panel, identity orientation) moving straight along +x
 from `[1000,0,1.5]` m to `[2500,0,1.5]` m — 20 000 slot-aligned ticks (0.5 ms
-slots at 30 kHz SCS). Carrier 3.5 GHz; radio 46 dBm / 20 MHz / 290 K / 7 dB NF.
+slots at 30 kHz SCS). Carrier 3.5 GHz; schema-3 bidirectional radio: shared
+20 MHz / 290 K, downlink 46 dBm / 7 dB NF and uplink 23 dBm / 5 dB NF.
 
 [evaluation.toml](evaluation.toml) is the canonical committed scenario and the
 server-owned definition: the running server parses it at startup and serves it
@@ -17,8 +18,9 @@ renders the job-owned CSV result as `goodput-vs-distance.png`.
 
 ## PHY and traffic
 
-The downlink carries a full one-block-per-slot load: `phy` configures MCS 28, a
-3072-bit transport block and `bitrate_bps = 6144000`, which offers exactly one
+The downlink carries a full one-block-per-slot load: `phy.downlink` configures MCS 28, a
+3072-bit transport block and `bitrate_bps = 6144000` (the uplink scope stays
+below capacity at 1 Mbps), which offers exactly one
 block per 0.5 ms slot (the single-block capacity is `3072 / 0.0005 = 6.144 Mbps`,
 the only rate the PDSCH model can deliver). The trajectory lies entirely beyond
 the 560 m breakpoint, so the link SNR falls monotonically from ~28.6 dB at 1000 m
@@ -76,8 +78,9 @@ curl -s -X POST "http://127.0.0.1:$PORT/v1/projects/$PROJ/scenarios/throughput-f
     -H 'Content-Type: application/json' -d '{}'
 ```
 
-The completed job publishes `.aestra/jobs/<job_id>.csv`: 20 000 rows, one per tick,
-with the `phy_goodput_bits` and `propagation_horizontal_distance_m` columns.
+The completed job publishes `.aestra/jobs/<job_id>.csv`: 40 000 rows, one downlink
+and one uplink row per tick, with the `direction`, `phy_goodput_bits` and
+`propagation_horizontal_distance_m` columns; `plot.py` bins the downlink rows only.
 Plot it offline (not part of `aestra` or the CI runtime):
 
 ```sh

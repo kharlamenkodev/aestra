@@ -686,7 +686,8 @@ fn accepts_a_supported_contextual_failure_cause() {
             "tick": 37,
             "t_s": 0.0185,
             "ue_id": "ue_1",
-            "parameter": "/links/ue_1/horizontal_distance_m",
+            "direction": "downlink",
+            "parameter": "/links/ue_1/downlink/horizontal_distance_m",
             "observed": "5",
             "expected": "10 <= horizontal distance <= 5000 m"
         }))
@@ -697,7 +698,8 @@ fn accepts_a_supported_contextual_failure_cause() {
             "tick": 37,
             "t_s": 0.0185,
             "ue_id": "ue_1",
-            "parameter": "/links/ue_1/horizontal_distance_m",
+            "direction": "downlink",
+            "parameter": "/links/ue_1/downlink/horizontal_distance_m",
             "observed": "5",
             "expected": "10 <= horizontal distance <= 5000 m"
         }),
@@ -767,7 +769,7 @@ fn rejects_a_configuration_context_that_invents_a_tick() {
 fn rejects_a_negative_link_time() {
     assert_eq!(
         ContextualFailure::new(json!({
-            "scenario_id": "two-ue", "tick": 37, "t_s": -0.5, "ue_id": "ue_1"
+            "scenario_id": "two-ue", "tick": 37, "t_s": -0.5, "ue_id": "ue_1", "direction": "uplink"
         }))
         .verdict(),
         "invalid persisted link failure time",

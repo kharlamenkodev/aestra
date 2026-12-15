@@ -1,31 +1,45 @@
-schema_version = 2
+schema_version = 3
 kind = "link.uma-los.timeline"
 carrier_hz = 3500000000
 polarization = "matched-single"
 
 [model]
 id = "uma-los-link-budget"
-revision = "uma-los-timeline-v3"
+revision = "uma-los-timeline-v4"
 
 [radio]
 subcarrier_spacing_hz = 30000
 channel_bandwidth_hz = 20000000
-total_conducted_power_dbm = 46
 source_temperature_k = 290
-ue_noise_figure_db = 7
+
+[radio.downlink]
+tx_power_dbm = 46
+rx_noise_figure_db = 7
+
+[radio.uplink]
+tx_power_dbm = 23
+rx_noise_figure_db = 5
 
 # The trajectory lies entirely beyond the 560 m breakpoint, so the link
 # SNR falls from ~28 dB (1000 m) to ~12 dB (2500 m) and stays inside the
-# generated BLER grid (-10..30 dB). The load is exactly one 3072-bit
-# transport block per 0.5 ms slot (6.144 Mbps); as the SNR crosses the
-# MCS 28 BLER threshold near 1.66 km the block errors increasingly often
-# and the delivered goodput falls to zero.
-[phy]
+# generated BLER grid (-10..30 dB). The downlink load is exactly one
+# 3072-bit transport block per 0.5 ms slot (6.144 Mbps); as the SNR
+# crosses the MCS 28 BLER threshold near 1.66 km the block errors
+# increasingly often and the delivered goodput falls to zero. The
+# uplink load stays below one whole block per slot.
+[phy.downlink]
 channel = "pdsch"
 mcs = 28
 tbs_bits = 3072
 seed = 42
 bitrate_bps = 6144000
+
+[phy.uplink]
+channel = "pusch"
+mcs = 28
+tbs_bits = 3072
+seed = 42
+bitrate_bps = 1000000
 
 [nodes.gnb]
 [nodes.gnb.panel]

@@ -221,7 +221,7 @@ impl Workload {
                 &input.model,
                 input.schema_version,
                 "uma-los-link-budget",
-                "uma-los-timeline-v3",
+                "uma-los-timeline-v4",
             ),
         }
     }
@@ -229,7 +229,7 @@ impl Workload {
 impl Evaluation for Workload {
     fn resolved(&self) -> Result<Value, AdmissionError> {
         let (model, schema, id, revision) = self.selection();
-        // The timeline workload owns its schema-2 identity check; dispatch it
+        // The timeline workload owns its schema-3 identity check; dispatch it
         // before the generic schema-1 ingredient guard so stored records and
         // direct catalog parsing reach the same timeline resolver.
         if let Configuration::Timeline(input) = &self.input {
