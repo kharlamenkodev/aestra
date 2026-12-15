@@ -14,24 +14,6 @@ it; it should call the same mise tasks. We currently validate Linux locally and 
 test jobs in CI. Windows support has not been verified. Linux process smoke fixtures use PID file descriptors
 (kernel 5.3 or newer) to bind forced cleanup to the spawned server and avoid PID-reuse races.
 
-## First checkout
-
-```sh
-git clone https://github.com/kharlamenkodev/aestra.git
-cd aestra
-```
-
-1. Install mise using its [official installation instructions](https://mise.jdx.dev/installing-mise.html).
-   The version used by this setup is 2026.11.8.
-2. Install Git and a native compiler/linker. On Debian/Ubuntu, install `build-essential` if missing.
-3. Review the repository's mise configuration, then run `mise trust`.
-4. Run `mise install --locked` to install the pinned tools and the Rust toolchain.
-5. Run `mise run hooks:install` to enable local Conventional Commits checks for this clone.
-6. Run `mise run ci`; coverage collection is included.
-
-There is no need to edit shell startup files. If desired, follow mise's official shell activation
-instructions so plain `cargo` also uses the selected environment automatically.
-
 ## Toolchain and lockfiles
 
 - `rust-toolchain.toml` is the single source of truth for the exact Rust compiler and components.
@@ -69,16 +51,6 @@ Rust uses rustfmt; TOML uses Taplo; Markdown/JSON/YAML use dprint; shell uses sh
 EditorConfig supplies basic editor
 conventions. Cargo-deny uses RustSec for advisories and an explicit dependency-license allowlist.
 That allowlist is a project dependency policy, not a selection of our own distribution license.
-
-## Offline result plotting
-
-`aestra plot <job-id> <spec.json> --format png|svg --output <path>` renders a
-job's Result as a static plot, offline: it reads the job-owned CSV at `<project>/.aestra/jobs/<job-id>.csv`
-(option `--project` selects another project root) and never contacts a running server. The spec is a Vega-Lite JSON
-document referencing the Result's field keys; the command validates and binds it against the
-self-describing header before rendering. Rendering is delegated to the `vl-convert` binary, pinned
-as a mise tool and invoked as a subprocess — a tool dependency only, so the numerical engine
-and server stay plotting-free.
 
 ## Git hooks
 
@@ -125,9 +97,7 @@ run doctests. Retries are disabled so flaky behavior remains visible; the CI pro
 output. Tests own temporary Projects rather than touching real user data. The stage list and test
 configuration in `.config/ci/pipeline.sh` and `.config/nextest.toml` are authoritative.
 
-See the [implemented API](api/server-api.md) and [CLI-only architecture decision](adr/0007-cli-only-simulator.md)
-for current contracts. Historical implementation notes below describe their original builds and are
-not current interface or acceptance requirements.
+See the [implemented API](api/server-api.md) for current contracts.
 
 ## Coverage
 
@@ -175,138 +145,3 @@ local gate. Local verification does not imply a hosted run or release publicatio
 These tools are deliberately not installed as mandatory dependencies before their test targets exist.
 The initial workspace forbids unsafe Rust; evaluate Miri and sanitizers if future code introduces a
 concrete need for them.
-
-## Historical implementation record
-
-These notes describe earlier builds, including retired TOML/monitor interfaces. They are historical
-evidence; use the current testing boundaries and CLI/API guides above for acceptance.
-
-Ticket 06 adds standalone public grid/sweep contracts with independent analytic
-and executed pinned Sionna fixtures (offline Rust tests), real HTTP ordered
-multirow retrieval/snapshot/failure checks, actual TOML wait/detach and monitor
-next/previous/final-page navigation. Optional Sionna fixture generation is isolated
-from Rust runtime and normal tests; see [provenance](science/reference/sweep/README.md).
-
-Ticket 07 adds independent standalone UMa LOS scalar fixtures and geometry/unit/
-applicability checks, real HTTP success/failure/snapshot/replay/provenance checks,
-actual TOML CLI wait/detach and monitor observation, plus one tiny LOS smoke job.
-The [reference provenance](science/reference/uma-los/README.md) records the executed
-pinned Sionna geometry adaptation and independent high-precision decimal route.
-No Python or reference-tool dependency enters normal Rust tests.
-
-Ticket 08 adds standalone aggregate UMa LOS budgets with independent high-precision
-fixtures, finite/null support checks, real HTTP radio/geometry variation, snapshot
-replay and causal errors, actual TOML CLI wait/detach and monitor observations,
-plus one tiny coherent budget smoke. The [budget contract](science/link-budget-contract.md)
-and [reference provenance](science/reference/link-budget/README.md) distinguish the
-engineering bandwidth/noise assumptions from future NR resource allocation.
-
-Ticket 09 composes bounded horizontal LOS distance sweeps through the standalone
-core, real HTTP jobs, TOML wait/detach and complete monitor paging. Scientific
-acceptance uses a pinned full-grid high-precision fixture plus executed Sionna
-adapters, with supplemental explicit independent one-link geometries. See the
-[distance contract](science/distance-contract.md) and
-[reproduction guide](science/reference/distance/README.md). Runtime and normal
-Rust tests remain offline; optional Python generation is isolated from the gate.
-
-### Recorded ticket09 host baseline (2026-11-15)
-
-The accepted worktree run used Linux 6.8.0-149-generic x86_64 under KVM,
-6 available AMD EPYC-Rome vCPUs, MemTotal 10,183,160 kB, Rust 1.94.0 and
-mise 2026.11.8. Plain `mise run ci` passed all 18 stages and 749 instrumented
-tests, with no worker override; the actual passing log is
-`/tmp/sls09-correction-plain-ci-captured.log` (coverage 22 s, E2E 11 s in this
-cached development run). `/tmp/sls09-correction-plain-ci-final.log` is a failed
-run despite its name and must not be cited as passing evidence.
-
-Earlier coverage runs hit the unchanged 100 ms fast deadline, including accepted
-HTTP tests reported at 750–770 ms. A measured fixture decode improvement removed
-avoidable setup work, but did not establish the cause of those timing events.
-Captured filesystem/QoS waits are correlation, not proof of causation; reliable
-default timing and a fixed root cause are **not** claimed. This is an observed
-machine baseline, not a performance guarantee or policy exemption: the normal
-plain pipeline, concurrency, deadlines, zero retries and thresholds still apply.
-
-The parent's subsequent first plain main integration gate failed at coverage
-(745/749 passed, four fast timeouts; `/tmp/sls-main-ticket09-ci.log`). A fixed
-follow-up comparison reproduced filesystem waits during job-file removal and LLVM
-profile close; pooled raw counters passed 749/749 with 3.41 MB in 126 files, while
-PID-separated counters failed four tests with 41.54 MB in 957 files. The coverage
-task now uses LLVM's bounded merge pool; workers, deadlines and checks are unchanged.
-This addresses measured profile allocation pressure, without claiming the exact
-cause of each earlier event or reliable timing on every host. Final gate/review
-status and raw diagnostic paths were recorded in the historical ticket09 timing handoff,
-available in Git history.
-
-The corrective worktree's plain `mise run ci` then passed all 18 stages and
-749/749 instrumented tests, with coverage 21 s and E2E 10 s. Its actual passing log
-is `/tmp/sls09-followup-pooled-plain-ci.log`. Independent Kimi follow-up review accepted the correction with zero Standards/Spec
-findings; the parent authorized its commit and retains main verification. Exact
-original-timeout causality and reliable host-wide timing remain unproven.
-
-The second parent main verification after pooling also failed at coverage
-(740/749 passed, nine fast timeouts; `/tmp/sls-main-ticket09-pooled-ci.log`).
-Main did use pooled counters. Profile-only tmpfs isolation still reproduced
-job-record rename and cleanup waits longer than 100 ms. The new pipeline-owned
-HTTP fixture root isolates these finite runtime files, with a verified Linux
-tmpfs preference, portable fallback and outer cleanup on failed stages. All
-production behavior and gates remain unchanged; see the updated timing handoff
-for the fixed storage comparisons, resource bounds and final gate/review status.
-
-The owned-root-only plain gate subsequently failed one 65-row integration check
-at 102 ms. The retained follow-up also reuses one fixture-owned endpoint HTTP
-agent, enables loopback TCP_NODELAY, and moves result-envelope fields without
-deep-copying the observation. Fixed process comparisons measured lower medians
-without changing tables, assertions, deadlines or workers. These are scoped
-resource/ownership improvements, not a guarantee against host scheduling delays.
-The updated timing report distinguishes each failed gate from diagnostics and
-the final gate after all retained edits.
-
-A further plain run passed those HTTP suites but failed six tiny CLI cases during
-coverage at 184–210 ms. Separate disk/RAM diagnostics did not reproduce those six
-events, so their individual cause remains unproven. The collector now stages
-fixed-size raw counters in its own temporary directory and copies all files back
-before the unchanged reports, isolating the independently measured profile-write
-path. The latest timing handoff records failed inferences, cleanup/status tests
-and the final full gate; no blanket timing-reliability claim follows.
-
-The final retained candidate passed plain `mise run ci`: 18/18 stages,
-750/750 instrumented tests, coverage 21 s, E2E 10 s, no worker override. The actual
-passing log is `/tmp/sls09-third-staged-plain-ci.log`; both owned staging roots
-were removed. Independent Kimi third follow-up accepted it with zero hard Standards findings
-and zero Spec findings; the parent authorized its commit and retains fresh main
-verification. Coverage is 97.6537% lines / 98.4177% functions /
-94.9253% regions, minimum file lines 90.2439%; scientific fixture bytes are unchanged.
-The six later CLI timeout events retain unresolved individual causality; this
-worktree pass does not establish reliable timing across hosts.
-
-Ticket10 adds event-synchronized global FIFO/cancellation tests through public HTTP,
-including cross-project ordering, commit races, failures/panics, progress and result
-withholding. A real executable monitor workflow cancels through the same API. The
-single numerical worker belongs to the service; scalar and indexed sweep boundaries
-retain the accepted numerical equations and scientific fixtures. Queue/cancellation
-policy is in the implemented API, separately from future persistence/export proposals.
-
-Ticket11 adds public schema-1 persisted-run validity tests, real owned service-process
-restarts and controlled evaluator-checkpoint crashes, project lease/isolation/alias,
-malformed store/result and recovery publication-failure checks. These process/filesystem
-recovery scenarios belong to the existing deep E2E suite; ordinary record validity
-checks remain fast integration tests. The actual TUI restart smoke removes the original
-TOML before reopening a completed result. The numerical engine and its report ports,
-all seven workloads, revisions and independent scientific fixtures remain unchanged.
-See [implemented recovery](api/server-api.md#persisted-run-schema-and-recovery).
-
-Ticket12 adds read-only JSON/CSV export for succeeded runs. Unit tests pin per-workload columns,
-phase-matrix sizing, RFC 4180 quoting, round-trip binary64 cells and configuration fingerprints.
-Integration tests exercise `/manifest` and both `/export` representations for scalar and sweep jobs
-through the public HTTP API, compare them with `/result`, and reject unsupported states. One real
-`sls export` process smoke and one monitor `e <job-id>` E2E workflow cover the first-party clients.
-The numerical engine, all seven workloads, revisions and scientific fixtures remain unchanged; PHY
-and PDSCH work remains deferred.
-
-Ticket17 adds the committed 20 000-tick evaluation scenario under
-`docs/science/reference/scenario/` with an offline generator, a 70-digit mpmath
-start/end SNR and path loss reference, and an offline SNR-vs-distance plot script;
-five deep E2E tests run it through the real executable (detach plus public job
-list polling, both streamed exports, service peak-RSS bound) against the
-independent reference. No production behavior changed.

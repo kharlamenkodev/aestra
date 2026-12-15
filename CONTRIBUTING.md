@@ -85,7 +85,7 @@ setup before replacing it. To inspect the active path, run `git config --get cor
 
 ## Contribution workflow
 
-1. Read the relevant specification and both applicable standards documents.
+1. Read the relevant science contract(s) and API contract, and both applicable standards documents.
 2. Identify the public behavior and contract affected by the change. Preserve the separation of
    numerical engine, server, and clients.
 3. Write or strengthen a focused regression test for the failure the change addresses. A test must

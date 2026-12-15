@@ -4,8 +4,7 @@ Status: historical design proposal, kept for reference only. The server _is_
 implemented, but along the different lines recorded in
 [server-api.md](server-api.md) and the served
 [OpenAPI contract](implemented-openapi.json): server-owned scenarios launched by
-id and a server-side job-owned CSV result. The current CLI-only architecture is
-recorded in [ADR-0007](../adr/0007-cli-only-simulator.md). The
+id and a server-side job-owned CSV result. The
 endpoints described below — configuration submission, `/result`, `/manifest`,
 `/export`, CLI/TUI clients — were not adopted in this form; do not treat this
 page as a description of the running server. The HTTP/JSON contract of the

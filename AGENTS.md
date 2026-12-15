@@ -10,9 +10,11 @@ code and third-party examples are not exemptions. Passing Clippy or tests does n
 Before committing, follow the Conventional Commits section of [CONTRIBUTING.md](CONTRIBUTING.md).
 Use the repository hook; do not bypass it to create a nonconforming message.
 
-Read [the specification](docs/specs/initial-sls.md) before changing product behavior, physical
-assumptions, or architecture. Read [the development guide](docs/development.md) when changing tooling
-or deciding which checks to run. Keep the numerical engine independent of server and client details.
+Before changing product behavior, physical assumptions, or architecture, read the implemented
+models and limitations in [README.md](README.md), the [science contracts](docs/science/), the
+[server API](docs/api/server-api.md), and [GLOSSARY.md](GLOSSARY.md). Read the
+[development guide](docs/development.md) when changing tooling or deciding which checks to run. Keep
+the numerical engine independent of server and client details.
 
 After every source, test, fixture, build, or tooling change, run `mise run ci` locally after the final
 edit, including bug fixes and refactoring. The pipeline stages are defined in `.config/ci/pipeline.sh`
@@ -26,12 +28,12 @@ Review EO/Angry Tests compliance separately; automated success does not certify 
 
 ### Issue tracker
 
-Issues and specs live as markdown files under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`.
+Issues and specs live as GitHub issues in `kharlamenkodev/aestra`. See `.agents/issue-tracker.md`.
 
 ### Triage labels
 
-Five canonical roles; each label string equals its role name (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+Five canonical roles; each label string equals its role name (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `.agents/triage-labels.md`.
 
 ### Domain docs
 
-Single-context: one `GLOSSARY.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+Single-context: one `GLOSSARY.md` at the repo root. See `.agents/domain.md`.

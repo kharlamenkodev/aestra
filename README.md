@@ -39,7 +39,14 @@ curl -fsSL https://raw.githubusercontent.com/kharlamenkodev/aestra/main/install.
 ```
 
 Installs `aestra` into `~/.local/bin` (override with `AESTRA_INSTALL_DIR`). Run the command again to
-update. See [build and run](docs/build-and-run.md#installation) for checksum verification and installer details.
+update. Before installing, the script verifies the exact archive entry in `sha256sums.txt` with
+`sha256sum` (or `shasum -a 256`); a missing target archive, missing checksum entry, or checksum
+mismatch exits nonzero without modifying the prefix. Only after verification does it extract into a
+private staging directory and install the executable (mode `0755`) and `THIRD_PARTY_LICENSES.md`
+(mode `0644`). If the prefix is not on `PATH`, the installer appends the export line once when
+`.bashrc`/`.zshrc` already exists, otherwise prints it for you to add. Re-running updates Aestra in
+place without relocating Projects, Results, or runtime configuration (`$AESTRA_RUNTIME_DIR`, default
+`~/.local/state/aestra`).
 
 ### From source
 
@@ -98,7 +105,12 @@ Step 5 uses the Plot spec from a source checkout (or your own copy of the spec) 
 the optional `vl-convert` renderer (`mise install --locked`); prebuilt archives ship only the
 executable and license notices.
 
-Bare `aestra` displays command help without starting the server.
+Bare `aestra` displays command help without starting the server. The remaining commands follow the
+same `--project` selection: `aestra wait <job-id> [--progress]` blocks until a Job reaches a terminal
+state, `aestra stop <job-id>` requests cooperative cancellation, and
+`aestra server status [--json]` reports whether a server is running without starting one. Attached
+`run` and `wait` exit 0 on success, 2 on failure, and 3 on cancellation; see
+[the server API](docs/api/server-api.md) for the complete command surface.
 
 ## Implemented models and functions
 
