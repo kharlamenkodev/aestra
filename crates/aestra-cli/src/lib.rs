@@ -7,6 +7,7 @@ mod attach;
 mod client;
 mod entry;
 mod output;
+mod progress;
 mod project;
 
 pub use application::{Application, Execution, ExitCode};

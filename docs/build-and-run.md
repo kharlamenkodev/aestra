@@ -125,6 +125,13 @@ TOML-submission `aestra run`/`sls export` commands and the interactive TUI monit
 by server-owned Scenarios and the Scenario CLI; the current `aestra run <scenario>` admits
 only a bundled Catalog Scenario id. There are no `/result`, `/manifest`, or `/export` HTTP routes.
 
+In an interactive terminal, attached `run` and `wait --progress` display a three-line Job panel:
+Job id and Scenario label with lifecycle state, a progress bar with completed/total ticks, and
+elapsed time since attachment with an estimated remaining time. ETA appears after progress has
+been observed; queued Jobs show `ETA waiting`. Failed and cancelled Jobs retain their actual
+completed tick count. Redirected stderr keeps the plain `completed / total points` lines, and
+`wait` without `--progress` stays silent on stderr.
+
 ### Offline Result plotting
 
 `aestra plot` reads `<project>/.aestra/jobs/<job-id>.csv` directly from the filesystem — it never

@@ -1,6 +1,8 @@
 use crate::client::{Job, JobState, Jobs};
 use crate::output::Report;
+use crate::progress::{JobPanel, Progress};
 use aestra_server::Failure;
+use indicatif::{ProgressBar, ProgressDrawTarget};
 use std::time::Duration;
 
 /// Attach contract: follow an admitted or existing job to its terminal state.
@@ -42,15 +44,19 @@ impl<'a> Polling<'a> {
 
 impl Attachment for Polling<'_> {
     fn terminal(&self) -> Result<Job, Failure> {
+        let target = if self.progress.interactive() {
+            ProgressDrawTarget::stderr()
+        } else {
+            ProgressDrawTarget::hidden()
+        };
+        let bar = ProgressBar::with_draw_target(None, target);
+        let panel = JobPanel::new(&bar, self.progress);
         loop {
             let job = self.jobs.job(self.project, self.job)?;
+            panel.report(&job)?;
             match job.state {
                 JobState::Succeeded | JobState::Failed | JobState::Cancelled => return Ok(job),
                 JobState::Queued | JobState::Running => {
-                    if job.total > 0 {
-                        self.progress
-                            .report(&format!("{} / {} points", job.completed, job.total))?;
-                    }
                     std::thread::sleep(self.interval);
                 }
             }

@@ -25,12 +25,14 @@ aestra-server = { path = "../aestra-server", version = "0.1.0" }
 serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
+indicatif.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
 rustix.workspace = true
 tiny_http.workspace = true
 ureq.workspace = true
+indicatif = { workspace = true, features = ["in_memory"] }
 
 [lints]
 workspace = true

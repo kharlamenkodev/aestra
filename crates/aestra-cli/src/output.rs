@@ -4,6 +4,12 @@ use aestra_server::Failure;
 pub trait Report {
     /// Publish one block of command output, preserving write failures.
     fn report(&self, text: &str) -> Result<(), Failure>;
+
+    /// Whether this boundary supports an interactive display on standard error.
+    /// Captured, redirected, and silent reports retain plain text output.
+    fn interactive(&self) -> bool {
+        false
+    }
 }
 
 /// The process standard output stream, owned by the executable boundary.
@@ -44,6 +50,11 @@ impl Report for StandardError {
         use std::io::Write;
         writeln!(self.stream.lock(), "{text}")?;
         Ok(())
+    }
+
+    fn interactive(&self) -> bool {
+        use std::io::IsTerminal;
+        self.stream.is_terminal()
     }
 }
 
