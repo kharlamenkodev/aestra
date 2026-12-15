@@ -101,12 +101,14 @@ impl PdschCurves {
             .is_some_and(|sizes| sizes.iter().any(|size| size.as_u64() == Some(tbs)))
     }
     /// The immutable typed curve repository shared by every PHY layer of one
-    /// job, built from the committed document.
+    /// job, built from the committed document: every PDSCH curve is emitted
+    /// once for PDSCH and once for PUSCH under the TS 38.214 Table 5.1.3.1-1
+    /// equivalence, without regenerating curve data.
     pub(in crate::workload) fn repository(&self) -> Result<Arc<dyn BlerCurveRepository>, Failure> {
         let entries = self.document["curves"]
             .as_array()
             .ok_or("the committed curve document has no curve list")?;
-        let mut curves = Vec::with_capacity(entries.len());
+        let mut curves = Vec::with_capacity(entries.len() * 2);
         for entry in entries {
             let channel = match entry["channel"].as_str() {
                 Some("PDSCH") => PhyChannel::Pdsch,
@@ -137,18 +139,19 @@ impl PdschCurves {
                     ))
                 })
                 .collect::<Result<Vec<(f64, f64)>, Failure>>()?;
-            curves.push(BlerCurve::new(
-                channel,
-                u8::try_from(
-                    entry["mcs"]
-                        .as_u64()
-                        .ok_or("a committed curve has no MCS index")?,
-                )?,
-                entry["tbs_bits"]
+            let mcs = u8::try_from(
+                entry["mcs"]
                     .as_u64()
-                    .ok_or("a committed curve has no transport-block size")?,
-                points,
-            ));
+                    .ok_or("a committed curve has no MCS index")?,
+            )?;
+            let tbs = entry["tbs_bits"]
+                .as_u64()
+                .ok_or("a committed curve has no transport-block size")?;
+            curves.push(BlerCurve::new(channel, mcs, tbs, points.clone()));
+            // CP-OFDM PUSCH (transform precoding disabled) falls back to MCS
+            // Table 5.1.3.1-1 (TS 38.214 6.1.4.1) with the same LDPC/QAM
+            // coding as PDSCH, so its AWGN BLER is numerically identical.
+            curves.push(BlerCurve::new(PhyChannel::Pusch, mcs, tbs, points));
         }
         Ok(Arc::new(CurveFamilies::new(curves)))
     }
@@ -402,5 +405,136 @@ impl PhyObservation {
         });
         row["phy_offered_bits"] = json!(self.offered_bits);
         row["phy_goodput_bits"] = json!(self.goodput_bits);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PdschCurves;
+    use aestra_core::{BlerCurveRepository, PhyChannel, PhyError};
+    use serde_json::{Value, json};
+    use std::sync::Arc;
+
+    /// The production curve document and its built repository, exercising the
+    /// real `PdschCurves::load()` and `PdschCurves::repository()` boundary.
+    struct LoadedCurves {
+        curves: PdschCurves,
+        repository: Arc<dyn BlerCurveRepository>,
+    }
+    impl LoadedCurves {
+        /// Load the committed document and build the production repository.
+        fn load() -> Result<Self, crate::Failure> {
+            let curves = PdschCurves::load()?;
+            let repository = curves.repository()?;
+            Ok(Self { curves, repository })
+        }
+        /// The number of committed (MCS, TBS, SNR) points: 26 x 3 x 41.
+        fn grid_point_count(&self) -> usize {
+            self.curves.document["curves"]
+                .as_array()
+                .expect("committed curve list")
+                .iter()
+                .map(|curve| curve["snr_db"].as_array().expect("snr grid").len())
+                .sum()
+        }
+        /// Every committed grid point where the production PUSCH lookup
+        /// disagrees with the PDSCH lookup or the committed BLER value.
+        fn copy_disagreements(&self) -> Vec<Value> {
+            self.curves.document["curves"]
+                .as_array()
+                .expect("committed curve list")
+                .iter()
+                .flat_map(|curve| {
+                    let repository = &self.repository;
+                    let mcs =
+                        u8::try_from(curve["mcs"].as_u64().expect("mcs")).expect("bounded mcs");
+                    let tbs = curve["tbs_bits"].as_u64().expect("tbs");
+                    curve["snr_db"]
+                        .as_array()
+                        .expect("snr grid")
+                        .iter()
+                        .zip(curve["bler"].as_array().expect("bler points"))
+                        .filter_map(move |(snr, bler)| {
+                            let snr_db = snr.as_f64().expect("numeric snr");
+                            let expected = bler.as_f64().expect("numeric bler");
+                            let pdsch = repository.bler(PhyChannel::Pdsch, snr_db, mcs, tbs);
+                            let pusch = repository.bler(PhyChannel::Pusch, snr_db, mcs, tbs);
+                            (pusch != pdsch || pdsch != Ok(expected)).then(|| {
+                                json!({
+                                    "mcs": mcs,
+                                    "tbs": tbs,
+                                    "snr_db": snr_db,
+                                    "expected": expected,
+                                    "pdsch": format!("{pdsch:?}"),
+                                    "pusch": format!("{pusch:?}"),
+                                })
+                            })
+                        })
+                })
+                .collect()
+        }
+        /// The production PUSCH lookups one decibel below and above the grid.
+        fn out_of_grid_pusch(&self) -> (Result<f64, PhyError>, Result<f64, PhyError>) {
+            (
+                self.repository.bler(PhyChannel::Pusch, -11.0, 3, 1024),
+                self.repository.bler(PhyChannel::Pusch, 31.0, 3, 1024),
+            )
+        }
+        /// The production lookups for both control channels at a valid MCS/TBS.
+        fn control_channel_lookups(&self) -> Vec<Result<f64, PhyError>> {
+            [PhyChannel::Pdcch, PhyChannel::Pucch]
+                .into_iter()
+                .map(|channel| self.repository.bler(channel, 0.0, 3, 1024))
+                .collect()
+        }
+    }
+
+    #[test]
+    fn resolves_pusch_lookups_to_pdsch_at_every_committed_point() {
+        let loaded = LoadedCurves::load().expect("load committed curves");
+        assert_eq!(
+            json!({
+                "points": loaded.grid_point_count(),
+                "disagreements": loaded.copy_disagreements(),
+            }),
+            json!({"points": 3198, "disagreements": []}),
+            "the production repository must return the identical PDSCH and committed \
+             BLER values for PUSCH at every committed (MCS, TBS, SNR) point"
+        );
+    }
+
+    #[test]
+    fn rejects_out_of_grid_pusch_lookups() {
+        let loaded = LoadedCurves::load().expect("load committed curves");
+        assert_eq!(
+            loaded.out_of_grid_pusch(),
+            (
+                Err(PhyError::Snr {
+                    observed: -11.0,
+                    minimum: -10.0,
+                    maximum: 30.0,
+                }),
+                Err(PhyError::Snr {
+                    observed: 31.0,
+                    minimum: -10.0,
+                    maximum: 30.0,
+                }),
+            ),
+            "an out-of-grid PUSCH lookup on the production repository must be \
+             rejected with the same envelope as PDSCH"
+        );
+    }
+
+    #[test]
+    fn rejects_control_channels_without_a_curve_family() {
+        let loaded = LoadedCurves::load().expect("load committed curves");
+        assert_eq!(
+            loaded.control_channel_lookups(),
+            vec![
+                Err(PhyError::UnknownChannel(PhyChannel::Pdcch)),
+                Err(PhyError::UnknownChannel(PhyChannel::Pucch)),
+            ],
+            "PDCCH and PUCCH must remain rejected by the production repository"
+        );
     }
 }

@@ -40,6 +40,25 @@ cross-checks in `validate.py`.
   reference receiver shift the waterfall by a small fraction of a dB; the curves are a
   system-level error model, not a receiver conformance measurement.
 
+## PUSCH load-time copy
+
+No separate PUSCH Monte Carlo dataset is generated. CP-OFDM PUSCH (transform
+precoding disabled) uses the same MCS table — TS 38.214 6.1.4.1 falls back to
+Table 5.1.3.1-1, the PDSCH table — and the same TS 38.212 LDPC coding and QAM
+constellations as PDSCH, so its AWGN BLER is numerically identical at every
+(MCS, TBS, SNR). When the runtime parses the committed document
+(`PdschCurves::repository()`), each PDSCH curve is emitted once under `Pdsch`
+and once under `Pusch` with the identical `(SNR, BLER)` points: the copy is a
+load-time duplication, not a new dataset. A PUSCH lookup therefore returns the
+exact PDSCH values at every committed grid point and inherits the same
+out-of-grid SNR, MCS, and TBS rejections. Because the underlying curve data and
+the timeline's scientific identity are unchanged, the per-run provenance
+continues to record only the committed PDSCH document (`channel: "PDSCH"`,
+version `pdsch-bler-v1`). The equivalence is scoped to CP-OFDM (DFT-s-OFDM,
+transform precoding, and π/2-BPSK are out of scope); PDCCH and PUCCH remain
+polar control channels with no curve family and stay rejected as
+`UnknownChannel`.
+
 ## Reproduction (optional, outside normal Rust tests)
 
 ```sh

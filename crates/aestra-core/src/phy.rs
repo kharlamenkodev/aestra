@@ -28,18 +28,21 @@ use std::sync::Arc;
 ///
 /// PDSCH and PUSCH are LDPC data channels while PDCCH and PUCCH are polar
 /// control channels, so their AWGN BLER families differ and are never
-/// shared. Only the PDSCH family is generated in this milestone; the other
-/// tags exist so the demultiplexer rejects them explicitly instead of
-/// guessing from the payload or the SNR.
+/// shared. Only the PDSCH family is generated offline; the server resolves
+/// PUSCH to a load-time copy of the PDSCH curves under the TS 38.214 Table
+/// 5.1.3.1-1 equivalence. The control-channel tags have no curve family and
+/// exist so the demultiplexer rejects them explicitly instead of guessing
+/// from the payload or the SNR.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum PhyChannel {
-    /// The downlink shared data channel; the only generated family.
+    /// The downlink shared data channel; the only offline-generated family.
     Pdsch,
-    /// The uplink shared data channel; no generated family yet.
+    /// The uplink shared data channel; resolved by the server's load-time
+    /// copy of the PDSCH curves.
     Pusch,
-    /// The downlink control channel; no generated family yet.
+    /// The downlink control channel; no curve family.
     Pdcch,
-    /// The uplink control channel; no generated family yet.
+    /// The uplink control channel; no curve family.
     Pucch,
 }
 impl std::fmt::Display for PhyChannel {

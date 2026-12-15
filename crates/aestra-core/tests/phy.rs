@@ -252,9 +252,15 @@ fn bler_lookup_rejects_the_neighbouring_mcs_and_tbs() {
 #[test]
 fn bler_lookup_rejects_a_channel_without_a_generated_family() {
     assert_eq!(
-        CommittedCurves::repository().bler(PhyChannel::Pusch, 0.0, 3, 1024),
-        Err(PhyError::UnknownChannel(PhyChannel::Pusch)),
-        "a channel without a generated curve family must be rejected"
+        (
+            CommittedCurves::repository().bler(PhyChannel::Pdcch, 0.0, 3, 1024),
+            CommittedCurves::repository().bler(PhyChannel::Pucch, 0.0, 3, 1024),
+        ),
+        (
+            Err(PhyError::UnknownChannel(PhyChannel::Pdcch)),
+            Err(PhyError::UnknownChannel(PhyChannel::Pucch)),
+        ),
+        "a control channel without a curve family must be rejected"
     );
 }
 

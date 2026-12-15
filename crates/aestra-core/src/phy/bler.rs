@@ -59,9 +59,10 @@ impl BlerCurve {
 /// The channel-aware BLER lookup contract.
 ///
 /// Each physical channel selects its own curve family, so LDPC data channels
-/// and polar control channels can never share a family. Only the PDSCH family
-/// is generated in this milestone; a lookup against a channel without a
-/// generated family is rejected.
+/// and polar control channels never share a family. Only the PDSCH family is
+/// generated offline; the server emits a load-time PUSCH copy of those curves
+/// under the TS 38.214 Table 5.1.3.1-1 equivalence, while a lookup against a
+/// channel without a curve family is rejected.
 pub trait BlerCurveRepository {
     /// The transport-block BLER at `(channel, snr_db, mcs, tbs)`.
     ///
