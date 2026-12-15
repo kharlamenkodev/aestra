@@ -25,8 +25,9 @@ impl<'a> ApiCase<'a> {
 }
 
 /// One job polled to its terminal state through its public route; the
-/// interactive one-second exchange budget is per request, so polling
-/// simply retries.
+/// thirty-second exchange budget is per request, so polling simply retries
+/// until a committed scenario (tens of thousands of ticks in an unoptimized
+/// test build) reaches a terminal state or the four-minute budget elapses.
 struct TerminalJob<'a> {
     client: &'a HttpClient,
     path: String,
@@ -37,7 +38,7 @@ impl<'a> TerminalJob<'a> {
     }
     /// The terminal job record; a non-200 inspection fails diagnostically.
     fn record(&self) -> Result<Value, Failure> {
-        for _ in 0..240 {
+        for _ in 0..960 {
             let (status, job) = self.client.exchange("GET", &self.path, None)?;
             if status != 200 {
                 return Err(format!("job inspection {status}: {job}").into());

@@ -52,7 +52,12 @@ jobs:
   test-macos:
     name: Tests (macOS)
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 60
+    # The arm64 runner has three vCPUs; spawning a real server per scenario
+    # test oversubscribes it. Cap nextest concurrency so the CPU-bound
+    # scenario fixtures do not exceed their readiness and terminal budgets.
+    env:
+      NEXTEST_TEST_THREADS: 2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

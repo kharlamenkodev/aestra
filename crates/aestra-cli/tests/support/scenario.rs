@@ -134,14 +134,13 @@ impl<'a> EvaluationWorkflow<'a> {
     }
     fn completed(&self, project_id: &str, identifier: &str) -> Result<Value, Failure> {
         // The job list validates lightly (summary and result existence); a succeeded
-        // 20 000-tick single-record read validates the CSV result row by row and
-        // exceeds the interactive client's one-second response bound.
+        // 20 000-tick single-record read validates the CSV result row by row, so the
+        // byte-exact data-read transport (not the parsed exchange) is used here.
         let path = format!("/v1/projects/{project_id}/jobs");
         let deadline = Instant::now() + POLL_DEADLINE;
         loop {
             // The job list validates the result CSV row by row; a 20 000-tick
-            // single-record read exceeds the interactive one-second bound, so
-            // use the larger-payload 30-second deadline.
+            // single-record read needs the byte-exact thirty-second budget.
             let (status, bytes) = self.client.raw(&path)?;
             if status == 200 {
                 let page: Value = serde_json::from_slice(&bytes)?;

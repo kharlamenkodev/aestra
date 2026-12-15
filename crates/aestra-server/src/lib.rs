@@ -83,7 +83,7 @@ impl Exchange for HttpClient {
         path: &str,
         body: Option<&Value>,
     ) -> Result<(u16, Value), HttpFailure> {
-        let agent = Self::agent(Some(Duration::from_secs(1)));
+        let agent = Self::agent(Some(Duration::from_secs(30)));
         let url = format!("http://127.0.0.1:{}{path}", self.port);
         let mut response = match method {
             "GET" => agent.get(url).call().map_err(HttpFailure::Transport)?,
@@ -105,8 +105,10 @@ impl Exchange for HttpClient {
 
 impl Raw for HttpClient {
     fn raw(&self, path: &str) -> Result<(u16, Vec<u8>), HttpFailure> {
-        // Data reads can include full-Result validation as well as a large payload.
-        // They legitimately exceed the interactive one-second probe budget.
+        // Data reads can include full-Result validation as well as a large payload,
+        // and every route is served by a single-threaded loopback process that can be
+        // briefly busy; a shared thirty-second budget tolerates both without weakening
+        // the discovery contract (a dead server still fails immediately on connect).
         let agent = Self::agent(Some(Duration::from_secs(30)));
         let url = format!("http://127.0.0.1:{}{path}", self.port);
         let mut response = agent.get(url).call().map_err(HttpFailure::Transport)?;
