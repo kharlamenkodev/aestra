@@ -12,7 +12,11 @@ trap 'rm -rf "$commit_workspace"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-git rev-list HEAD >"$commit_workspace/revisions"
+# GitHub's pull_request event checks out a synthetic merge commit whose
+# auto-generated message ("Merge ... into ...") is not a conventional commit.
+# Real merge commits are already validated by the local hook at creation time,
+# so validate only single-parent commits here.
+git rev-list --no-merges HEAD >"$commit_workspace/revisions"
 while IFS= read -r commit_revision; do
   git log -1 --format=%B "$commit_revision" >"$commit_workspace/message"
   if ! .githooks/commit-msg "$commit_workspace/message" >/dev/null; then
