@@ -3,8 +3,8 @@ use super::{BudgetReference, JsonBudget, Radio, RadioInput, ResolvedRadio};
 use crate::workload::CooperativeEvaluation;
 use crate::workload::{AdmissionError, Evaluation, EvaluationFailure, Model};
 use aestra_core::{
-    BudgetRadio, BudgetReport, DistanceEvaluation, DistanceGrid, DistanceReport,
-    DistanceResolution, DistanceSweep, DistanceTrack, LosBranch,
+    BudgetReport, DistanceEvaluation, DistanceGrid, DistanceReport, DistanceResolution,
+    DistanceSweep, DistanceTrack, LosBranch,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -130,7 +130,7 @@ impl DistanceWorkload<'_> {
                 ArrayPattern::new(self.input.ue.clone(), 1, &SteeringInput::LocalBoresight {})
                     .sweep_endpoint(),
             ],
-            BudgetRadio::new(
+            aestra_core::Radio::new(
                 radio.total_conducted_power_dbm,
                 radio.channel_bandwidth_hz,
                 radio.subcarrier_spacing_hz,

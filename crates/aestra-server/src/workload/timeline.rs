@@ -11,7 +11,7 @@ use crate::Failure;
 
 use crate::result_writer::{Column, Reading, ResultWriter};
 use aestra_core::{
-    ArrayLink, BudgetEvaluation, BudgetRadio, BudgetReport, InputValidity, LinkBudget, LosBranch,
+    ArrayLink, BudgetEvaluation, BudgetReport, InputValidity, LinkBudget, LosBranch,
     PositionedArray,
 };
 use serde::Deserialize;
@@ -457,7 +457,7 @@ impl TimelineWorkload<'_> {
                 );
                 let budget = LinkBudget::new(
                     link,
-                    BudgetRadio::new(
+                    aestra_core::Radio::new(
                         radio.total_conducted_power_dbm,
                         radio.channel_bandwidth_hz,
                         radio.subcarrier_spacing_hz,

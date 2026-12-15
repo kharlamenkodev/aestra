@@ -1,4 +1,4 @@
-//! Per-node protocol stacks whose bottom layer is a PDSCH-only PHY.
+//! Per-node protocol stacks whose bottom layer is a channel-agnostic data PHY.
 //!
 //! Every node — the gNodeB and each UE — encapsulates exactly one [`Stack`];
 //! the timeline drives a node only through its tick-simulation contract and
@@ -98,32 +98,31 @@ pub trait PhyLayer {
     fn receive(&mut self, message: &PhyMessage, snr_db: f64) -> Result<Verdict, PhyError>;
 }
 
-/// The PDSCH-only PHY layer: transmit half on the gNodeB, receive half on a UE.
+/// The channel-agnostic data PHY layer: transmit and receive halves on any
+/// generated data channel.
 ///
 /// The miss-detection decision belongs to the receive half: it demultiplexes
-/// on the message's channel tag, runs the channel-aware BLER lookup, and
-/// draws from its own per-instance seeded PRNG stream. The immutable curve
-/// repository is shared by every PHY layer in a job.
-pub struct PdschPhy {
+/// on the message's channel tag, runs the channel-aware BLER lookup (which
+/// rejects channels without a generated family), and draws from its own
+/// per-instance seeded PRNG stream. The immutable curve repository is shared
+/// by every PHY layer in a job.
+pub struct DataPhy {
     curves: Arc<dyn BlerCurveRepository>,
     draw: Box<dyn DrawStream>,
 }
-impl PdschPhy {
+impl DataPhy {
     /// Bind the shared curve repository and this layer's seeded draw stream.
     pub fn new(curves: Arc<dyn BlerCurveRepository>, draw: Box<dyn DrawStream>) -> Self {
         Self { curves, draw }
     }
 }
-impl PhyLayer for PdschPhy {
+impl PhyLayer for DataPhy {
     fn transmit(&self, block: PhyMessage) -> PhyMessage {
         // The system-level model has no waveform: emitting the channel-tagged
         // message is the whole transmission.
         block
     }
     fn receive(&mut self, message: &PhyMessage, snr_db: f64) -> Result<Verdict, PhyError> {
-        if message.channel != PhyChannel::Pdsch {
-            return Err(PhyError::UnknownChannel(message.channel));
-        }
         let bler = self
             .curves
             .bler(message.channel, snr_db, message.mcs, message.tbs)?;
@@ -138,15 +137,15 @@ impl PhyLayer for PdschPhy {
     }
 }
 
-/// One node's protocol stack; its first layer is the PDSCH-only PHY.
+/// One node's protocol stack; its first layer is the channel-agnostic data PHY.
 ///
 /// The gNodeB stack owns a traffic source layer above its PHY (see
-/// [`DownlinkLoad`]); a UE genuinely has no downlink load, so a UE stack is
+/// [`TrafficLoad`]); a UE genuinely has no downlink load, so a UE stack is
 /// PHY-only and the absent source is an explicit configuration choice, not a
 /// missing dependency.
 pub struct Stack {
     phy: Box<dyn PhyLayer>,
-    load: Option<DownlinkLoad>,
+    load: Option<TrafficLoad>,
 }
 impl Stack {
     /// Bind a receiving stack (a UE): PHY-only, without evaluating it.
@@ -155,7 +154,7 @@ impl Stack {
     }
     /// Bind a transmitting stack (the gNodeB): the traffic source layer
     /// above the PHY, without evaluating either.
-    pub fn transmitting(phy: Box<dyn PhyLayer>, load: DownlinkLoad) -> Self {
+    pub fn transmitting(phy: Box<dyn PhyLayer>, load: TrafficLoad) -> Self {
         Self {
             phy,
             load: Some(load),
@@ -194,11 +193,11 @@ impl TickEvaluation for Stack {
 pub trait TickEvaluation {
     /// Drive this node for one tick.
     ///
-    /// A gNB tick runs the traffic source above the PHY and yields the PDSCH
-    /// messages the caller routes to the UEs; a UE transmits nothing on the
-    /// PDSCH-only downlink, so its tick yields no messages and its receive
-    /// half is driven per emitted block. The frame and link are the caller's
-    /// per-tick inputs.
+    /// A gNB tick runs the traffic source above the PHY and yields the
+    /// channel-tagged data messages the caller routes to the UEs; a UE
+    /// transmits nothing on the downlink, so its tick yields no messages
+    /// and its receive half is driven per emitted block. The frame and
+    /// link are the caller's per-tick inputs.
     fn simulate_tick<F>(
         &mut self,
         frame: &F,
@@ -213,13 +212,13 @@ pub trait TickEvaluation {
 /// The source is composed here, above the PHY, rather than per tick: the
 /// bitrate, MCS, slot duration, and TBS are per-job immutable inputs, and
 /// the tick clock is the only state the load carries — never a queue.
-pub struct DownlinkLoad {
+pub struct TrafficLoad {
     source: Box<dyn TrafficSource>,
     slot_s: f64,
     tbs: u64,
     tick_index: u64,
 }
-impl DownlinkLoad {
+impl TrafficLoad {
     /// Bind the traffic source and the immutable per-job timing without
     /// emitting.
     pub fn new(source: Box<dyn TrafficSource>, slot_s: f64, tbs: u64) -> Self {

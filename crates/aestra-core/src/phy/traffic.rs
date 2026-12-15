@@ -13,7 +13,7 @@ pub trait TrafficSource {
     fn blocks_for_tick(&self, tick_index: u64, slot_s: f64, tbs: u64) -> Vec<PhyMessage>;
 }
 
-/// A constant-bitrate downlink source with a configurable bitrate.
+/// A constant-bitrate source with a configurable bitrate and channel.
 ///
 /// Capacity formula (documented for the saturation tests): one tick is one
 /// slot, and one slot at the configured MCS/TBS carries exactly one
@@ -27,11 +27,16 @@ pub trait TrafficSource {
 pub struct CbrTrafficSource {
     bitrate_bps: f64,
     mcs: u8,
+    channel: PhyChannel,
 }
 impl CbrTrafficSource {
-    /// Bind the immutable per-job bitrate and MCS without emitting.
-    pub fn new(bitrate_bps: f64, mcs: u8) -> Self {
-        Self { bitrate_bps, mcs }
+    /// Bind the immutable per-job bitrate, MCS and channel without emitting.
+    pub fn new(bitrate_bps: f64, mcs: u8, channel: PhyChannel) -> Self {
+        Self {
+            bitrate_bps,
+            mcs,
+            channel,
+        }
     }
 }
 impl TrafficSource for CbrTrafficSource {
@@ -40,7 +45,7 @@ impl TrafficSource for CbrTrafficSource {
         let capacity_blocks: u64 = 1;
         (0..offered.min(capacity_blocks))
             .map(|_| PhyMessage {
-                channel: PhyChannel::Pdsch,
+                channel: self.channel,
                 mcs: self.mcs,
                 tbs,
                 payload: Vec::new(),

@@ -124,8 +124,8 @@ impl CoreScenarioFailure<'_> {
     /// The evaluation failure of the bound job's scenario identity.
     fn failure(&self) -> EvaluationFailure {
         use aestra_core::{
-            Antenna, ArrayLink, BudgetEvaluation, BudgetRadio, LinkBudget, Orientation, Panel,
-            Parameters, PositionedArray, Steering,
+            Antenna, ArrayLink, BudgetEvaluation, LinkBudget, Orientation, Panel, Parameters,
+            PositionedArray, Radio, Steering,
         };
         let parameters = Parameters::new(65.0, 65.0, 8.0, 30.0, 30.0);
         let antenna = |orientation: Orientation| Antenna::new(orientation, parameters.clone());
@@ -145,7 +145,7 @@ impl CoreScenarioFailure<'_> {
                 Steering::LocalBoresight,
             ),
         );
-        let cause = LinkBudget::new(link, BudgetRadio::new(46.0, 20e6, 30e3, 290.0, 7.0))
+        let cause = LinkBudget::new(link, Radio::new(46.0, 20e6, 30e3, 290.0, 7.0))
             .budget(&DiscardReport)
             .expect_err("a 5 m horizontal distance is outside the supported envelope");
         EvaluationFailure::Scenario(aestra_server::ScenarioEvaluationError::link(

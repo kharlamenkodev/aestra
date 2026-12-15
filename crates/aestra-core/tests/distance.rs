@@ -1,8 +1,8 @@
 //! Independent deterministic reference geometry and complete sweep checks.
 use aestra_core::{
-    Antenna, BudgetRadio, BudgetReport, DistanceError, DistanceEvaluation, DistanceGrid,
-    DistanceReport, DistanceResolution, DistanceSweep, DistanceTrack, LosBranch, Orientation,
-    Panel, Parameters, Steering, SweepEndpoint,
+    Antenna, BudgetReport, DistanceError, DistanceEvaluation, DistanceGrid, DistanceReport,
+    DistanceResolution, DistanceSweep, DistanceTrack, LosBranch, Orientation, Panel, Parameters,
+    Radio, Steering, SweepEndpoint,
 };
 use serde_json::{Value, json};
 
@@ -152,7 +152,7 @@ impl Trial {
             self.track.clone(),
             3.5e9,
             endpoints,
-            BudgetRadio::new(46.0, 20e6, 30e3, 290.0, 7.0),
+            Radio::new(46.0, 20e6, 30e3, 290.0, 7.0),
         )
     }
     fn field(&self, row: usize, path: &str) -> Value {

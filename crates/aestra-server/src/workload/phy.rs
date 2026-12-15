@@ -19,8 +19,8 @@ use super::NonfiniteValue;
 use crate::Failure;
 use crate::jobs::AdmissionError;
 use aestra_core::{
-    BlerCurve, BlerCurveRepository, CbrTrafficSource, CurveFamilies, DownlinkLoad, LinkBudget,
-    Node, PdschPhy, PhyChannel, PhyLayer, PhyMessage, Prng, Stack, TickEvaluation, Verdict,
+    BlerCurve, BlerCurveRepository, CbrTrafficSource, CurveFamilies, DataPhy, LinkBudget, Node,
+    PhyChannel, PhyLayer, PhyMessage, Prng, Stack, TickEvaluation, TrafficLoad, Verdict,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -233,7 +233,7 @@ impl ResolvedPhy {
                 (*ue_id).to_owned(),
                 Node::new(
                     ue_id,
-                    Stack::new(Box::new(PdschPhy::new(
+                    Stack::new(Box::new(DataPhy::new(
                         repository.clone(),
                         Box::new(Prng::for_node(self.seed, ue_id)),
                     ))),
@@ -244,12 +244,16 @@ impl ResolvedPhy {
             gnb: Node::new(
                 "gnb",
                 Stack::transmitting(
-                    Box::new(PdschPhy::new(
+                    Box::new(DataPhy::new(
                         repository,
                         Box::new(Prng::for_node(self.seed, "gnb")),
                     )),
-                    DownlinkLoad::new(
-                        Box::new(CbrTrafficSource::new(self.bitrate_bps, self.mcs)),
+                    TrafficLoad::new(
+                        Box::new(CbrTrafficSource::new(
+                            self.bitrate_bps,
+                            self.mcs,
+                            PhyChannel::Pdsch,
+                        )),
                         slot_s,
                         self.tbs,
                     ),

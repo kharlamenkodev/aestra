@@ -3,7 +3,7 @@ use super::{ArrayEndpoint, ArrayPattern, ArrayReference, SteeringInput};
 use crate::workload::ScalarObservation;
 use crate::workload::{AdmissionError, Evaluation, EvaluationFailure, Model};
 use aestra_core::{
-    ArrayLink, BudgetEvaluation, BudgetRadio, BudgetReport, InputValidity, LinkBudget, LosBranch,
+    ArrayLink, BudgetEvaluation, BudgetReport, InputValidity, LinkBudget, LosBranch,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -67,8 +67,8 @@ pub(in crate::workload) struct ResolvedRadio {
 }
 /// The JSON-boundary finiteness of one resolved shared radio: every resolved
 /// value must be representable in the persisted configuration. The accepted
-/// numeric envelope itself remains the core `BudgetRadio` validity contract
-/// checked by the worker preflight and evaluation.
+/// numeric envelope itself remains the core `aestra_core::Radio` validity
+/// contract checked by the worker preflight and evaluation.
 pub(in crate::workload) struct RadioFiniteness<'a> {
     radio: &'a ResolvedRadio,
 }
@@ -102,7 +102,7 @@ impl InputValidity for RadioFiniteness<'_> {
 impl ResolvedRadio {
     /// The shared-radio configuration validity of the resolved values.
     pub(in crate::workload) fn validity(&self) -> Result<(), aestra_core::BudgetError> {
-        aestra_core::BudgetRadio::new(
+        aestra_core::Radio::new(
             self.total_conducted_power_dbm,
             self.channel_bandwidth_hz,
             self.subcarrier_spacing_hz,
@@ -232,7 +232,7 @@ impl ScalarObservation for BudgetWorkload<'_> {
         let radio = Radio::new(self.input.radio.as_ref()).resolved();
         LinkBudget::new(
             link,
-            BudgetRadio::new(
+            aestra_core::Radio::new(
                 radio.total_conducted_power_dbm,
                 radio.channel_bandwidth_hz,
                 radio.subcarrier_spacing_hz,

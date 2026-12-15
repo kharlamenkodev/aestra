@@ -164,12 +164,12 @@ pub use propagation::{
     Carrier, LosBranch, LosDistance, LosError, LosGeometry, Propagation, UmaLos,
 };
 
-pub use array::{BudgetError, BudgetEvaluation, BudgetRadio, BudgetReport, LinkBudget};
+pub use array::{BudgetError, BudgetEvaluation, BudgetReport, LinkBudget, Radio};
 
 mod phy;
 pub use phy::{
-    BlerCurve, BlerCurveRepository, CbrTrafficSource, CurveFamilies, DownlinkLoad, DrawStream,
-    Node, PdschPhy, PhyChannel, PhyError, PhyLayer, PhyMessage, Prng, Stack, TickEvaluation,
+    BlerCurve, BlerCurveRepository, CbrTrafficSource, CurveFamilies, DataPhy, DrawStream, Node,
+    PhyChannel, PhyError, PhyLayer, PhyMessage, Prng, Stack, TickEvaluation, TrafficLoad,
     TrafficSource, Verdict,
 };
 

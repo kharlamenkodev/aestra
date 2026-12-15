@@ -1,7 +1,7 @@
 //! Independent 70-digit budget fixtures through the public standalone core boundary.
 use aestra_core::{
-    Antenna, ArrayLink, BudgetError, BudgetEvaluation, BudgetRadio, BudgetReport, Direction,
-    LinkBudget, LosBranch, Orientation, Panel, Parameters, PositionedArray, Steering,
+    Antenna, ArrayLink, BudgetError, BudgetEvaluation, BudgetReport, Direction, LinkBudget,
+    LosBranch, Orientation, Panel, Parameters, PositionedArray, Radio, Steering,
 };
 use serde_json::Value;
 
@@ -77,7 +77,7 @@ impl Scenario {
                 self.endpoint("gnb", 4, Steering::Geometric),
                 self.endpoint("ue", 1, Steering::LocalBoresight),
             ),
-            BudgetRadio::new(
+            Radio::new(
                 r["total_conducted_power_dbm"].as_f64().unwrap_or(46.0),
                 r["channel_bandwidth_hz"].as_f64().unwrap_or(20e6),
                 r["subcarrier_spacing_hz"].as_f64().unwrap_or(30e3),
@@ -856,7 +856,7 @@ impl Rejection {
                 Steering::LocalBoresight,
             ),
         );
-        match LinkBudget::new(link, BudgetRadio::new(p, b, s, t, n)).budget(self) {
+        match LinkBudget::new(link, Radio::new(p, b, s, t, n)).budget(self) {
             Ok(report) => report,
             Err(e) => e.to_string(),
         }
@@ -882,7 +882,7 @@ impl BudgetReport for Rejection {
 fn rejects_excessive_conducted_power() {
     assert_eq!(
         Rejection::new([101.0, 20e6, 30e3, 290.0, 7.0]).cause(),
-        "radio: total_conducted_power_dbm: observed 101, expected finite [-100, 100]",
+        "radio: tx_power_dbm: observed 101, expected finite [-100, 100]",
         "retain rejected radio field and observed cause"
     );
 }
@@ -909,7 +909,7 @@ fn rejects_zero_temperature() {
 fn rejects_negative_noise_figure() {
     assert_eq!(
         Rejection::new([46.0, 20e6, 30e3, 290.0, -1.0]).cause(),
-        "radio: ue_noise_figure_db: observed -1, expected finite [0, 40]",
+        "radio: rx_noise_figure_db: observed -1, expected finite [0, 40]",
         "retain rejected radio field and observed cause"
     );
 }
@@ -918,7 +918,7 @@ fn rejects_negative_noise_figure() {
 fn rejects_nonfinite_power() {
     assert_eq!(
         Rejection::new([f64::NAN, 20e6, 30e3, 290.0, 7.0]).cause(),
-        "radio: total_conducted_power_dbm: observed NaN, expected finite [-100, 100]",
+        "radio: tx_power_dbm: observed NaN, expected finite [-100, 100]",
         "retain rejected radio field and observed cause"
     );
 }

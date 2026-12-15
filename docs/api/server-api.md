@@ -207,7 +207,7 @@ link-budget model, resolving both endpoints' antenna/panel state from the
 scenario nodes and both endpoints' poses from the tick frame — every frame
 carries the complete position and orientation of every declared node,
 stationary nodes included — and running the accepted `ArrayLink` +
-`LinkBudget` + `BudgetRadio` composition once per UE. A fresh link is
+`LinkBudget` + `Radio` composition once per UE. A fresh link is
 positioned and steered for every observation: gNodeB steering is automatic
 geometric tracking toward the selected UE, the UE stays `local-boresight` with
 its own antenna configuration, and the full configured conducted power is used

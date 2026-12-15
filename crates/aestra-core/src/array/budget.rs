@@ -3,34 +3,40 @@ use crate::{InputValidity, InvalidInput, LosBranch, LosError, Propagation};
 
 /// Aggregate radio assumptions; bandwidth is the common rectangular signal/noise passband.
 #[derive(Clone)]
-pub struct BudgetRadio {
-    power: f64,
+pub struct Radio {
+    tx_power_dbm: f64,
     bandwidth: f64,
     scs: f64,
     temperature: f64,
-    figure: f64,
+    rx_noise_figure_db: f64,
 }
-impl BudgetRadio {
-    /// Bind total conducted dBm, bandwidth Hz, metadata SCS Hz, source kelvin and UE NF dB.
-    pub fn new(power: f64, bandwidth: f64, scs: f64, temperature: f64, figure: f64) -> Self {
+impl Radio {
+    /// Bind transmit power dBm, bandwidth Hz, metadata SCS Hz, source kelvin and receiver NF dB.
+    pub fn new(
+        tx_power_dbm: f64,
+        bandwidth: f64,
+        scs: f64,
+        temperature: f64,
+        rx_noise_figure_db: f64,
+    ) -> Self {
         Self {
-            power,
+            tx_power_dbm,
             bandwidth,
             scs,
             temperature,
-            figure,
+            rx_noise_figure_db,
         }
     }
 }
 
-impl InputValidity for BudgetRadio {
+impl InputValidity for Radio {
     type Error = BudgetError;
     fn validity(&self) -> Result<(), Self::Error> {
         for (field, value, minimum, maximum) in [
-            ("total_conducted_power_dbm", self.power, -100.0, 100.0),
+            ("tx_power_dbm", self.tx_power_dbm, -100.0, 100.0),
             ("channel_bandwidth_hz", self.bandwidth, 1e6, 400e6),
             ("source_temperature_k", self.temperature, 1.0, 2000.0),
-            ("ue_noise_figure_db", self.figure, 0.0, 40.0),
+            ("rx_noise_figure_db", self.rx_noise_figure_db, 0.0, 40.0),
         ] {
             if !value.is_finite() || !(minimum..=maximum).contains(&value) {
                 return Err(BudgetError::Radio(InvalidInput {
@@ -47,23 +53,23 @@ impl InputValidity for BudgetRadio {
         Ok(())
     }
 }
-impl BudgetRadio {
+impl Radio {
     fn noise_w(&self) -> Result<f64, BudgetError> {
         self.validity()?;
         Ok(1.380649e-23
             * self.bandwidth
-            * (self.temperature + 290.0 * (10.0_f64.powf(self.figure / 10.0) - 1.0)))
+            * (self.temperature + 290.0 * (10.0_f64.powf(self.rx_noise_figure_db / 10.0) - 1.0)))
     }
 }
 
 /// A static outdoor link whose antenna and propagation geometry share the same centers.
 pub struct LinkBudget {
     link: ArrayLink,
-    radio: BudgetRadio,
+    radio: Radio,
 }
 impl LinkBudget {
     /// Bind the accepted antenna link and aggregate radio assumptions.
-    pub fn new(link: ArrayLink, radio: BudgetRadio) -> Self {
+    pub fn new(link: ArrayLink, radio: Radio) -> Self {
         Self { link, radio }
     }
 }
@@ -119,7 +125,7 @@ impl BudgetEvaluation for LinkBudget {
             }
             gains[i] = [elements[i][2], array, elements[i][2] + 10.0 * array.log10()];
         }
-        let received_dbm = self.radio.power + gains[0][2] + gains[1][2] - loss;
+        let received_dbm = self.radio.tx_power_dbm + gains[0][2] + gains[1][2] - loss;
         let received_w = 10.0_f64.powf((received_dbm - 30.0) / 10.0);
         if !received_w.is_normal() {
             return Err(BudgetError::Representation("received_signal_w", received_w));

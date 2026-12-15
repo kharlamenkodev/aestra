@@ -249,7 +249,7 @@ pub use sweep::{
 };
 
 mod budget;
-pub use budget::{BudgetError, BudgetEvaluation, BudgetRadio, BudgetReport, LinkBudget};
+pub use budget::{BudgetError, BudgetEvaluation, BudgetReport, LinkBudget, Radio};
 
 pub use sweep::{
     DistanceError, DistanceEvaluation, DistanceGrid, DistanceReport, DistanceResolution,

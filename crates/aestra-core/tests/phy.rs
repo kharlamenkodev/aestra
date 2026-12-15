@@ -1,9 +1,9 @@
 //! PHY stack, channel-aware BLER lookup, seeded verdict, and CBR load contracts.
 use aestra_core::{
-    Antenna, ArrayLink, BlerCurve, BlerCurveRepository, BudgetRadio, CbrTrafficSource,
-    CurveFamilies, DownlinkLoad, DrawStream, LinkBudget, Node, Orientation, Panel, Parameters,
-    PdschPhy, PhyChannel, PhyError, PhyLayer, PhyMessage, PositionedArray, Prng, Stack, Steering,
-    TickEvaluation, TrafficSource, Verdict,
+    Antenna, ArrayLink, BlerCurve, BlerCurveRepository, CbrTrafficSource, CurveFamilies, DataPhy,
+    DrawStream, LinkBudget, Node, Orientation, Panel, Parameters, PhyChannel, PhyError, PhyLayer,
+    PhyMessage, PositionedArray, Prng, Radio, Stack, Steering, TickEvaluation, TrafficLoad,
+    TrafficSource, Verdict,
 };
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -71,8 +71,8 @@ impl Receiver {
     fn new(seed: u64) -> Self {
         Self { seed }
     }
-    fn phy(&self) -> PdschPhy {
-        PdschPhy::new(
+    fn phy(&self) -> DataPhy {
+        DataPhy::new(
             Arc::new(CommittedCurves::repository()),
             Box::new(Prng::new(self.seed)),
         )
@@ -334,7 +334,7 @@ impl DrawStream for FixedDraw {
 
 #[test]
 fn errors_when_the_draw_falls_below_the_bler() {
-    let mut phy = PdschPhy::new(
+    let mut phy = DataPhy::new(
         Arc::new(CommittedCurves::repository()),
         Box::new(FixedDraw::new(0.4)),
     );
@@ -349,7 +349,7 @@ fn errors_when_the_draw_falls_below_the_bler() {
 
 #[test]
 fn delivers_when_the_draw_reaches_the_bler() {
-    let mut phy = PdschPhy::new(
+    let mut phy = DataPhy::new(
         Arc::new(CommittedCurves::repository()),
         Box::new(FixedDraw::new(0.6)),
     );
@@ -376,7 +376,7 @@ fn demux_routes_a_pdsch_tag_to_the_pdsch_handler() {
 }
 
 #[test]
-fn demux_rejects_a_non_pdsch_tag_before_any_lookup() {
+fn demux_rejects_an_unknown_channel() {
     assert_eq!(
         Receiver::new(1).verdict(
             &PhyMessage {
@@ -388,7 +388,8 @@ fn demux_rejects_a_non_pdsch_tag_before_any_lookup() {
             5.0,
         ),
         Err(PhyError::UnknownChannel(PhyChannel::Pdcch)),
-        "a non-PDSCH tag must be rejected as a channel, not as a lookup miss"
+        "a channel without a generated family must be rejected as an unknown channel \
+         before its MCS or TBS is checked"
     );
 }
 
@@ -415,7 +416,7 @@ impl Load {
         Self { bitrate_bps }
     }
     fn source(&self) -> CbrTrafficSource {
-        CbrTrafficSource::new(self.bitrate_bps, 3)
+        CbrTrafficSource::new(self.bitrate_bps, 3, PhyChannel::Pdsch)
     }
     fn blocks(&self) -> Vec<PhyMessage> {
         self.source().blocks_for_tick(0, Self::SLOT_S, Self::TBS)
@@ -425,17 +426,17 @@ impl Load {
             "gnb",
             Stack::transmitting(
                 Box::new(MarkingPhy::new(Receiver::new(1).phy())),
-                DownlinkLoad::new(Box::new(self.source()), Self::SLOT_S, Self::TBS),
+                TrafficLoad::new(Box::new(self.source()), Self::SLOT_S, Self::TBS),
             ),
         )
     }
 }
 
 struct MarkingPhy {
-    inner: PdschPhy,
+    inner: DataPhy,
 }
 impl MarkingPhy {
-    fn new(inner: PdschPhy) -> Self {
+    fn new(inner: DataPhy) -> Self {
         Self { inner }
     }
 }
@@ -467,7 +468,7 @@ fn idle_link() -> LinkBudget {
             endpoint([0.0, 0.0, 10.0], Steering::Geometric),
             endpoint([100.0, 0.0, 1.5], Steering::LocalBoresight),
         ),
-        BudgetRadio::new(43.0, 20e6, 30_000.0, 290.0, 7.0),
+        Radio::new(43.0, 20e6, 30_000.0, 290.0, 7.0),
     )
 }
 
@@ -493,6 +494,21 @@ fn cbr_emits_a_whole_block_at_capacity() {
         }],
         "a bitrate just above one block per slot must emit exactly one \
          whole PDSCH-tagged transport block at the configured MCS and TBS"
+    );
+}
+
+#[test]
+fn cbr_source_emits_the_configured_channel() {
+    assert_eq!(
+        CbrTrafficSource::new(1_100_000.0, 3, PhyChannel::Pusch).blocks_for_tick(0, 0.001, 1024),
+        vec![PhyMessage {
+            channel: PhyChannel::Pusch,
+            mcs: 3,
+            tbs: 1024,
+            payload: vec![],
+        }],
+        "a CBR source constructed for PUSCH must emit a PUSCH-tagged transport block at the \
+         configured MCS and TBS, never a hardcoded PDSCH tag"
     );
 }
 

@@ -1,8 +1,8 @@
 //! The reusable immutable-input validity contract and the invalid-input
 //! reporter: the same support behavior the numerical evaluation paths call.
 use aestra_core::{
-    BudgetError, BudgetRadio, Carrier, InputValidity, InvalidInputReport, InvalidInputReporting,
-    LosError, Panel, Parameters,
+    BudgetError, Carrier, InputValidity, InvalidInputReport, InvalidInputReporting, LosError,
+    Panel, Parameters, Radio,
 };
 
 /// One bound element-parameter validity case.
@@ -62,31 +62,37 @@ impl PanelValidity {
 
 /// One bound shared-radio validity case.
 struct RadioValidity {
-    power: f64,
+    tx_power_dbm: f64,
     bandwidth: f64,
     scs: f64,
     temperature: f64,
-    figure: f64,
+    rx_noise_figure_db: f64,
 }
 impl RadioValidity {
     /// Bind the five resolved radio values without checking them.
-    fn new(power: f64, bandwidth: f64, scs: f64, temperature: f64, figure: f64) -> Self {
+    fn new(
+        tx_power_dbm: f64,
+        bandwidth: f64,
+        scs: f64,
+        temperature: f64,
+        rx_noise_figure_db: f64,
+    ) -> Self {
         Self {
-            power,
+            tx_power_dbm,
             bandwidth,
             scs,
             temperature,
-            figure,
+            rx_noise_figure_db,
         }
     }
     /// The core validity verdict of the bound radio.
     fn verdict(&self) -> Result<(), BudgetError> {
-        BudgetRadio::new(
-            self.power,
+        Radio::new(
+            self.tx_power_dbm,
             self.bandwidth,
             self.scs,
             self.temperature,
-            self.figure,
+            self.rx_noise_figure_db,
         )
         .validity()
     }
@@ -259,6 +265,43 @@ fn rejects_a_nonfinite_radio_value() {
             Err(BudgetError::Radio(..))
         ),
         "a nonfinite radio value must keep its typed radio cause"
+    );
+}
+
+#[test]
+fn rejects_a_non_finite_transmit_power() {
+    assert_eq!(
+        RadioValidity::new(f64::NAN, 20e6, 30000.0, 290.0, 7.0)
+            .verdict()
+            .expect_err("a non-finite transmit power must be rejected")
+            .to_string(),
+        "radio: tx_power_dbm: observed NaN, expected finite [-100, 100]",
+        "a non-finite transmit power must be rejected under the renamed tx_power_dbm label"
+    );
+}
+
+#[test]
+fn rejects_a_negative_receive_noise_figure() {
+    assert_eq!(
+        RadioValidity::new(46.0, 20e6, 30000.0, 290.0, -1.0)
+            .verdict()
+            .expect_err("a negative receive noise figure must be rejected")
+            .to_string(),
+        "radio: rx_noise_figure_db: observed -1, expected finite [0, 40]",
+        "an out-of-range receive noise figure must be rejected under the renamed \
+         rx_noise_figure_db label"
+    );
+}
+
+#[test]
+fn rejects_a_non_finite_receive_noise_figure() {
+    assert_eq!(
+        RadioValidity::new(46.0, 20e6, 30000.0, 290.0, f64::NAN)
+            .verdict()
+            .expect_err("a non-finite receive noise figure must be rejected")
+            .to_string(),
+        "radio: rx_noise_figure_db: observed NaN, expected finite [0, 40]",
+        "a non-finite receive noise figure must be rejected under the renamed rx_noise_figure_db label"
     );
 }
 

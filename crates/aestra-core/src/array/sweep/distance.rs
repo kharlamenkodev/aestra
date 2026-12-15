@@ -1,5 +1,5 @@
 use super::{ArrayLink, GridError, SweepEndpoint};
-use crate::{ArrayResponse, BudgetError, BudgetEvaluation, BudgetRadio, BudgetReport, LinkBudget};
+use crate::{ArrayResponse, BudgetError, BudgetEvaluation, BudgetReport, LinkBudget, Radio};
 
 /// A bounded, inclusive horizontal count grid in metres.
 #[derive(Clone)]
@@ -112,7 +112,7 @@ pub struct DistanceSweep {
     track: DistanceTrack,
     carrier: f64,
     endpoints: [SweepEndpoint; 2],
-    radio: BudgetRadio,
+    radio: Radio,
 }
 impl DistanceSweep {
     /// Bind grid, track, carrier Hz, `[gNodeB, UE]` antennas and aggregate radio assumptions.
@@ -121,7 +121,7 @@ impl DistanceSweep {
         track: DistanceTrack,
         carrier: f64,
         endpoints: [SweepEndpoint; 2],
-        radio: BudgetRadio,
+        radio: Radio,
     ) -> Self {
         Self {
             grid,
