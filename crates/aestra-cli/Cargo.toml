@@ -21,7 +21,7 @@ path = "tests/smoke/main.rs"
 
 [dependencies]
 clap.workspace = true
-aestra-server = { path = "../aestra-server", version = "0.1.0" }
+aestra-server = { path = "../aestra-server", version = "0.2.0" }
 serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true

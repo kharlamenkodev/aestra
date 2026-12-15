@@ -7,7 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-aestra-core = { path = "../aestra-core", version = "0.1.0" }
+aestra-core = { path = "../aestra-core", version = "0.2.0" }
 serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
