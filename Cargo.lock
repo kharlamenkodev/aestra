@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "aestra-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "aestra-server",
  "clap",
@@ -20,14 +20,14 @@ dependencies = [
 
 [[package]]
 name = "aestra-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "aestra-server"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "aestra-core",
  "rustix",
