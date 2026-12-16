@@ -3,11 +3,12 @@
 //! A spec's field references and filter expressions are validated against the
 //! catalog before anything renders: an unknown field is rejected by name, a
 //! dimension never lands on an axis, a measure never filters by equality or
-//! groups a series, and filters compose with logical `&&`. The bound spec is
-//! the renderer-facing view: field keys stay as written, and every axis title
-//! carries its field's `[unit]` so the plot stays interpretable without a
-//! schema lookup. This module depends on neither the renderer nor the
-//! numerical engine.
+//! groups a series, and filters compose with logical `&&`. A spec may be a
+//! single mark or a `layer` of marks, each validated against the catalog. The
+//! bound spec is the renderer-facing view: field keys stay as written, and
+//! every axis title carries its field's `[unit]` so the plot stays
+//! interpretable without a schema lookup. This module depends on neither the
+//! renderer nor the numerical engine.
 
 use serde_json::{Map, Value};
 
@@ -44,12 +45,33 @@ pub(crate) fn bind_spec(
     rows: &[Vec<String>],
 ) -> Result<BoundSpec, Failure> {
     let mut bound = spec.clone();
-    defaulted_grouping(&mut bound, catalog, rows)?;
-    bind_axis_titles(&mut bound, catalog)?;
-    validated_field_references(&bound, catalog)?;
-    validated_grouping(&bound, catalog)?;
+    if bound.get("layer").is_some() {
+        bind_layered(&mut bound, catalog)?;
+    } else {
+        defaulted_grouping(&mut bound, catalog, rows)?;
+        bind_axis_titles(&mut bound, catalog)?;
+        validated_field_references(&bound, catalog)?;
+        validated_grouping(&bound, catalog)?;
+    }
     validated_filters(&bound, catalog)?;
     Ok(BoundSpec { spec: bound })
+}
+
+/// Validate a layered spec: each layer is a single-mark sub-spec whose `x` and
+/// `y` are known measures. A layered spec carries no top-level `encoding`, so
+/// the single-mark defaulting is skipped; the author controls grouping. The
+/// shared `transform` filters still validate at the top level.
+fn bind_layered(spec: &mut Value, catalog: &FieldCatalog) -> Result<(), Failure> {
+    let layers = spec
+        .get_mut("layer")
+        .and_then(Value::as_array_mut)
+        .ok_or_else(|| Failure::from("plot spec's `layer` must be an array"))?;
+    for layer in layers {
+        bind_axis_titles(layer, catalog)?;
+        validated_field_references(layer, catalog)?;
+        validated_grouping(layer, catalog)?;
+    }
+    Ok(())
 }
 
 /// Bind raw result rows to JSON objects keyed by field key, the row view the
@@ -172,13 +194,26 @@ fn validated_channel_fields(
 }
 
 /// Validate the `color` and `detail` grouping channels against the catalog.
+///
+/// A grouping channel must bind a known dimension, or carry a constant
+/// (`value`/`datum`) with no field so a layer can colour one series without a
+/// dimension to group by.
 fn validated_grouping(spec: &Value, catalog: &FieldCatalog) -> Result<(), Failure> {
     let Some(encoding) = spec.get("encoding") else {
         return Err(Failure::from("plot spec lacks an `encoding` object"));
     };
     for channel in GROUP_CHANNELS {
         if let Some(channel_spec) = encoding.get(channel) {
-            let field = known_field(channel_spec, channel, catalog)?;
+            let Some(key) = channel_spec.get("field").and_then(Value::as_str) else {
+                continue;
+            };
+            let field = catalog
+                .fields
+                .iter()
+                .find(|field| field.key == key)
+                .ok_or_else(|| {
+                    Failure::from(format!("plot spec references unknown field: {key}"))
+                })?;
             if field.kind != FieldKind::Dimension {
                 return Err(format!(
                     "plot spec groups by the measure `{}`; only dimensions split a series",

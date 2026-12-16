@@ -176,6 +176,60 @@ fn rejects_measure_as_a_grouping_channel() {
 }
 
 #[test]
+fn binds_a_layered_spec_with_constant_series_colours() {
+    let layered = json!({
+        "layer": [
+            {
+                "mark": { "type": "line" },
+                "encoding": {
+                    "x": { "field": "horizontal_distance", "type": "quantitative" },
+                    "y": { "field": "snr", "type": "quantitative" },
+                    "color": { "datum": "offered" }
+                }
+            },
+            {
+                "mark": { "type": "line" },
+                "encoding": {
+                    "x": { "field": "horizontal_distance", "type": "quantitative" },
+                    "y": { "field": "snr", "type": "quantitative" },
+                    "color": { "value": "#2E86C1" }
+                }
+            }
+        ],
+        "transform": [{ "filter": "datum.ue_id == 'ue_1'" }]
+    });
+    let bound = bind_spec(&layered, &catalog(), &[]).expect("a layered spec must bind");
+    assert_eq!(
+        bound.spec["layer"][1]["encoding"]["x"]["title"].as_str(),
+        Some("horizontal_distance [m]"),
+        "each layer's x axis must gain its unit-bearing title"
+    );
+}
+
+#[test]
+fn rejects_a_measure_as_a_layered_grouping_field() {
+    let layered = json!({
+        "layer": [
+            {
+                "mark": { "type": "line" },
+                "encoding": {
+                    "x": { "field": "horizontal_distance", "type": "quantitative" },
+                    "y": { "field": "snr", "type": "quantitative" },
+                    "color": { "field": "snr", "type": "nominal" }
+                }
+            }
+        ]
+    });
+    assert_eq!(
+        bind_spec(&layered, &catalog(), &[])
+            .expect_err("a measure in a layered grouping must not bind")
+            .to_string(),
+        "plot spec groups by the measure `snr`; only dimensions split a series",
+        "a layered color channel must still reject a measure field"
+    );
+}
+
+#[test]
 fn rejects_equality_filter_on_a_measure() {
     let misplaced = json!({
         "encoding": {
