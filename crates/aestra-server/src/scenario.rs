@@ -266,16 +266,16 @@ impl ScenarioCatalog {
                     id: "move-away",
                     label: "Move Away",
                     description: "A UE moves away from a fixed gNodeB along the x-axis; \
-                                   the SNR falls as distance grows.",
-                    tags: vec!["timeline", "uma-los", "move-away"],
+                                   downlink and uplink SNR fall as distance grows.",
+                    tags: vec!["timeline", "uma-los", "move-away", "uplink"],
                     text: include_str!("../../../docs/science/reference/scenario/evaluation.toml"),
                 },
                 ScenarioDefinition {
                     id: "perpendicular-crossing",
                     label: "Perpendicular Crossing",
                     description: "A UE crosses the gNodeB boresight perpendicularly along \
-                                   the y-axis; the SNR peaks at the closest approach.",
-                    tags: vec!["timeline", "uma-los", "boresight-crossing"],
+                                   the y-axis; downlink and uplink SNR peak at the closest approach.",
+                    tags: vec!["timeline", "uma-los", "boresight-crossing", "uplink"],
                     text: include_str!(
                         "../../../docs/examples/boresight-crossing/boresight-crossing.toml"
                     ),
@@ -284,18 +284,20 @@ impl ScenarioCatalog {
                     id: "two-ue",
                     label: "Two UEs",
                     description: "One UE moves away from a fixed gNodeB while a second UE \
-                                   stays stationary; each link is evaluated independently \
-                                   at full configured power.",
-                    tags: vec!["timeline", "uma-los", "multi-ue"],
+                                   stays stationary; each downlink and uplink link is evaluated \
+                                   independently at full configured power.",
+                    tags: vec!["timeline", "uma-los", "multi-ue", "uplink"],
                     text: include_str!("../../../docs/science/reference/two-ue/evaluation.toml"),
                 },
                 ScenarioDefinition {
                     id: "throughput-falloff",
                     label: "Throughput Falloff",
-                    description: "A UE moves away from a fixed gNodeB at a full one-block-per-slot \
-                                   downlink load; the delivered goodput falls from 6.1 Mbps to \
-                                   zero as the link SNR crosses the MCS 28 BLER threshold.",
-                    tags: vec!["timeline", "uma-los", "throughput", "pdsch"],
+                    description: "A UE moves away from a fixed gNodeB under a full one-block-per-slot \
+                                   downlink load; the uplink is configured at 1 Mbps, below one \
+                                   whole block per slot, so no uplink blocks are offered while the \
+                                   delivered downlink goodput falls from 6.1 Mbps to zero across \
+                                   the MCS 28 BLER threshold.",
+                    tags: vec!["timeline", "uma-los", "throughput", "pdsch", "uplink"],
                     text: include_str!(
                         "../../../docs/science/reference/throughput-falloff/evaluation.toml"
                     ),

@@ -186,11 +186,11 @@ Result CSVs from the Project filesystem.
 
 ## Future direction
 
-Downlink-only operation is a limitation of the current version, not the permanent identity of
-Aestra. Planned directions include **uplink** operation, **broader 3GPP network functions**, and
-**richer propagation** (such as NLOS and stochastic channel behavior). These are research and
-development directions only: no delivery dates, full 3GPP conformance, or official calibration are
-claimed.
+Planned directions include **broader 3GPP network functions**, **richer propagation** (such as NLOS
+and stochastic channel behavior), **PDCCH/PUCCH control channels**, the **DFT-s-OFDM uplink
+waveform**, **uplink power control**, and the **MAC/RLC/PDCP protocol stack**. These are research
+and development directions only: no delivery dates, full 3GPP conformance, or official calibration
+are claimed.
 
 ## Development and contribution
 
@@ -205,11 +205,11 @@ mise run test:smoke                     # quick real-executable readiness checks
 mise run ci                             # complete mandatory local gate (all 18 stages, incl. coverage)
 ```
 
-| Crate           | Responsibility                                                                                           |
-| --------------- | -------------------------------------------------------------------------------------------------------- |
-| `aestra-core`   | Numerical engine: antenna element/array response, orientation, UMa LOS path loss, link budget, PDSCH PHY |
-| `aestra-server` | Shared-server lifecycle, discovery, HTTP API, Project registration, and Job/Result persistence           |
-| `aestra-cli`    | The `aestra` executable: Project/Catalog/Job commands, offline `plot`                                    |
+| Crate           | Responsibility                                                                                          |
+| --------------- | ------------------------------------------------------------------------------------------------------- |
+| `aestra-core`   | Numerical engine: antenna element/array response, orientation, UMa LOS path loss, link budget, data PHY |
+| `aestra-server` | Shared-server lifecycle, discovery, HTTP API, Project registration, and Job/Result persistence          |
+| `aestra-cli`    | The `aestra` executable: Project/Catalog/Job commands, offline `plot`                                   |
 
 Packages are private (`publish = false`). The implemented HTTP contract is documented in
 [server-api.md](docs/api/server-api.md) and [openapi.yaml](docs/api/openapi.yaml). Visual identity,
