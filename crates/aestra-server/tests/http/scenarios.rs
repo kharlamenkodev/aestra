@@ -896,38 +896,42 @@ impl LaunchedTwoUeRun {
             rows: job.csv().observed()?.rows().to_vec(),
         })
     }
-    /// The per-sample maximum absolute dB error of this run against the
-    /// committed independent reference, one entry per reference observation.
+    /// The per-sample maximum absolute dB error of this run across both
+    /// directions of the committed independent reference, one entry per sample.
     fn reference_errors(&self, reference: &TwoUeReference) -> Result<Vec<f64>, Failure> {
         reference
             .observations
             .iter()
             .map(|sample| {
-                let ordinal = (sample["tick"].as_u64().ok_or("reference tick missing")?
+                let downlink = (sample["tick"].as_u64().ok_or("reference tick missing")?
                     * TWO_UE_COUNT
                     + u64::from(sample["ue_id"].as_str() == Some("ue_2")))
                     * 2;
-                let row = self
-                    .rows
-                    .get(usize::try_from(ordinal)?)
-                    .ok_or("reference sample row missing")?;
-                let observed_snr = row["snr_db"].as_f64().ok_or("observed snr_db missing")?;
-                let observed_loss = row["propagation_path_loss_db"]
-                    .as_f64()
-                    .ok_or("observed path loss missing")?;
-                let reference_snr = sample["expected"]["snr_db"]
-                    .as_str()
-                    .ok_or("reference snr_db missing")?
-                    .parse::<f64>()
-                    .map_err(|_| "reference snr_db must be decimal".to_owned())?;
-                let reference_loss = sample["expected"]["path_loss_db"]
-                    .as_str()
-                    .ok_or("reference path loss missing")?
-                    .parse::<f64>()
-                    .map_err(|_| "reference path loss must be decimal".to_owned())?;
-                Ok((observed_snr - reference_snr)
-                    .abs()
-                    .max((observed_loss - reference_loss).abs()))
+                let mut worst = 0.0_f64;
+                for (offset, key) in [(0, "expected"), (1, "uplink_expected")] {
+                    let row = self
+                        .rows
+                        .get(usize::try_from(downlink + offset)?)
+                        .ok_or("reference sample row missing")?;
+                    let observed_snr = row["snr_db"].as_f64().ok_or("observed snr_db missing")?;
+                    let observed_loss = row["propagation_path_loss_db"]
+                        .as_f64()
+                        .ok_or("observed path loss missing")?;
+                    let reference_snr = sample[key]["snr_db"]
+                        .as_str()
+                        .ok_or("reference snr_db missing")?
+                        .parse::<f64>()
+                        .map_err(|_| "reference snr_db must be decimal".to_owned())?;
+                    let reference_loss = sample[key]["path_loss_db"]
+                        .as_str()
+                        .ok_or("reference path loss missing")?
+                        .parse::<f64>()
+                        .map_err(|_| "reference path loss must be decimal".to_owned())?;
+                    worst = worst
+                        .max((observed_snr - reference_snr).abs())
+                        .max((observed_loss - reference_loss).abs());
+                }
+                Ok(worst)
             })
             .collect()
     }
@@ -953,8 +957,8 @@ fn matches_the_committed_two_ue_independent_reference_samples() {
         .expect("compare every sample with the committed reference");
     assert!(
         errors.iter().all(|error| *error <= REFERENCE_TOLERANCE_DB),
-        "all six committed reference samples must agree within {REFERENCE_TOLERANCE_DB} dB; \
-         observed absolute errors {errors:?} dB"
+        "all six committed reference samples in both directions must agree within \
+         {REFERENCE_TOLERANCE_DB} dB; observed absolute errors {errors:?} dB"
     );
 }
 

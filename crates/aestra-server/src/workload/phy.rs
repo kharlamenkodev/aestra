@@ -9,8 +9,9 @@
 //! their core tick-simulation contract. The seeded draw is deterministic given
 //! the recorded seeds: the UE's PDSCH receive half draws from its per-node
 //! stream derived from the downlink seed and node identity, and the gNodeB's
-//! PUSCH receive half draws from the gNB stream derived from the uplink seed,
-//! so a re-run reproduces the identical verdicts from the recorded seeds.
+//! PUSCH receive half for each UE draws from a per-link stream derived from
+//! the uplink seed and the `(gnb, ue_id)` endpoint pair, so a re-run
+//! reproduces the identical verdicts from the recorded seeds.
 //!
 //! A BLER lookup outside the generated curve grid is a rejected lookup, never
 //! a fabricated verdict: the core `PhyError` propagates and fails the job, so
@@ -273,11 +274,12 @@ impl DirectionalResolvedPhy {
         })
     }
     /// Construct the job's full-duplex node ensemble: the gNodeB node emits
-    /// PDSCH from its downlink load and receives PUSCH on the gNodeB draw
-    /// stream derived from the uplink seed; each UE node emits PUSCH from its
-    /// own uplink load and receives PDSCH on its per-node stream derived from
-    /// the downlink seed. Transmit halves never draw, so each node's single
-    /// receive stream stays untouched by the opposite direction.
+    /// PDSCH from its downlink load; each UE node emits PUSCH from its own
+    /// uplink load and receives PDSCH on its per-node stream derived from the
+    /// downlink seed; and the gNodeB receives each UE's PUSCH on a dedicated
+    /// receive-only stack seeded per link from the uplink seed and the
+    /// `(gnb, ue_id)` endpoints. Transmit halves never draw, and no two UEs
+    /// share a gNodeB receive draw stream.
     pub(in crate::workload) fn drive(
         &self,
         curves: &PdschCurves,
@@ -286,6 +288,7 @@ impl DirectionalResolvedPhy {
     ) -> Result<PhyDrive, Failure> {
         let repository = curves.repository()?;
         let mut ue_nodes = BTreeMap::new();
+        let mut uplink_receivers = BTreeMap::new();
         for ue_id in ue_ids {
             ue_nodes.insert(
                 (*ue_id).to_owned(),
@@ -309,6 +312,16 @@ impl DirectionalResolvedPhy {
                     ),
                 ),
             );
+            uplink_receivers.insert(
+                (*ue_id).to_owned(),
+                Node::new(
+                    "gnb",
+                    Stack::new(Box::new(DataPhy::new(
+                        repository.clone(),
+                        Box::new(Prng::for_link(self.uplink.seed, "gnb", ue_id)),
+                    ))),
+                ),
+            );
         }
         Ok(PhyDrive {
             gnb: Node::new(
@@ -316,7 +329,7 @@ impl DirectionalResolvedPhy {
                 Stack::transmitting(
                     Box::new(DataPhy::new(
                         repository,
-                        Box::new(Prng::for_node(self.uplink.seed, "gnb")),
+                        Box::new(Prng::for_node(self.downlink.seed, "gnb")),
                     )),
                     TrafficLoad::new(
                         LinkDirection::Downlink,
@@ -331,6 +344,7 @@ impl DirectionalResolvedPhy {
                 ),
             ),
             ue_nodes,
+            uplink_receivers,
             downlink_tbs: self.downlink.tbs,
             uplink_tbs: self.uplink.tbs,
         })
@@ -338,13 +352,14 @@ impl DirectionalResolvedPhy {
 }
 
 /// The job-owned full-duplex node ensemble of one timeline evaluation: the
-/// gNodeB (downlink load plus PUSCH receive half) and one full-duplex node
-/// per UE (uplink load plus PDSCH receive half). The timeline drives it
-/// through explicit mutable calls at the tick loop; it never reaches into
-/// the stacks' layers.
+/// gNodeB (downlink load plus one PUSCH receive-only stack per UE link) and
+/// one full-duplex node per UE (uplink load plus PDSCH receive half). The
+/// timeline drives it through explicit mutable calls at the tick loop; it
+/// never reaches into the stacks' layers.
 pub(in crate::workload) struct PhyDrive {
     gnb: Node,
     ue_nodes: BTreeMap<String, Node>,
+    uplink_receivers: BTreeMap<String, Node>,
     downlink_tbs: u64,
     uplink_tbs: u64,
 }
@@ -385,9 +400,9 @@ impl PhyDrive {
     ) -> Result<PhyObservation, Failure> {
         self.receive_on(ue_id, LinkDirection::Downlink, blocks, snr_db)
     }
-    /// Run the gNodeB node's receive half on the uplink observation: every
-    /// PUSCH block this UE emitted is decided against the uplink budget SNR
-    /// on the gNodeB's own draw stream.
+    /// Run the gNodeB's receive half on the uplink observation: every PUSCH
+    /// block this UE emitted is decided against the uplink budget SNR on that
+    /// UE link's dedicated gNodeB draw stream.
     pub(in crate::workload) fn receive_ul(
         &mut self,
         ue_id: &str,
@@ -402,6 +417,15 @@ impl PhyDrive {
         self.ue_nodes.get_mut(ue_id).ok_or_else(|| -> Failure {
             format!("the PHY node ensemble has no node for UE {ue_id}").into()
         })
+    }
+    /// Borrow the gNodeB's receive-only stack for the bound UE link, or report
+    /// the missing ensemble entry as an operational failure.
+    fn uplink_receiver(&mut self, ue_id: &str) -> Result<&mut Node, Failure> {
+        self.uplink_receivers
+            .get_mut(ue_id)
+            .ok_or_else(|| -> Failure {
+                format!("the PHY node ensemble has no uplink receiver for UE {ue_id}").into()
+            })
     }
     /// Decide every received block on the receiving node's own draw stream,
     /// summing the direction's offered bits, delivered/errored counts and goodput.
@@ -421,10 +445,7 @@ impl PhyDrive {
             .ok_or("offered PHY bits overflow")?;
         let receiver = match direction {
             LinkDirection::Downlink => self.ue(ue_id)?,
-            LinkDirection::Uplink => {
-                self.ue(ue_id)?;
-                &mut self.gnb
-            }
+            LinkDirection::Uplink => self.uplink_receiver(ue_id)?,
         };
         let mut observation = PhyObservation::offered(offered);
         for block in blocks {

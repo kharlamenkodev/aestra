@@ -13,7 +13,9 @@ pub trait DrawStream {
 /// so a cloned or re-seeded stream replays the identical draw sequence.
 /// [`Prng::for_node`] derives one stream per node from the job seed and the
 /// node identity, keeping verdicts independent across nodes while the whole
-/// run stays reproducible from the recorded seed.
+/// run stays reproducible from the recorded seed. [`Prng::for_link`] derives
+/// one stream per directed link, keeping a shared receiver's verdicts
+/// independent across its transmitters.
 #[derive(Clone)]
 pub struct Prng {
     state: u64,
@@ -34,6 +36,13 @@ impl Prng {
             identity = (identity ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01B3);
         }
         Self::new(job_seed ^ identity)
+    }
+    /// Derive a stream for one receiver's view of one transmitter link, so the
+    /// gNodeB's uplink verdicts are independent per UE while the run reproduces
+    /// from `(job_seed, receiver_id, transmitter_id)`.
+    pub fn for_link(job_seed: u64, receiver: &str, transmitter: &str) -> Self {
+        let key = format!("{receiver}->{transmitter}");
+        Self::for_node(job_seed, &key)
     }
 }
 impl DrawStream for Prng {

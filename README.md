@@ -126,7 +126,7 @@ see [the science contracts](docs/science/) and [reference provenance](docs/scien
 | Link budget            | `Pr = Pt + Gt + Gr − PL`; thermal noise `N = k·B·(Tsource + Te)` with `Te = 290·(10^(NF/10) − 1)`; `SNR = Pr − N`. Defaults: 46 dBm conducted power, 20 MHz rectangular bandwidth, 290 K, 7 dB NF. Power [−100, 100] dBm, bandwidth [1, 400] MHz, NF [0, 40] dB. Not RSRP or SINR.                         |
 | Slot-aligned timelines | Bidirectional schema-3 timeline (`uma-los-timeline-v4`): tick-indexed slot frames (`t = i·0.0005 s` at 30 kHz SCS) with explicit per-tick node poses, global FIFO scheduling, cooperative cancellation, and persisted Project recovery.                                                                    |
 | Bidirectional links    | Every `(tick, ue_id)` emits a `downlink` row (gNodeB PDSCH, 46 dBm / 7 dB NF) and an `uplink` row (UE PUSCH, 23 dBm / 5 dB NF, geometric gNodeB receive steering) (`move-away`: 20 000 ticks → 40 000 rows; `two-ue`: 80 000 rows).                                                                        |
-| Multi-UE evaluation    | Independently evaluated UE links, each with its own gNodeB geometric steering at full configured power (`two-ue`: 20 000 ticks → 80 000 `(tick, ue_id, direction)` rows).                                                                                                                                  |
+| Multi-UE evaluation    | Independently evaluated UE links, each with its own gNodeB geometric steering at full configured power, own uplink load, and isolated per-link gNodeB receive draw stream (`two-ue`: 20 000 ticks → 80 000 `(tick, ue_id, direction)` rows).                                                               |
 | PDSCH / PUSCH BLER     | Offline-generated Sionna 2.2.0 LDPC AWGN curves (`pdsch-bler-v1`): TS 38.214 Table 5.1.3.1-1 MCS 3–28, TBS {1024, 2048, 3072} bit, −10…30 dB SNR grid (1 dB steps, linear interpolation in SNR; no cross-TBS interpolation). CP-OFDM PUSCH resolves to the PDSCH family; out-of-grid lookups are rejected. |
 | Traffic & goodput      | Per-direction constant-bitrate loads offering `floor(bitrate·slot/TBS)` whole blocks capped at one block per slot (e.g. 3072 bit / 0.5 ms = 6.144 Mbps), a per-direction seeded draw (`u < BLER` errors the block), and delivered `phy_goodput_bits`.                                                      |
 
@@ -172,8 +172,7 @@ Result CSVs from the Project filesystem.
 ## Current limitations
 
 - **Single-cell full-duplex links**, with **one gNodeB**; PUSCH reuses the PDSCH BLER family under
-  the documented CP-OFDM equivalence, and gNodeB uplink receive draws share one gNB stream in
-  multi-UE runs.
+  the documented CP-OFDM equivalence, and gNodeB uplink receive draws are isolated per UE link.
 - **Independent UE links:** UEs are not scheduled together, and there is no shared power budget,
   interference/SINR aggregation, HARQ, or multi-cell coordination.
 - **Fixed bundled Scenarios:** the four Catalog Scenarios have fixed parameters; arbitrary

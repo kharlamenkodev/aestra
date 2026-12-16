@@ -301,6 +301,49 @@ fn a_node_stream_reproduces_from_its_inputs() {
     );
 }
 
+/// One receiver's draw stream for a single transmitter link, derived from the
+/// job seed and the two endpoint identities.
+struct LinkStream {
+    seed: u64,
+    receiver: &'static str,
+    transmitter: &'static str,
+}
+impl LinkStream {
+    /// Bind the job seed and link endpoints without drawing.
+    fn new(seed: u64, receiver: &'static str, transmitter: &'static str) -> Self {
+        Self {
+            seed,
+            receiver,
+            transmitter,
+        }
+    }
+    /// The bit patterns of this link's first draws, exactly comparable.
+    fn draws(&self, count: usize) -> Vec<u64> {
+        let mut stream = Prng::for_link(self.seed, self.receiver, self.transmitter);
+        (0..count)
+            .map(|_| stream.next_uniform().to_bits())
+            .collect()
+    }
+}
+
+#[test]
+fn for_link_streams_are_isolated_per_transmitter() {
+    assert_ne!(
+        LinkStream::new(42, "gnb", "ue_1").draws(32),
+        LinkStream::new(42, "gnb", "ue_2").draws(32),
+        "one receiver's streams for two transmitters must not share a draw sequence"
+    );
+}
+
+#[test]
+fn for_link_streams_reproduce_from_their_inputs() {
+    assert_eq!(
+        LinkStream::new(42, "gnb", "ue_1").draws(32),
+        LinkStream::new(42, "gnb", "ue_1").draws(32),
+        "the same (seed, receiver, transmitter) inputs must replay identical draws"
+    );
+}
+
 #[test]
 fn seeded_draw_is_reproducible() {
     assert_eq!(

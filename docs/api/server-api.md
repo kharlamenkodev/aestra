@@ -211,7 +211,7 @@ node, stationary nodes included. For each `(tick, UE)` pair it runs a downlink
 `LinkBudget` (gNodeB 46 dBm conducted power, UE 7 dB noise figure; gNodeB emits
 PDSCH, the UE receives on its own per-node draw stream) and an uplink
 `LinkBudget` (UE 23 dBm conducted power, gNodeB 5 dB noise figure; the UE emits
-PUSCH, the gNodeB receives on its own draw stream). Every observation freshly
+its own PUSCH load, the gNodeB receives on that UE link's dedicated draw stream). Every observation freshly
 positions and steers the 4x4 gNodeB panel geometrically toward the selected UE
 while the 1x1 UE stays `local-boresight`; no steering state or power division is
 shared. Each evaluated directional row is appended immediately to the job-owned

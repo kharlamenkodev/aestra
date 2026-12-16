@@ -3044,18 +3044,46 @@ impl<'a> UeVerdicts<'a> {
     fn new(scenario: &'a Scenario, ue_id: &'a str) -> Self {
         Self { scenario, ue_id }
     }
-    /// This UE's downlink verdict cells over the bound scenario (gNB uplink
-    /// receive draws intentionally share the gNB stream until ticket 04's
-    /// per-UE receive-stream isolation).
-    fn cells(&self) -> Vec<Value> {
-        self.cells_for("downlink")
-    }
     /// This UE's verdict cells for one direction over the bound scenario.
     fn cells_for(&self, direction: &str) -> Vec<Value> {
-        self.scenario
-            .rows()
+        LinkVerdictTrail::new(&self.scenario.rows(), self.ue_id, direction).cells()
+    }
+    /// Whether this UE's downlink verdict trail is genuinely draw-driven.
+    fn drawn(&self) -> bool {
+        self.drawn_for("downlink")
+    }
+    /// Whether one direction's verdict trail mixes delivered and errored
+    /// blocks, so an all-zero or all-delivered trail — which any shared or
+    /// misderived stream would also produce — cannot pass as draw evidence.
+    fn drawn_for(&self, direction: &str) -> bool {
+        LinkVerdictTrail::new(&self.scenario.rows(), self.ue_id, direction).drawn()
+    }
+}
+
+/// One (UE, direction) link's seeded verdict trail extracted from completed
+/// scenario rows: the bound row slice, UE identity and link direction whose
+/// behavior yields the verdict cells and the draw-driven evidence.
+struct LinkVerdictTrail<'a> {
+    rows: &'a [Value],
+    ue_id: &'a str,
+    direction: &'a str,
+}
+impl<'a> LinkVerdictTrail<'a> {
+    /// Bind the written rows and the observed link without extracting cells.
+    fn new(rows: &'a [Value], ue_id: &'a str, direction: &'a str) -> Self {
+        Self {
+            rows,
+            ue_id,
+            direction,
+        }
+    }
+    /// This link's per-tick PHY verdict cells in row order.
+    fn cells(&self) -> Vec<Value> {
+        self.rows
             .iter()
-            .filter(|row| row["ue_id"] == json!(self.ue_id) && row["direction"] == json!(direction))
+            .filter(|row| {
+                row["ue_id"] == json!(self.ue_id) && row["direction"] == json!(self.direction)
+            })
             .map(|row| {
                 json!([
                     row["phy_delivered"],
@@ -3067,15 +3095,11 @@ impl<'a> UeVerdicts<'a> {
             })
             .collect()
     }
-    /// Whether this UE's downlink verdict trail is genuinely draw-driven.
+    /// Whether this link's trail mixes delivered and errored blocks, so an
+    /// all-zero or all-delivered trail — which any shared or misderived
+    /// stream would also produce — cannot pass as draw evidence.
     fn drawn(&self) -> bool {
-        self.drawn_for("downlink")
-    }
-    /// Whether one direction's verdict trail mixes delivered and errored
-    /// blocks, so an all-zero or all-delivered trail — which any shared or
-    /// misderived stream would also produce — cannot pass as draw evidence.
-    fn drawn_for(&self, direction: &str) -> bool {
-        let cells = self.cells_for(direction);
+        let cells = self.cells();
         let summed = |index: usize| {
             cells
                 .iter()
@@ -3088,32 +3112,40 @@ impl<'a> UeVerdicts<'a> {
 
 /// The per-row PHY verdict columns of one retained UE inside a paired
 /// roster, compared against the same UE's standalone scenario under the
-/// identical mid-waterfall load.
+/// identical mid-waterfall load in the bound direction.
 struct UeVerdictPreservation {
     paired: Scenario,
     single: Scenario,
     ue_id: &'static str,
+    direction: &'static str,
 }
 impl UeVerdictPreservation {
-    /// Bind the paired roster, the standalone scenario and the retained UE.
-    fn new(paired: Scenario, single: Scenario, ue_id: &'static str) -> Self {
+    /// Bind the paired roster, the standalone scenario, the retained UE and
+    /// the observed link direction.
+    fn new(
+        paired: Scenario,
+        single: Scenario,
+        ue_id: &'static str,
+        direction: &'static str,
+    ) -> Self {
         Self {
             paired,
             single,
             ue_id,
+            direction,
         }
     }
     /// The retained UE's verdict cells inside the paired roster.
     fn retained_verdicts(&self) -> Vec<Value> {
-        UeVerdicts::new(&self.paired, self.ue_id).cells()
+        UeVerdicts::new(&self.paired, self.ue_id).cells_for(self.direction)
     }
     /// Whether the retained UE's paired-roster trail is draw-driven.
     fn retained_drawn(&self) -> bool {
-        UeVerdicts::new(&self.paired, self.ue_id).drawn()
+        UeVerdicts::new(&self.paired, self.ue_id).drawn_for(self.direction)
     }
     /// The same UE's verdict cells in its standalone scenario.
     fn standalone_verdicts(&self) -> Vec<Value> {
-        UeVerdicts::new(&self.single, self.ue_id).cells()
+        UeVerdicts::new(&self.single, self.ue_id).cells_for(self.direction)
     }
 }
 
@@ -3133,11 +3165,13 @@ fn adding_or_removing_a_ue_does_not_change_other_verdicts() {
         waterfall_roster(&pair),
         waterfall_roster(&[pair[0].clone()]),
         "ue_1",
+        "downlink",
     );
     let removed = UeVerdictPreservation::new(
         waterfall_roster(&pair),
         waterfall_roster(&[pair[1].clone()]),
         "ue_2",
+        "downlink",
     );
     assert_eq!(
         json!({
@@ -3166,6 +3200,102 @@ fn multi_ue_result_reproduces_from_the_seed() {
         json!({"reproduced": true, "drawn": true}),
         "re-running the same multi-UE job must replay every UE's draw-driven verdict \
          columns from the single recorded seed"
+    );
+}
+
+/// The two-UE mid-waterfall fixture with the uplink conducted power offset
+/// (-20.6 dBm vs -18.6 dBm downlink) that places both directions on the MCS
+/// 28 waterfall: the 2 dB lower uplink power offsets the 2 dB quieter gNodeB
+/// receiver, so uplink and downlink SNRs coincide on the same waterfall.
+fn bidirectional_waterfall_roster(ue_positions: &[(&str, Vec<Value>)]) -> Scenario {
+    let mut scenario = waterfall_roster(ue_positions);
+    scenario.configuration["radio"]["uplink"]["tx_power_dbm"] = json!(-20.6);
+    scenario
+}
+
+#[test]
+fn adding_or_removing_a_ue_does_not_change_other_uplink_verdicts() {
+    let pair = waterfall_pair();
+    let added = UeVerdictPreservation::new(
+        bidirectional_waterfall_roster(&pair),
+        bidirectional_waterfall_roster(&[pair[0].clone()]),
+        "ue_1",
+        "uplink",
+    );
+    let removed = UeVerdictPreservation::new(
+        bidirectional_waterfall_roster(&pair),
+        bidirectional_waterfall_roster(&[pair[1].clone()]),
+        "ue_2",
+        "uplink",
+    );
+    assert_eq!(
+        json!({
+            "added": added.retained_verdicts() == added.standalone_verdicts(),
+            "removed": removed.retained_verdicts() == removed.standalone_verdicts(),
+            "drawn": added.retained_drawn() && removed.retained_drawn(),
+        }),
+        json!({"added": true, "removed": true, "drawn": true}),
+        "the gNodeB draws on a per-link stream for each UE, so adding ue_2 must \
+         leave ue_1's uplink verdict columns unchanged and removing ue_1 must leave \
+         ue_2's unchanged, with both retained trails mixing delivered and errored blocks"
+    );
+}
+
+/// Two replays of one two-UE bidirectional mid-waterfall job, checking both
+/// directions' verdict columns for every UE.
+struct BidirectionalWaterfallReplay {
+    scenario: Scenario,
+}
+impl BidirectionalWaterfallReplay {
+    /// The per-link replay and draw evidence keyed by `(ue_id, direction)`,
+    /// carrying the exact mismatching ticks and cells whenever two runs differ.
+    fn observation(&self) -> Value {
+        let first = self.scenario.rows();
+        let second = self.scenario.rows();
+        let mut links = serde_json::Map::new();
+        for ue_id in ["ue_1", "ue_2"] {
+            for direction in ["downlink", "uplink"] {
+                let run = LinkVerdictTrail::new(&first, ue_id, direction);
+                let replay = LinkVerdictTrail::new(&second, ue_id, direction).cells();
+                let mismatches: Vec<Value> = run
+                    .cells()
+                    .into_iter()
+                    .zip(replay)
+                    .enumerate()
+                    .filter(|(_, (left, right))| left != right)
+                    .map(|(tick, (left, right))| {
+                        json!({"tick": tick, "first": left, "second": right})
+                    })
+                    .collect();
+                links.insert(
+                    format!("{ue_id}/{direction}"),
+                    json!({
+                        "replayed": mismatches.is_empty(),
+                        "drawn": run.drawn(),
+                        "mismatches": mismatches,
+                    }),
+                );
+            }
+        }
+        Value::Object(links)
+    }
+}
+
+#[test]
+fn multi_ue_uplink_reproduces_from_the_seed() {
+    assert_eq!(
+        BidirectionalWaterfallReplay {
+            scenario: bidirectional_waterfall_roster(&waterfall_pair()),
+        }
+        .observation(),
+        json!({
+            "ue_1/downlink": {"replayed": true, "drawn": true, "mismatches": []},
+            "ue_1/uplink": {"replayed": true, "drawn": true, "mismatches": []},
+            "ue_2/downlink": {"replayed": true, "drawn": true, "mismatches": []},
+            "ue_2/uplink": {"replayed": true, "drawn": true, "mismatches": []},
+        }),
+        "re-running a two-UE bidirectional job from the same seed must replay every \
+         UE's downlink and uplink verdict columns, each genuinely driven by seeded draws"
     );
 }
 

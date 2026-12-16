@@ -7,9 +7,10 @@ observations for both UEs at ticks 0, 10000 and 19999) beside this script:
     /tmp/sls06-reference/bin/python docs/science/reference/two-ue/generate.py
 
 The physics route reuses the accepted ticket08 70-digit mpmath budget
-generator (``link-budget/generate.py``), composed directly on each sampled
-(tick, UE) geometry, exactly like the single-UE scenario reference's
-``expected`` route. Expected values come from the independent reference
+generator (``link-budget/generate.py``) for the downlink and the independent
+``uplink-budget/generate.py`` UplinkBudget generator for the uplink, composed
+directly on each sampled (tick, UE) geometry, exactly like the single-UE
+scenario reference. Expected values come from the independent reference
 formulas, never from Rust production evaluation.
 """
 import importlib
@@ -22,6 +23,7 @@ from mpmath import mp
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 Budget = importlib.import_module("link-budget.generate").Budget
+UplinkBudget = importlib.import_module("uplink-budget.generate").UplinkBudget
 
 TICKS = 20000
 SLOT_S = 0.0005
@@ -141,7 +143,7 @@ class EndpointGeometry(Configuration):
 
 
 class ReferenceArtifact(Publication):
-    """The 70-digit per-(tick, UE) SNR and path loss independent reference."""
+    """The 70-digit per-(tick, UE) downlink and uplink SNR/path-loss reference."""
 
     def write(self) -> None:
         arithmetic = mp.clone()
@@ -158,12 +160,14 @@ class ReferenceArtifact(Publication):
                     "ue_position_m": tick.frame()[ue_id]["position_m"],
                     "configuration": geometry,
                     "expected": Budget(dl_geometry, arithmetic).observation(),
+                    "uplink_expected": UplinkBudget(geometry, arithmetic).observation(),
                 })
         artifact = {"configuration": StaticIdentity().configuration(),
                     "precision_digits": 70, "tick_count": TICKS, "slot_duration_s": SLOT_S,
                     "sample_indices": SAMPLE_INDICES,
                     "arithmetic": "mpmath 1.3.0 70-digit; accepted ticket08 Budget generator "
-                                  "composed directly on each sampled (tick, UE) geometry",
+                                  "plus the independent UplinkBudget generator composed "
+                                  "directly on each sampled (tick, UE) geometry",
                     "tolerance_db": "1e-8", "observations": observations}
         (ROOT/"independent.json").write_text(
             json.dumps(artifact, indent=2, default=str, allow_nan=False)+'\n')

@@ -19,18 +19,22 @@ server-owned definition: the running server parses it at startup and serves it
 as the bundled catalog scenario `two-ue` (label "Two UEs"). It is never
 submitted by a client. [generate.py](generate.py) regenerates it offline (never
 run by tests or CI); [independent.json](independent.json) holds the independent
-70-digit reference observations for both UEs at ticks 0, 10000 and 19999. The
-acceptance checks are enforced by `crates/aestra-cli/tests/e2e/scenario.rs` and
+70-digit downlink and uplink reference observations for both UEs at ticks 0,
+10000 and 19999. The acceptance checks are enforced by
+`crates/aestra-cli/tests/e2e/scenario.rs` and
 `crates/aestra-server/tests/http/scenarios.rs`, which launch this scenario through
 the scenario route and read the server-side CSV from the project's job store.
 
 ## Independent reference and provenance
 
-`independent.json` never contains production Rust/API output. Its `expected`
-observations reuse the accepted ticket08 70-digit mpmath 1.3.0 budget generator
-([`link-budget/generate.py`](../link-budget/generate.py), the same route as the
-distance reference's `expected` column and the single-UE scenario reference),
-composed directly on each sampled (tick, UE) geometry. Rotation matrices,
+`independent.json` never contains production Rust/API output. Each sample's
+`expected` (downlink) observations reuse the accepted ticket08 70-digit mpmath
+1.3.0 budget generator ([`link-budget/generate.py`](../link-budget/generate.py),
+the same route as the distance reference's `expected` column and the single-UE
+scenario reference), and `uplink_expected` reuses the independent 70-digit
+[`UplinkBudget`](../uplink-budget/generate.py) generator (UE 23 dBm local
+boresight transmit, gNodeB 5 dB NF geometric receive), both composed directly
+on each sampled (tick, UE) geometry. Rotation matrices,
 separable Dirichlet factors, squared-distance logarithms and exact SI noise
 arithmetic are independent of the runtime endpoint summation/hypot/binary64
 calculations; string decimal quantities retain the full 70-digit precision and
@@ -42,9 +46,13 @@ before numerical agreement is even considered. Each UE uses the full configured
 conducted power with independent geometric gNodeB tracking; the observations
 describe two independently served links, never simultaneous transmission.
 
-| Quantity                   | Tolerance |
-| -------------------------- | --------- |
-| Per-sample path loss / SNR | 1e-8 dB   |
+Each UE also owns its own uplink `TrafficLoad`, and the gNodeB draws each UE's
+PUSCH verdicts from a per-link seeded stream (`Prng::for_link(seed, "gnb", ue_id)`),
+so one UE's uplink verdicts never consume another UE's draw sequence.
+
+| Quantity                         | Tolerance |
+| -------------------------------- | --------- |
+| Per-sample DL/UL path loss / SNR | 1e-8 dB   |
 
 The budget is the accepted ingredient rounding bound from the distance
 reference; it permits accumulated binary64 operations without concealing wrong

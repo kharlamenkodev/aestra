@@ -430,8 +430,9 @@ impl TimelineWorkload<'_> {
         let ue_ids = self.ue_ids();
         // The full-duplex PHY ensemble is built once per job: one immutable
         // curve repository shared by every node, the gNodeB with its downlink
-        // PDSCH load and uplink receive stream, and one full-duplex node per
-        // UE with its uplink PUSCH load and downlink receive stream.
+        // PDSCH load and one per-link uplink receive stream per UE, and one
+        // full-duplex node per UE with its uplink PUSCH load and downlink
+        // receive stream.
         let curves = PdschCurves::load().map_err(EvaluationFailure::Runtime)?;
         let phy = DirectionalResolvedPhy::admitted(&self.input.phy, &curves)
             .map_err(|cause| EvaluationFailure::Runtime(cause.to_string().into()))?;
@@ -720,8 +721,8 @@ impl DirectionalPair<'_> {
             .map_err(|cause| self.phy_failure(LinkDirection::Downlink, scenario_id, cause))?;
         self.append(layout, session, observation, phy)
     }
-    /// Evaluate the uplink link budget and the UE's PUSCH emission and the
-    /// gNodeB receive half, then append the uplink row.
+    /// Evaluate the uplink link budget, this UE's own PUSCH emission and the
+    /// gNodeB's per-link receive half for this UE, then append the uplink row.
     fn write_uplink(
         &self,
         layout: &TimelineLayout,
