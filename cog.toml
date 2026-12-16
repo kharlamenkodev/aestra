@@ -1,5 +1,6 @@
 ignore_merge_commits = false
 ignore_fixup_commits = false
+tag_prefix = "v"
 
 [commit_types]
 calibration = { changelog_title = "Calibration" }
