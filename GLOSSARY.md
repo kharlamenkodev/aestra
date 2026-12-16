@@ -37,6 +37,11 @@ One half of a full-duplex timeline exchange: `downlink` (gNodeB PDSCH to the UE,
 or `uplink` (UE PUSCH to the gNodeB, 23 dBm / 5 dB NF), carried on each Result row as the
 `direction` dimension.
 
+**Bidirectional**:
+A Scenario whose timeline evaluates both link directions — downlink and uplink — every tick, emitting
+one Result row per `(tick, ue, direction)`. The single-UE/multi-UE timelines are bidirectional.
+_Avoid_: duplex (the model does not simulate simultaneous transmit/receive, only one direction after the other).
+
 **Provenance**:
 The immutable scientific identity of a job: engine version, model revisions, coordinate/time
 conventions, and 3GPP clause references, recorded for reproducibility.
