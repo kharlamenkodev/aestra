@@ -61,6 +61,16 @@ by the terminal or Git GUI. Validation does not require a Rust build or a networ
 the tools have been installed. Hook tests create independent temporary Git repositories and check
 actual commit acceptance/rejection without writing commits to this project's history.
 
+## Releases
+
+Releases are cut with Cocogitto: `mise exec -- cog bump --auto` reads the conventional commits since
+the last tag, writes `CHANGELOG.md`, and creates the version commit and tag. It does not bump the
+Rust versions, so bump the workspace `version` in `Cargo.toml` and the two inter-crate dependency
+pins (`aestra-server` → `aestra-core`, `aestra-cli` → `aestra-server`) by hand, then run `cargo
+check` to refresh `Cargo.lock`. The generated `CHANGELOG.md` is not dprint-clean, so run `mise run
+fmt` before amending the release commit; otherwise the `dprint check` stage of `mise run ci` fails.
+Finish by pushing the branch and the tag.
+
 ## Complete local pipeline
 
 `mise run ci` is the required final local check after code changes, including fixes and refactoring.
